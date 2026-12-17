@@ -4,7 +4,7 @@
 
 // Persistent user data in %LOCALAPPDATA%\WindowsToolkit\ (never next to the exe, never the registry).
 namespace Settings {
-    std::wstring Dir();                               // creates the folder on first write only
+    std::wstring Dir();                               // %LOCALAPPDATA%\WindowsToolkit (created if missing)
     std::wstring GetTheme();                          // "", "light" or "dark" ("" = follow Windows)
     void SetTheme(const std::wstring& v);
 
