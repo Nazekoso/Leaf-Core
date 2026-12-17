@@ -1,0 +1,218 @@
+#include "../core/Host.h"
+#include "../core/Sys.h"
+#include "../ui/Ui.h"
+
+namespace {
+
+enum class St { Idle, Waiting, Running, Done, Failed };
+
+struct Step {
+    const wchar_t* title;
+    const wchar_t* desc;
+    const wchar_t* command;   // shown in the "!" tooltip
+    const wchar_t* exe;       // in System32
+    const wchar_t* args;
+    const wchar_t* phase;
+    wchar_t glyph;
+    St st = St::Idle;
+    float progress = -1;      // real percentage reported by the tool, or -1
+    std::wstring line;        // latest status line from the tool
+    std::wstring result;
+    DWORD exitCode = 0;
+};
+
+bool IsBarLine(const std::wstring& s) {
+    // DISM's "[=====  20.0%  ]" bars and similar carry no text worth showing.
+    size_t letters = 0;
+    for (wchar_t c : s) if (iswalpha(c)) ++letters;
+    return letters < 3;
+}
+
+std::wstring Clean(std::wstring s) {
+    size_t a = s.find_first_not_of(L" \t"), b = s.find_last_not_of(L" \t");
+    return a == std::wstring::npos ? L"" : s.substr(a, b - a + 1);
+}
+
+class RepairPage : public Page {
+public:
+    RepairPage() {
+        steps_[0] = { L"Comprobador de archivos del sistema", L"Examina los archivos protegidos de Windows y repara los dañados.",
+                      L"sfc /scannow", L"sfc.exe", L"/scannow", L"Comprobando archivos del sistema...", Glyph::Scan };
+        steps_[1] = { L"DISM \x00B7 CheckHealth", L"Comprueba si la imagen de Windows está marcada como dañada.",
+                      L"DISM /Online /Cleanup-Image /CheckHealth", L"dism.exe", L"/Online /Cleanup-Image /CheckHealth", L"Comprobando Windows...", Glyph::Health };
+        steps_[2] = { L"DISM \x00B7 ScanHealth", L"Analiza a fondo el almacén de componentes en busca de daños.",
+                      L"DISM /Online /Cleanup-Image /ScanHealth", L"dism.exe", L"/Online /Cleanup-Image /ScanHealth", L"Analizando la imagen del sistema...", Glyph::Shield };
+        steps_[3] = { L"DISM \x00B7 RestoreHealth", L"Repara la imagen del sistema (puede usar Windows Update).",
+                      L"DISM /Online /Cleanup-Image /RestoreHealth", L"dism.exe", L"/Online /Cleanup-Image /RestoreHealth", L"Reparando imagen del sistema...", Glyph::Repair };
+    }
+
+    bool Busy() const override { return running_; }
+    const wchar_t* BusyText() const override { return L"Reparación de Windows (SFC / DISM)"; }
+
+    void Draw(Ui& ui, const RectF& area) override {
+        const float pad = 36;
+        RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
+        bool admin = Host::IsAdmin();
+        ui.g.Text(L"Reparar Windows", { a.x, a.y, a.w - 260, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(running_ ? phase_ : L"Cuatro comprobaciones en orden, cada una espera a que termine la anterior.",
+                  { a.x, a.y + 36, a.w - 260, 20 }, 13.f, running_ ? ui.pal.textDim : ui.pal.textFaint);
+        RectF btn{ a.r() - 236, a.y + 6, 236, 46 };
+        if (ui.Button(MakeId("rp-go"), btn, running_ ? L"REPARANDO..." : L"REPARAR WINDOWS", BtnStyle::Primary, !running_ && admin, Glyph::Repair))
+            Start();
+
+        float y = a.y + 74;
+        if (!admin) {
+            RectF b{ a.x, y, a.w, 58 };
+            ui.Card(b, 12, 0);
+            ui.g.FillRound(b, 12, WithAlpha(ui.pal.warn, 0.08f));
+            ui.g.Icon(Glyph::Shield, { b.x + 14, b.y, 28, b.h }, 18.f, ui.pal.warn);
+            ui.g.Text(L"SFC y DISM necesitan permisos de administrador.", { b.x + 52, b.y + 10, b.w - 300, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.g.Text(L"Windows Toolkit se volverá a abrir con elevación (UAC) en esta misma pantalla.", { b.x + 52, b.y + 30, b.w - 300, 18 }, 12.f, ui.pal.textFaint);
+            if (ui.Button(MakeId("rp-elev"), { b.r() - 228, b.y + 12, 214, 34 }, L"Reiniciar como administrador", BtnStyle::Secondary, true, Glyph::Shield))
+                Host::RestartAsAdmin(PageRepair);
+            y += 72;
+        } else if (finished_) {
+            RectF b{ a.x, y, a.w, 46 };
+            float t = ui.Anim(MakeId("rp-sum"), 1.f, 6.f);
+            float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
+            D2D1_COLOR_F c = failures_ ? ui.pal.warn : ui.pal.ok;
+            ui.g.FillRound(b, 12, WithAlpha(c, 0.10f));
+            ui.g.StrokeRound(b, 12, WithAlpha(c, 0.3f));
+            ui.g.Icon(failures_ ? Glyph::Warning : Glyph::Check, { b.x + 12, b.y, 28, b.h }, 16.f, c);
+            ui.g.Text(summary_, { b.x + 48, b.y, b.w - 60, b.h }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.g.SetOpacity(o);
+            y += 60;
+        }
+
+        float avail = a.b() - y;
+        float gap = 10, ch = std::clamp((avail - 3 * gap) / 4, 78.f, 94.f);
+        // Timeline connector behind the step markers.
+        float lx = a.x + 38;
+        ui.g.Line(lx, y + ch / 2, lx, y + 3 * (ch + gap) + ch / 2, WithAlpha(ui.pal.text, 0.08f), 2.f);
+        for (int i = 0; i < 4; ++i) {
+            RectF r{ a.x, y + i * (ch + gap), a.w, ch };
+            float e = ui.Anim(MakeId("rp-in", i), entered_ ? 1.f : 0.f, 9.f - i * 1.3f);
+            float o = ui.g.Opacity(); ui.g.SetOpacity(o * e);
+            DrawStep(ui, i, r, lx);
+            ui.g.SetOpacity(o);
+        }
+        entered_ = true;
+    }
+
+private:
+    Step steps_[4];
+    bool running_ = false, finished_ = false, entered_ = false;
+    int failures_ = 0;
+    std::wstring phase_, summary_;
+
+    void DrawStep(Ui& ui, int i, const RectF& r, float lx) {
+        Step& s = steps_[i];
+        bool active = s.st == St::Running;
+        float act = ui.Anim(MakeId("rp-act", i), active ? 1.f : 0.f, 8.f);
+        ui.Card(r, 14, act * 0.6f);
+        if (act > 0.01f) ui.g.StrokeRoundGradient(r, 14, WithAlpha(ui.pal.accent, 0.6f * act), WithAlpha(ui.pal.accent2, 0.3f * act), 1.2f);
+
+        // Marker.
+        float cy = r.y + r.h / 2, R = 18;
+        D2D1_COLOR_F mc = s.st == St::Done ? ui.pal.ok : s.st == St::Failed ? ui.pal.err : ui.pal.accent;
+        ui.g.FillEllipse(lx, cy, R, R, LerpColor(ui.pal.surfaceHi, WithAlpha(mc, 0.18f), s.st == St::Idle || s.st == St::Waiting ? 0.f : 1.f));
+        if (active) {
+            ui.g.RadialGlow(lx, cy, R * 2.2f, R * 2.2f, WithAlpha(ui.pal.accent, 0.25f));
+            ui.Spinner(lx, cy, R - 1, ui.pal.accent, 2.5f);
+            ui.g.Icon(s.glyph, { lx - R, cy - R, 2 * R, 2 * R }, 13.f, ui.pal.accent);
+        } else if (s.st == St::Done) ui.g.Icon(Glyph::Check, { lx - R, cy - R, 2 * R, 2 * R }, 14.f, ui.pal.ok);
+        else if (s.st == St::Failed) ui.g.Icon(Glyph::Error, { lx - R, cy - R, 2 * R, 2 * R }, 14.f, ui.pal.err);
+        else ui.g.Text(std::to_wstring(i + 1), { lx - R, cy - R, 2 * R, 2 * R }, 14.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+
+        float tx = lx + R + 22;
+        float right = r.r() - 20;
+        float tw = std::min(ui.g.MeasureText(s.title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), right - tx - 180);
+        float blockH = active ? 56.f : (!s.result.empty() ? 60.f : 42.f);
+        float ty = r.y + (r.h - blockH) / 2;
+        ui.g.Text(s.title, { tx, ty, tw + 2, 22 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.InfoBadge(MakeId("rp-info", i), tx + tw + 16, ty + 11, s.command, true);
+
+        std::wstring pill; D2D1_COLOR_F pc = ui.pal.textFaint;
+        switch (s.st) {
+        case St::Waiting: pill = L"En espera"; pc = ui.pal.textDim; break;
+        case St::Running: pill = s.progress >= 0 ? (std::to_wstring((int)s.progress) + L" %") : L"En curso"; pc = ui.pal.accent2; break;
+        case St::Done: pill = L"Correcto"; pc = ui.pal.ok; break;
+        case St::Failed: pill = L"Con errores"; pc = ui.pal.err; break;
+        default: pill = L"Pendiente"; break;
+        }
+        float pw = ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
+        ui.Pill({ right - pw, ty, pw, 22 }, pill, pc);
+
+        RectF line2{ tx, ty + 24, right - tx, 18 };
+        if (active) {
+            ui.g.Text(s.line.empty() ? s.desc : s.line, line2, 12.5f, ui.pal.textDim);
+            RectF bar{ tx, ty + 48, right - tx, 4 };
+            if (s.progress >= 0) {
+                float shown = ui.Anim(MakeId("rp-prog", i), s.progress / 100.f, 5.f);   // eases between real values
+                ui.ProgressBar(bar, shown, ui.pal.accent);
+            } else ui.Indeterminate(bar, ui.pal.accent);
+        } else if (!s.result.empty()) {
+            ui.g.Text(s.result, { line2.x, line2.y, line2.w, 36 }, 12.5f, s.st == St::Failed ? ui.pal.err : ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        } else {
+            ui.g.Text(s.desc, line2, 12.5f, ui.pal.textFaint);
+        }
+    }
+
+    void Start() {
+        if (running_ || !Host::IsAdmin()) return;
+        running_ = true; finished_ = false; failures_ = 0;
+        for (auto& s : steps_) { s.st = St::Waiting; s.progress = -1; s.line.clear(); s.result.clear(); }
+        std::wstring sys = Sys::WindowsDir() + L"\\System32\\";
+        std::thread([this, sys] {
+            int failures = 0;
+            for (int i = 0; i < 4; ++i) {
+                const Step& def = steps_[i];   // immutable fields only
+                std::wstring exe = sys + def.exe, args = def.args, phase = def.phase;
+                Host::Post([this, i, phase] { steps_[i].st = St::Running; phase_ = phase; });
+                std::wstring lastText;
+                uint64_t lastPost = 0;
+                auto r = Sys::Run(exe, args, [&](const std::wstring& raw, bool) {
+                    std::wstring l = Clean(raw);
+                    if (l.empty()) return;
+                    float pct = Sys::ParsePercent(l);
+                    if (!IsBarLine(l)) lastText = l;
+                    uint64_t now = GetTickCount64();
+                    if (now - lastPost < 80 && pct < 0) return;   // throttle UI updates
+                    lastPost = now;
+                    std::wstring show = IsBarLine(l) ? std::wstring() : l;
+                    Host::Post([this, i, pct, show] {
+                        if (pct >= 0) steps_[i].progress = pct;
+                        if (!show.empty()) steps_[i].line = show;
+                    });
+                });
+                std::wstring result;
+                bool ok;
+                if (!r.started) {
+                    ok = false;
+                    wchar_t b[96]; swprintf_s(b, L"No se pudo iniciar (error %lu).", r.startError);
+                    result = b;
+                } else {
+                    ok = r.exitCode == 0;
+                    wchar_t b[64];
+                    swprintf_s(b, ok ? L"Código de salida 0" : L"Código de salida %lu (0x%08X)", r.exitCode, r.exitCode);
+                    result = b;
+                    if (!lastText.empty()) result += L"  \x00B7  " + lastText;
+                }
+                if (!ok) ++failures;
+                DWORD code = r.exitCode;
+                // Safe continuation: a failed step is reported, then the next one still runs.
+                Host::Post([this, i, ok, result, code] { steps_[i].st = ok ? St::Done : St::Failed; steps_[i].result = result; steps_[i].exitCode = code; steps_[i].progress = -1; });
+            }
+            Host::Post([this, failures] {
+                running_ = false; finished_ = true; failures_ = failures;
+                summary_ = failures ? L"Reparación terminada con errores: " + std::to_wstring(4 - failures) + L" de 4 operaciones correctas. Revisa los detalles."
+                                    : L"Reparación terminada: las 4 operaciones finalizaron correctamente.";
+                phase_.clear();
+            });
+        }).detach();
+    }
+};
+
+}
+
+std::unique_ptr<Page> MakeRepairPage() { return std::make_unique<RepairPage>(); }

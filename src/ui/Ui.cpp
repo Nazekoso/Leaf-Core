@@ -1,4 +1,4 @@
-﻿#include "Ui.h"
+#include "Ui.h"
 
 void Ui::BeginFrame() {
     animating_ = false;
@@ -177,7 +177,11 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     float th = 0;
     g.SetMono(mono);
     float tw = g.MeasureText(text, fs, DWRITE_FONT_WEIGHT_NORMAL, maxW, &th);
-    float w = tw + pad * 2 + 2, h = th + pad * 2;
+    const float head = mono ? 20.f : 0.f;   // caption above command lines
+    g.SetMono(false);
+    if (mono) tw = std::max(tw, g.MeasureText(L"COMANDO ORIGINAL DEL BAT", 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+    g.SetMono(mono);
+    float w = tw + pad * 2 + 2, h = th + pad * 2 + head;
     float x = anchor.x + anchor.w / 2 - w / 2;
     float y = anchor.b() + 10.f + 6.f * (1 - t);
     D2D1_SIZE_F sz = g.dc()->GetSize();
@@ -205,7 +209,12 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
         g.dc()->CreateSolidColorBrush(c, &b);
         g.dc()->FillGeometry(geo.Get(), b.Get());
     }
-    g.Text(text, { r.x + pad, r.y + pad, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+    if (mono) {
+        g.SetMono(false);
+        g.Text(L"COMANDO ORIGINAL DEL BAT", { r.x + pad, r.y + pad - 2, tw + 2, 16 }, 10.5f, pal.accent, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        g.SetMono(true);
+    }
+    g.Text(text, { r.x + pad, r.y + pad + head, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
     g.SetMono(false);
     g.SetOpacity(o);
 }

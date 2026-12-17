@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "../core/Gfx.h"
 #include "../core/Theme.h"
 #include <unordered_map>
@@ -20,8 +20,8 @@ namespace Glyph {
     constexpr wchar_t Delete = 0xE74D, Repair = 0xE90F, Update = 0xE895, Lock = 0xE72E, Unlock = 0xE785,
         Check = 0xE73E, Error = 0xEA39, Warning = 0xE7BA, Sun = 0xE706, Moon = 0xE708, Refresh = 0xE72C,
         Folder = 0xE8B7, Recycle = 0xE74D, Broom = 0xEA99, Shield = 0xEA18, Minimize = 0xE921, Maximize = 0xE922,
-        Restore = 0xE923, Close = 0xE8BB, Package = 0xE7B8, Scan = 0xE721, Health = 0xE95E, Download = 0xE896,
-        Windows = 0xE782, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xE945;
+        Restore = 0xE923, Close = 0xE8BB, Package = 0xE7B8, Scan = 0xE7C3, Health = 0xE95E, Download = 0xE896,
+        Windows = 0xE74C, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xEA99;
 }
 
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };
@@ -53,7 +53,10 @@ public:
     float Anim(Id id, float target, float speed = 14.f);
     void AnimSet(Id id, float v) { anims_[id] = v; }
 
-    bool Hover(const RectF& r) const { return r.contains(mx, my) && !modalBlock_; }
+    bool Hover(const RectF& r) const { return r.contains(mx, my) && hitClip_.contains(mx, my); }
+    // Restricts hit-testing (e.g. to a scrolling list's viewport).
+    void SetHitClip(const RectF& r) { hitClip_ = r; }
+    void ClearHitClip() { hitClip_ = { -1e6f, -1e6f, 2e6f, 2e6f }; }
 
     // Widgets. Return true when activated this frame.
     bool Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st = BtnStyle::Secondary, bool enabled = true, wchar_t icon = 0);
@@ -76,7 +79,7 @@ private:
     std::unordered_map<Id, float> anims_;
 
     bool animating_ = false;
-    bool modalBlock_ = false;
+    RectF hitClip_{ -1e6f, -1e6f, 2e6f, 2e6f };
     Id active_ = 0;
     Id focus_ = 0;
     std::vector<Id> focusOrder_, lastFocusOrder_;

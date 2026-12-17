@@ -34,6 +34,7 @@ struct App {
     LARGE_INTEGER qpcFreq{}, qpcLast{};
     bool needFrame = true;
     bool admin = false;
+    bool testInput = false;
 
     // Caption buttons (DIPs) recorded each frame for hit-testing.
     RectF capMin, capMax, capClose;
@@ -91,7 +92,7 @@ void DrawCaption(const RectF& w) {
     ui.g.FillRoundGradient(logo, 5, ui.pal.accent, ui.pal.accent2);
     ui.g.Icon(Glyph::Sparkle, logo, 11, ui.pal.onAccent);
     ui.g.Text(L"Windows Toolkit", { 46, 0, 300, 44 }, 12.5f, WithAlpha(ui.pal.text, g.active ? 0.9f : 0.5f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    if (g.admin) ui.Pill({ 158, 14, 96, 18 }, L"ADMINISTRADOR", ui.pal.warn);
+    if (g.admin) ui.Pill({ 158, 13, 112, 20 }, L"ADMINISTRADOR", ui.pal.warn);
 
     float bw = 46, bh = 32;
     g.capClose = { w.r() - bw, 0, bw, bh };
@@ -261,6 +262,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSELEAVE:
         g.trackingClient = false;
+        if (g.testInput) return 0;   // automated UI tests post synthetic moves while the real cursor is elsewhere
         g.ui.mx = g.ui.my = -1;
         g.needFrame = true;
         return 0;
@@ -362,6 +364,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i < argc; ++i)
         if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);
+        else if (wcscmp(argv[i], L"--test-input") == 0) g.testInput = true;
+        else if (wcscmp(argv[i], L"--test-as-user") == 0) g.admin = false;   // UI preview of the non-elevated state
     LocalFree(argv);
 
     std::wstring t = Settings::GetTheme();
