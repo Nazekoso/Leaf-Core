@@ -116,7 +116,7 @@ void DrawCaption(const RectF& w) {
         ui.g.Icon(glyph, r, 10.f, isClose ? LerpColor(ui.pal.text, Rgba(0xFFFFFF), h) : ui.pal.text);
         return (hov && ui.released) || ui.FocusActivated(id);
     };
-    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false, L"Minimizar")) ShowWindow(g.hwnd, SW_MINIMIZE);
+    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false, L"Minimizar")) PostMessageW(g.hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
     bool zoomed = IsZoomed(g.hwnd);
     // Mouse clicks on maximize arrive as WM_NCLBUTTONUP (HTMAXBUTTON); this path is keyboard / Narrator.
     if (cap(MakeId("capmax"), g.capMax, zoomed ? Glyph::Restore : Glyph::Maximize, g.maxHover, false, zoomed ? L"Restaurar" : L"Maximizar") && !ui.released)
@@ -235,7 +235,14 @@ void SetMouse(LPARAM lp) {
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    // Messages sent from inside CreateWindowEx arrive before the renderer and pages exist.
+    if (!g.hwnd) return DefWindowProcW(hwnd, msg, wp, lp);
     switch (msg) {
+    case WM_SYSCOMMAND:
+        // Windows only plays the minimize/restore animation for windows with WS_CAPTION. Add it just
+        // for the minimized period (no caption is visible then); WM_SIZE removes it once restored.
+        if ((wp & 0xFFF0) == SC_MINIMIZE) SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_CAPTION);
+        break;
     case WM_NCCALCSIZE:
         if (wp) {
             // Remove the standard frame; when maximized, keep the client inside the monitor.
@@ -314,6 +321,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g.needFrame = true;
         break;
     case WM_SIZE:
+        if (wp != SIZE_MINIMIZED && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION)
+            SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) & ~(LONG_PTR)WS_CAPTION);
         g.gfx.Resize(LOWORD(lp), HIWORD(lp));
         if (wp != SIZE_MINIMIZED) Frame();   // repaint immediately for smooth live resizing
         return 0;
@@ -321,6 +330,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* mm = (MINMAXINFO*)lp;
         // Fits a 1366x768 screen at 125 % scaling (about 1093x576 DIP of work area).
         mm->ptMinTrackSize = { (LONG)(kMinW * g.dpi / 96), (LONG)(kMinH * g.dpi / 96) };
+        // Without WS_CAPTION Windows maximizes over the taskbar: maximize to the monitor's work area,
+        // enlarged by the frame that WM_NCCALCSIZE removes again when zoomed.
+        HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{ sizeof(mi) };
+        if (GetMonitorInfoW(mon, &mi)) {
+            UINT d = GetDpiForWindow(hwnd);
+            int f = GetSystemMetricsForDpi(SM_CXFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
+            int fy = GetSystemMetricsForDpi(SM_CYFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
+            mm->ptMaxPosition = { mi.rcWork.left - mi.rcMonitor.left - f, mi.rcWork.top - mi.rcMonitor.top - fy };
+            mm->ptMaxSize = { mi.rcWork.right - mi.rcWork.left + 2 * f, mi.rcWork.bottom - mi.rcWork.top + 2 * fy };
+        }
         return 0;
     }
     case WM_DPICHANGED: {
@@ -429,9 +449,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int X = wa.left + (wa.right - wa.left - W) / 2, Y = wa.top + (wa.bottom - wa.top - H) / 2;
 
     g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Windows Toolkit",
-                             // No WS_SYSMENU: with the frame extended for the backdrop, DWM would otherwise paint its own
-                             // caption buttons underneath ours (ghost/duplicate icons).
-                             WS_OVERLAPPEDWINDOW & ~WS_SYSMENU, X, Y, W, H, nullptr, nullptr, inst, nullptr);
+                             // No WS_CAPTION: with the frame extended for the backdrop, DWM paints its own caption buttons
+                             // under ours for captioned windows. WS_SYSMENU stays (Alt+Space, taskbar menu and minimize),
+                             // WS_THICKFRAME gives resizing and Snap, the min/max boxes enable the system commands.
+                             WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, X, Y, W, H, nullptr, nullptr, inst, nullptr);
     if (!g.hwnd) return 1;
     g.dpi = (float)GetDpiForWindow(g.hwnd);
     Access::Init(g.hwnd, &g.ui, &g.dpi);
