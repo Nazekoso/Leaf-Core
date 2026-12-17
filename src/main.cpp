@@ -1,10 +1,11 @@
-// Windows Toolkit: window, frame loop, chrome, navigation and theme.
+﻿// Windows Toolkit: window, frame loop, chrome, navigation and theme.
 #include "core/Common.h"
 #include "core/Gfx.h"
 #include "core/Host.h"
 #include "core/Settings.h"
 #include "core/Sys.h"
 #include "ui/Ui.h"
+#include "ui/Access.h"
 #include <dwmapi.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -20,6 +21,7 @@
 namespace {
 
 enum class Backdrop { None, Mica21H2, Acrylic };
+constexpr int kMinW = 820, kMinH = 540;   // DIPs
 
 struct App {
     HWND hwnd = nullptr;
@@ -34,7 +36,9 @@ struct App {
     LARGE_INTEGER qpcFreq{}, qpcLast{};
     bool needFrame = true;
     bool admin = false;
+#ifdef WT_TEST_HOOKS
     bool testInput = false;
+#endif
 
     // Caption buttons (DIPs) recorded each frame for hit-testing.
     RectF capMin, capMax, capClose;
@@ -92,23 +96,32 @@ void DrawCaption(const RectF& w) {
     ui.g.FillRoundGradient(logo, 5, ui.pal.accent, ui.pal.accent2);
     ui.g.Icon(Glyph::Sparkle, logo, 11, ui.pal.onAccent);
     ui.g.Text(L"Windows Toolkit", { 46, 0, 300, 44 }, 12.5f, WithAlpha(ui.pal.text, g.active ? 0.9f : 0.5f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    if (g.admin) ui.Pill({ 158, 13, 112, 20 }, L"ADMINISTRADOR", ui.pal.warn);
+    ui.AccText(MakeId("cap-title"), { 46, 0, 110, 44 }, L"Windows Toolkit");
+    if (g.admin) {
+        ui.Pill({ 158, 13, 112, 20 }, L"ADMINISTRADOR", ui.pal.warn);
+        ui.AccText(MakeId("cap-admin"), { 158, 13, 112, 20 }, L"Ejecutándose como administrador");
+    }
 
     float bw = 46, bh = 32;
     g.capClose = { w.r() - bw, 0, bw, bh };
     g.capMax = { w.r() - 2 * bw, 0, bw, bh };
     g.capMin = { w.r() - 3 * bw, 0, bw, bh };
-    auto cap = [&](Id id, const RectF& r, wchar_t glyph, bool hovOverride, bool isClose) {
+    auto cap = [&](Id id, const RectF& r, wchar_t glyph, bool hovOverride, bool isClose, const wchar_t* name) {
         bool hov = hovOverride || ui.Hover(r);
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 20.f);
+        ui.AccAdd(id, AccRole::Button, name, r);
+        bool focused = ui.Focusable(id, r);
+        float h = ui.Anim(id, hov || focused ? 1.f : 0.f, 20.f);
         D2D1_COLOR_F bg = isClose ? Rgba(0xC42B1C, h) : WithAlpha(ui.pal.surfaceHi, h * 1.2f);
         ui.g.FillRect(r, bg);
         ui.g.Icon(glyph, r, 10.f, isClose ? LerpColor(ui.pal.text, Rgba(0xFFFFFF), h) : ui.pal.text);
-        return hov && ui.released;
+        return (hov && ui.released) || ui.FocusActivated(id);
     };
-    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false)) ShowWindow(g.hwnd, SW_MINIMIZE);
-    cap(MakeId("capmax"), g.capMax, IsZoomed(g.hwnd) ? Glyph::Restore : Glyph::Maximize, g.maxHover, false);
-    if (cap(MakeId("capclose"), g.capClose, Glyph::Close, false, true)) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
+    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false, L"Minimizar")) ShowWindow(g.hwnd, SW_MINIMIZE);
+    bool zoomed = IsZoomed(g.hwnd);
+    // Mouse clicks on maximize arrive as WM_NCLBUTTONUP (HTMAXBUTTON); this path is keyboard / Narrator.
+    if (cap(MakeId("capmax"), g.capMax, zoomed ? Glyph::Restore : Glyph::Maximize, g.maxHover, false, zoomed ? L"Restaurar" : L"Maximizar") && !ui.released)
+        ShowWindow(g.hwnd, zoomed ? SW_RESTORE : SW_MAXIMIZE);
+    if (cap(MakeId("capclose"), g.capClose, Glyph::Close, false, true, L"Cerrar")) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
 }
 
 void DrawNav(const RectF& rail) {
@@ -126,7 +139,10 @@ void DrawNav(const RectF& rail) {
         Id id = MakeId("nav", i);
         bool hov = ui.Hover(r);
         if (hov) ui.wantHand = true;
-        bool focused = ui.Focusable(id);
+        AccNode& an = ui.AccAdd(id, AccRole::Tab, items[i].label, r);
+        an.selected = g.page == i;
+        if (g.pages[i]->Busy()) an.help = std::wstring(L"En curso: ") + g.pages[i]->BusyText();
+        bool focused = ui.Focusable(id, r);
         if ((hov && ui.released) || ui.FocusActivated(id)) {
             if (g.page != i) { g.page = i; g.pages[i]->OnShow(); ui.AnimSet(MakeId("pageT"), 0.f); }
         }
@@ -188,6 +204,7 @@ void Frame() {
     DrawCaption(w);
     ui.EndFrame();
     g.gfx.End();
+    Access::AfterFrame();
     g.needFrame = false;
     if (!ui.wantHand) SetCursor(LoadCursorW(nullptr, IDC_ARROW));
 }
@@ -262,7 +279,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSELEAVE:
         g.trackingClient = false;
+#ifdef WT_TEST_HOOKS
         if (g.testInput) return 0;   // automated UI tests post synthetic moves while the real cursor is elsewhere
+#endif
         g.ui.mx = g.ui.my = -1;
         g.needFrame = true;
         return 0;
@@ -300,7 +319,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto* mm = (MINMAXINFO*)lp;
-        mm->ptMinTrackSize = { (LONG)(880 * g.dpi / 96), (LONG)(620 * g.dpi / 96) };
+        // Fits a 1366x768 screen at 125 % scaling (about 1093x576 DIP of work area).
+        mm->ptMinTrackSize = { (LONG)(kMinW * g.dpi / 96), (LONG)(kMinH * g.dpi / 96) };
         return 0;
     }
     case WM_DPICHANGED: {
@@ -334,7 +354,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         DestroyWindow(hwnd);
         return 0;
+    case WM_GETOBJECT: {
+        LRESULT r;
+        if (Access::OnGetObject(wp, lp, r)) return r;
+        break;
+    }
     case WM_DESTROY:
+        Access::Shutdown();
         PostQuitMessage(0);
         return 0;
     }
@@ -349,6 +375,7 @@ void Post(std::function<void()> fn) {
     PostMessageW(g.hwnd, WM_APP_UITASK, 0, 0);
 }
 void Invalidate() { g.needFrame = true; }
+void Announce(const std::wstring& text) { Access::Announce(text); }
 bool IsAdmin() { return g.admin; }
 HWND Window() { return g.hwnd; }
 void RestartAsAdmin(int page) {
@@ -363,9 +390,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i < argc; ++i)
-        if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);
+        if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);   // used by RestartAsAdmin
+#ifdef WT_TEST_HOOKS
         else if (wcscmp(argv[i], L"--test-input") == 0) g.testInput = true;
         else if (wcscmp(argv[i], L"--test-as-user") == 0) g.admin = false;   // UI preview of the non-elevated state
+#endif
     LocalFree(argv);
 
     std::wstring t = Settings::GetTheme();
@@ -395,7 +424,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     float s = mdx / 96.f;
     int W = (int)(1080 * s), H = (int)(740 * s);
     RECT wa = mi.rcWork;
-    W = std::min<int>(W, wa.right - wa.left); H = std::min<int>(H, wa.bottom - wa.top);
+    W = std::min<int>(std::max<int>(W, (int)(kMinW * s)), wa.right - wa.left);
+    H = std::min<int>(std::max<int>(H, (int)(kMinH * s)), wa.bottom - wa.top);
     int X = wa.left + (wa.right - wa.left - W) / 2, Y = wa.top + (wa.bottom - wa.top - H) / 2;
 
     g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Windows Toolkit",
@@ -404,6 +434,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
                              WS_OVERLAPPEDWINDOW & ~WS_SYSMENU, X, Y, W, H, nullptr, nullptr, inst, nullptr);
     if (!g.hwnd) return 1;
     g.dpi = (float)GetDpiForWindow(g.hwnd);
+    Access::Init(g.hwnd, &g.ui, &g.dpi);
     ApplyBackdrop();
     if (!g.gfx.Init(g.hwnd)) {
         MessageBoxW(g.hwnd, L"No se pudo inicializar Direct2D/DirectComposition en este equipo.", L"Windows Toolkit", MB_ICONERROR);

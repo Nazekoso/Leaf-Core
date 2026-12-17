@@ -1,7 +1,8 @@
-# Builds dist\WindowsToolkit.exe (Release x64, static CRT) with MSVC Build Tools.
+﻿# Builds dist\WindowsToolkit.exe (Release x64, static CRT) with MSVC Build Tools.
 #   .\build.ps1            -> app
 #   .\build.ps1 -Tests     -> also builds and runs tests\selftest.exe
-param([switch]$Tests, [switch]$Debug)
+#   .\build.ps1 -TestHooks -> build\hooks\WindowsToolkit.exe with the UI-test switches (never shipped)
+param([switch]$Tests, [switch]$Debug, [switch]$TestHooks)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
@@ -19,7 +20,7 @@ New-Item -ItemType Directory -Force $obj, (Join-Path $root 'dist') | Out-Null
 
 $opt = if ($Debug) { '/Od', '/Zi', '/MTd' } else { '/O2', '/MT', '/GL' }
 $common = '/nologo', '/std:c++20', '/EHsc', '/W4', '/permissive-', '/utf-8', '/DUNICODE', '/D_UNICODE', '/DWIN32_LEAN_AND_MEAN', '/DNOMINMAX'
-$libs = 'd3d11.lib', 'dxgi.lib', 'd2d1.lib', 'dwrite.lib', 'dcomp.lib', 'dwmapi.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'gdi32.lib', 'advapi32.lib', 'uxtheme.lib'
+$libs = 'd3d11.lib', 'dxgi.lib', 'd2d1.lib', 'dwrite.lib', 'dcomp.lib', 'dwmapi.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'gdi32.lib', 'advapi32.lib', 'uxtheme.lib', 'uiautomationcore.lib', 'oleaut32.lib'
 
 $core = Get-ChildItem "$root\src\core\*.cpp", "$root\src\ui\*.cpp", "$root\src\modules\*.cpp" | ForEach-Object FullName
 $engines = Get-ChildItem "$root\src\core\Sys.cpp", "$root\src\core\Settings.cpp", "$root\src\modules\*Engine.cpp" | ForEach-Object FullName
@@ -34,6 +35,8 @@ if ($Tests) {
 
 & rc.exe /nologo /fo "$obj\app.res" "$root\res\app.rc"
 if ($LASTEXITCODE) { throw 'rc failed' }
-& cl.exe @common @opt "/Fo$obj\\" "/Fe$root\dist\WindowsToolkit.exe" "$root\src\main.cpp" @core "$obj\app.res" /link @libs /SUBSYSTEM:WINDOWS /LTCG /MANIFEST:NO
+$out = "$root\dist\WindowsToolkit.exe"; $o = $obj; $defs = @()
+if ($TestHooks) { $o = Join-Path $obj 'hooks'; New-Item -ItemType Directory -Force $o | Out-Null; $out = "$o\WindowsToolkit.exe"; $defs = @('/DWT_TEST_HOOKS') }
+& cl.exe @common @defs @opt "/Fo$o\\" "/Fe$out" "$root\src\main.cpp" @core "$obj\app.res" /link @libs /SUBSYSTEM:WINDOWS /LTCG /MANIFEST:NO
 if ($LASTEXITCODE) { throw 'build failed' }
-Get-Item "$root\dist\WindowsToolkit.exe" | Select-Object FullName, Length
+Get-Item $out | Select-Object FullName, Length

@@ -111,7 +111,7 @@ std::wstring DecodeBytes(const std::string& s) {
 
 ProcResult Run(const std::wstring& exe, const std::wstring& args,
                const std::function<void(const std::wstring&, bool)>& onLine,
-               const std::atomic<bool>* cancel) {
+               const std::atomic<bool>* cancel, DWORD timeoutMs) {
     ProcResult res;
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
     HANDLE rd = nullptr, wr = nullptr;
@@ -127,14 +127,23 @@ ProcResult Run(const std::wstring& exe, const std::wstring& args,
     si.hStdError = wr;
     PROCESS_INFORMATION pi{};
     std::wstring cmd = L"\"" + exe + L"\" " + args;
-    BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                             nullptr, nullptr, &si, &pi);
+    // Started suspended so it is inside the job before it can spawn anything.
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
+                             CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
     if (!ok) res.startError = GetLastError();
     CloseHandle(wr);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
-    if (!ok) { CloseHandle(rd); return res; }
+    if (!ok) { CloseHandle(rd); if (job) CloseHandle(job); return res; }
+    if (job && !AssignProcessToJobObject(job, pi.hProcess)) { CloseHandle(job); job = nullptr; }
+    ResumeThread(pi.hThread);
     res.started = true;
     CloseHandle(pi.hThread);
+    const uint64_t t0 = GetTickCount64();
+    auto kill = [&] {
+        if (job) TerminateJobObject(job, 1);
+        TerminateProcess(pi.hProcess, 1);
+    };
 
     Enc enc = Enc::Unknown;
     std::string raw;          // undecoded bytes
@@ -178,6 +187,11 @@ ProcResult Run(const std::wstring& exe, const std::wstring& args,
 
     char buf[8192];
     for (;;) {
+        // Checked before reading so a process that floods its output can still be stopped.
+        if (!res.cancelled && !res.timedOut) {
+            if (cancel && cancel->load()) { res.cancelled = true; kill(); }
+            else if (timeoutMs && GetTickCount64() - t0 > timeoutMs) { res.timedOut = true; kill(); }
+        }
         DWORD avail = 0;
         bool pipeOk = PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) != FALSE;
         if (pipeOk && avail) {
@@ -185,7 +199,6 @@ ProcResult Run(const std::wstring& exe, const std::wstring& args,
             if (ReadFile(rd, buf, std::min<DWORD>(avail, sizeof(buf)), &got, nullptr) && got) { raw.append(buf, got); flush(false); }
             continue;
         }
-        if (cancel && cancel->load()) { TerminateProcess(pi.hProcess, 1); res.cancelled = true; }
         if (!pipeOk || WaitForSingleObject(pi.hProcess, 40) == WAIT_OBJECT_0) {
             // Drain whatever is left after exit.
             DWORD got = 0;
@@ -198,6 +211,7 @@ ProcResult Run(const std::wstring& exe, const std::wstring& args,
     GetExitCodeProcess(pi.hProcess, &res.exitCode);
     CloseHandle(pi.hProcess);
     CloseHandle(rd);
+    if (job) CloseHandle(job);
     return res;
 }
 

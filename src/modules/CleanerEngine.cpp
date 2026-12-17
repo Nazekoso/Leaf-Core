@@ -36,6 +36,24 @@ struct Walker {
     Stats st;
     uint64_t lastTick = 0;
 
+    void RemoveFile(const std::wstring& full, uint64_t size) {
+        // An exclusive handle proves nobody else has the file open, so its space is freed at once.
+        HANDLE h = CreateFileW(full.c_str(), DELETE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            FILE_DISPOSITION_INFO di{ TRUE };
+            BOOL ok = SetFileInformationByHandle(h, FileDispositionInfo, &di, sizeof(di));
+            DWORD e = ok ? 0 : GetLastError();
+            CloseHandle(h);
+            if (ok) { ++st.deleted; st.bytes += size; } else Fail(st, full, e);
+            return;
+        }
+        DWORD e = GetLastError();
+        if (e != ERROR_SHARING_VIOLATION) { Fail(st, full, e); return; }
+        // Open elsewhere: only deletable if that program allowed it (FILE_SHARE_DELETE). Never forced.
+        if (DeleteFileW(full.c_str())) { ++st.deleted; ++st.pending; st.pendingBytes += size; }
+        else Fail(st, full, GetLastError());
+    }
+
     void Walk(const std::wstring& dir, bool isRoot) {
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
@@ -68,8 +86,7 @@ struct Walker {
             } else {
                 uint64_t size = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
                 if (a & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(full.c_str(), a & ~FILE_ATTRIBUTE_READONLY);
-                if (DeleteFileW(full.c_str())) { ++st.deleted; st.bytes += size; }
-                else Fail(st, full, GetLastError());
+                RemoveFile(full, size);
             }
             uint64_t now = GetTickCount64();
             if (tick && now - lastTick > 120) { lastTick = now; tick(st); }
@@ -112,9 +129,15 @@ std::wstring WindowsTempPath() {
 BinResult EmptyRecycleBin() {
     BinResult r;
     SHQUERYRBINFO qi{ sizeof(qi) };
-    if (SUCCEEDED(SHQueryRecycleBinW(nullptr, &qi))) { r.items = qi.i64NumItems; r.bytes = qi.i64Size; }
-    if (r.items == 0) { r.wasEmpty = true; return r; }
+    r.queryHr = SHQueryRecycleBinW(nullptr, &qi);
+    if (SUCCEEDED(r.queryHr)) {
+        r.items = qi.i64NumItems; r.bytes = qi.i64Size;
+        if (r.items == 0) { r.wasEmpty = true; return r; }
+    } else {
+        r.countsKnown = false;   // Windows did not answer: never report "empty"
+    }
     r.hr = SHEmptyRecycleBinW(nullptr, nullptr, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND);
+    if (!r.countsKnown) return r;
     if (FAILED(r.hr)) {
         // Some items may still have gone; report what actually left the bin.
         SHQUERYRBINFO after{ sizeof(after) };

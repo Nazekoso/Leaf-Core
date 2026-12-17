@@ -1,11 +1,13 @@
-#pragma once
+﻿#pragma once
 #include "../core/Common.h"
 
 namespace Cleaner {
 
 struct Stats {
     uint64_t deleted = 0;        // files (and links) removed
-    uint64_t bytes = 0;          // size of deleted files
+    uint64_t bytes = 0;          // size of deleted files whose space is freed now
+    uint64_t pending = 0;        // deleted while another program still had them open:
+    uint64_t pendingBytes = 0;   // their space is only freed when that program closes them
     uint64_t dirsRemoved = 0;
     uint64_t inUse = 0;          // locked by another process
     uint64_t denied = 0;         // insufficient permissions
@@ -28,7 +30,13 @@ Stats CleanFolderContents(const std::wstring& root, const std::atomic<bool>& can
 std::wstring UserTempPath();     // %LocalAppData%\Temp
 std::wstring WindowsTempPath();  // %WINDIR%\Temp
 
-struct BinResult { HRESULT hr = S_OK; int64_t items = 0; int64_t bytes = 0; bool wasEmpty = false; };
+struct BinResult {
+    HRESULT hr = S_OK;           // result of emptying
+    HRESULT queryHr = S_OK;      // result of asking Windows for the bin contents (before)
+    int64_t items = 0, bytes = 0;
+    bool wasEmpty = false;       // only when Windows answered and reported 0 items
+    bool countsKnown = true;     // false when the query failed: items/bytes are unknown
+};
 BinResult EmptyRecycleBin();     // all drives, no confirmation, no UI
 
 bool LaunchCleanmgr(DWORD* err);

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "Common.h"
 
 // Services the window offers to pages and background workers.
@@ -6,6 +6,7 @@ namespace Host {
     // Queue a closure to run on the UI thread (safe from any thread) and repaint.
     void Post(std::function<void()> fn);
     void Invalidate();                 // request a repaint (UI thread)
+    void Announce(const std::wstring& text);   // status message read aloud by Narrator
     bool IsAdmin();
     // Restart elevated on the given page; the current instance closes if UAC is accepted.
     void RestartAsAdmin(int page);

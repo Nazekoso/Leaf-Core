@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "../core/Gfx.h"
 #include "../core/Theme.h"
 #include <unordered_map>
@@ -25,6 +25,17 @@ namespace Glyph {
 }
 
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };
+
+// Accessibility description of one widget, rebuilt every frame and exposed to
+// UI Automation (Narrator) by Access.cpp.
+enum class AccRole { Button, CheckBox, Text, Tab };
+struct AccNode {
+    Id id = 0;
+    AccRole role = AccRole::Text;
+    std::wstring name, help;
+    RectF rect;
+    bool enabled = true, focusable = false, toggled = false, selected = false, offscreen = false;
+};
 
 // Small immediate-mode UI layer: widgets are drawn and hit-tested in one pass;
 // per-widget animation state lives in a map keyed by Id.
@@ -61,8 +72,9 @@ public:
     // Widgets. Return true when activated this frame.
     bool Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st = BtnStyle::Secondary, bool enabled = true, wchar_t icon = 0);
     bool IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, bool enabled = true, const std::wstring& tip = L"");
-    bool Checkbox(Id id, const RectF& box, bool& value, bool enabled = true, const RectF* extraHit = nullptr);
-    void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true);
+    bool Checkbox(Id id, const RectF& box, bool& value, bool enabled = true, const RectF* extraHit = nullptr,
+                  const std::wstring& name = L"");
+    void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"");
     void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show);
     void Indeterminate(const RectF& r, D2D1_COLOR_F c);              // luminous sweep, no fake percentages
     void ProgressBar(const RectF& r, float frac, D2D1_COLOR_F c);    // real progress only
@@ -71,11 +83,27 @@ public:
     void Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c);
 
     // Keyboard focus: widgets register in draw order; Tab cycles.
-    bool Focusable(Id id);          // true if this widget has keyboard focus
-    bool FocusActivated(Id id) { return focus_ == id && keyActivate; }
+    bool Focusable(Id id, const RectF& r);   // true if this widget shows keyboard focus
+    // Keyboard (Enter/Space) or UI Automation (Invoke/Toggle) activation.
+    bool FocusActivated(Id id) { return (focus_ == id && keyActivate) || invoke_ == id; }
     void FocusRing(const RectF& r, float rad);
+    Id Focused() const { return focus_; }
+    // Rect of the focused widget this frame, if it registered one.
+    const RectF* FocusRect() const { return focusRectValid_ ? &focusRect_ : nullptr; }
+    void SetFocus(Id id, bool visible) { focus_ = id; if (visible) focusVisible_ = true; }
+    void RequestInvoke(Id id) { invoke_ = id; }
+
+    // Accessibility tree of the current frame.
+    std::vector<AccNode> acc;
+    AccNode& AccAdd(Id id, AccRole role, const std::wstring& name, const RectF& r, bool enabled = true);
+    void AccHelp(const std::wstring& help) { if (!acc.empty()) acc.back().help = help; }   // last added node
+    void AccText(Id id, const RectF& r, const std::wstring& text) { AccAdd(id, AccRole::Text, text, r); }
 
 private:
+    RectF focusRect_{};
+    bool focusRectValid_ = false;
+    Id invoke_ = 0;
+
     std::unordered_map<Id, float> anims_;
 
     bool animating_ = false;

@@ -87,17 +87,19 @@ std::vector<Package> ParseUpgradeTable(const std::vector<std::wstring>& raw) {
     return out;
 }
 
-ScanResult Scan(const std::atomic<bool>* cancel) {
+ScanResult Scan(const std::atomic<bool>* cancel, DWORD timeoutMs) {
     ScanResult r;
     std::vector<std::wstring> lines;
     auto pr = Sys::Run(L"winget.exe", L"upgrade --accept-source-agreements --disable-interactivity",
-        [&](const std::wstring& l, bool overwrite) { if (!overwrite) lines.push_back(l); }, cancel);
+        [&](const std::wstring& l, bool overwrite) { if (!overwrite) lines.push_back(l); }, cancel, timeoutMs);
     if (!pr.started) {
         r.startError = pr.startError;
         r.wingetMissing = pr.startError == ERROR_FILE_NOT_FOUND || pr.startError == ERROR_PATH_NOT_FOUND;
         return r;
     }
     r.exitCode = pr.exitCode;
+    r.cancelled = pr.cancelled; r.timedOut = pr.timedOut;
+    if (r.cancelled || r.timedOut) return r;   // partial output: never act on it
     r.packages = ParseUpgradeTable(lines);
     for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
         std::wstring s = Trim(LastSegment(*it));
@@ -106,7 +108,8 @@ ScanResult Scan(const std::atomic<bool>* cancel) {
     return r;
 }
 
-UpgradeResult Upgrade(const Package& p, const std::function<void(const std::wstring&)>& onLine) {
+UpgradeResult Upgrade(const Package& p, const std::function<void(const std::wstring&)>& onLine,
+                      const std::atomic<bool>* cancel, DWORD timeoutMs) {
     UpgradeResult r;
     if (!p.valid || !IsValidId(p.id)) { r.startError = ERROR_INVALID_PARAMETER; return r; }
     std::wstring args = L"upgrade --id \"" + p.id + L"\" --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity";
@@ -115,8 +118,9 @@ UpgradeResult Upgrade(const Package& p, const std::function<void(const std::wstr
         std::wstring s = Trim(LastSegment(l));
         // Skip spinner frames; keep human-readable status lines.
         if (s.size() > 2) { r.lastLine = s; if (onLine) onLine(s); }
-    });
+    }, cancel, timeoutMs);
     r.started = pr.started;
+    r.cancelled = pr.cancelled; r.timedOut = pr.timedOut;
     r.startError = pr.startError;
     r.exitCode = pr.exitCode;
     return r;

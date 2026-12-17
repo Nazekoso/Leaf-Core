@@ -5,6 +5,7 @@
 #include "../src/modules/CleanerEngine.h"
 #include "../src/modules/UpdaterEngine.h"
 #include <cstdio>
+#include <tlhelp32.h>
 
 static int g_fail = 0;
 #define CHECK(c) do { if (!(c)) { ++g_fail; wprintf(L"  FAIL %S:%d  %S\n", __FILE__, __LINE__, #c); } else wprintf(L"  ok   %S\n", #c); } while (0)
@@ -68,6 +69,14 @@ static void TestCleaner(const std::wstring& box) {
     // A second pass now cleans the previously locked file; root still kept.
     st = Cleaner::CleanFolderContents(temp, cancel);
     CHECK(st.deleted == 1 && st.inUse == 0 && Exists(temp) && !Exists(temp + L"\\busy"));
+
+    // A file another program holds open but allows deleting: deleted, space reported as pending.
+    WriteFile(temp + L"\\shared.txt", 777);
+    HANDLE sh = CreateFileW((temp + L"\\shared.txt").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    st = Cleaner::CleanFolderContents(temp, cancel);
+    CHECK(st.deleted == 1 && st.pending == 1 && st.pendingBytes == 777 && st.bytes == 0 && st.inUse == 0);
+    CloseHandle(sh);
+    CHECK(!Exists(temp + L"\\shared.txt"));
 
     // A junction named Temp must be rejected as a root (never clean through a link).
     CreateDirectoryW((box + L"\\j").c_str(), nullptr);
@@ -158,11 +167,47 @@ static void TestWingetParse() {
     CHECK(Updater::ParseUpgradeTable({ L"No se encontr\u00F3 ning\u00FAn paquete instalado que coincida." }).empty());
 }
 
+static int CountProcs(const wchar_t* exe) {
+    int n = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    PROCESSENTRY32W pe{ sizeof(pe) };
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) if (_wcsicmp(pe.szExeFile, exe) == 0) ++n;
+    CloseHandle(snap);
+    return n;
+}
+
+// Timeout and cancel must kill the whole process tree (cmd.exe and the ping.exe it starts).
+static void TestKill() {
+    int before = CountProcs(L"PING.EXE");
+    uint64_t t0 = GetTickCount64();
+    auto r = Sys::Run(L"cmd.exe", L"/c ping -n 30 127.0.0.1 >nul", [](auto&, bool) {}, nullptr, 1500);
+    uint64_t el = GetTickCount64() - t0;
+    Sleep(300);
+    wprintf(L"  timeout: elapsed=%llu ms timedOut=%d\n", el, (int)r.timedOut);
+    CHECK(r.started && r.timedOut && !r.cancelled);
+    CHECK(el < 5000);
+    CHECK(CountProcs(L"PING.EXE") == before);   // grandchild killed too
+
+    std::atomic<bool> cancel{ false };
+    std::thread([&] { Sleep(700); cancel = true; }).detach();
+    t0 = GetTickCount64();
+    r = Sys::Run(L"cmd.exe", L"/c ping -n 30 127.0.0.1", [](auto&, bool) {}, &cancel);
+    el = GetTickCount64() - t0;
+    Sleep(300);
+    CHECK(r.cancelled && !r.timedOut && el < 5000);
+    CHECK(CountProcs(L"PING.EXE") == before);
+
+    // A normal run is unaffected by the timeout.
+    r = Sys::Run(L"cmd.exe", L"/c exit 7", [](auto&, bool) {}, nullptr, 10000);
+    CHECK(r.started && !r.timedOut && r.exitCode == 7);
+}
+
 int wmain() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
     CreateDirectoryW(box.c_str(), nullptr);
     TestProcess();
+    TestKill();
     TestCleaner(box);
     TestSettings(box);
     TestPercent();

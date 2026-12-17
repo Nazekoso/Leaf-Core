@@ -1,4 +1,4 @@
-#include "../core/Host.h"
+﻿#include "../core/Host.h"
 #include "../core/Sys.h"
 #include "../ui/Ui.h"
 
@@ -55,7 +55,10 @@ public:
         bool admin = Host::IsAdmin();
         ui.g.Text(L"Reparar Windows", { a.x, a.y, a.w - 260, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.g.Text(running_ ? phase_ : L"Cuatro comprobaciones en orden, cada una espera a que termine la anterior.",
-                  { a.x, a.y + 36, a.w - 260, 20 }, 13.f, running_ ? ui.pal.textDim : ui.pal.textFaint);
+                  { a.x, a.y + 37, a.w - 260, 36 }, 13.f, running_ ? ui.pal.textDim : ui.pal.textFaint,
+                  DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);   // wraps to 2 lines in narrow windows
+        ui.AccText(MakeId("rp-title"), { a.x, a.y, a.w - 260, 36 }, L"Reparar Windows");
+        if (running_) ui.AccText(MakeId("rp-phase"), { a.x, a.y + 36, a.w - 260, 20 }, phase_);
         RectF btn{ a.r() - 236, a.y + 6, 236, 46 };
         if (ui.Button(MakeId("rp-go"), btn, running_ ? L"REPARANDO..." : L"REPARAR WINDOWS", BtnStyle::Primary, !running_ && admin, Glyph::Repair))
             Start();
@@ -67,7 +70,11 @@ public:
             ui.g.FillRound(b, 12, WithAlpha(ui.pal.warn, 0.08f));
             ui.g.Icon(Glyph::Shield, { b.x + 14, b.y, 28, b.h }, 18.f, ui.pal.warn);
             ui.g.Text(L"SFC y DISM necesitan permisos de administrador.", { b.x + 52, b.y + 10, b.w - 300, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            ui.g.Text(L"Windows Toolkit se volverá a abrir con elevación (UAC) en esta misma pantalla.", { b.x + 52, b.y + 30, b.w - 300, 18 }, 12.f, ui.pal.textFaint);
+            std::wstring note = L"Windows Toolkit se volverá a abrir con elevación (UAC) en esta misma pantalla.";
+            if (ui.g.MeasureText(note, 12.f) > b.w - 300) note = L"Se volverá a abrir con elevación (UAC) aquí mismo.";   // narrow window
+            ui.g.Text(note, { b.x + 52, b.y + 30, b.w - 300, 18 }, 12.f, ui.pal.textFaint);
+            ui.AccText(MakeId("rp-admin"), b, L"SFC y DISM necesitan permisos de administrador.");
+            ui.AccHelp(L"Windows Toolkit se volverá a abrir con elevación (UAC) en esta misma pantalla.");
             if (ui.Button(MakeId("rp-elev"), { b.r() - 228, b.y + 12, 214, 34 }, L"Reiniciar como administrador", BtnStyle::Secondary, true, Glyph::Shield))
                 Host::RestartAsAdmin(PageRepair);
             y += 72;
@@ -80,12 +87,13 @@ public:
             ui.g.StrokeRound(b, 12, WithAlpha(c, 0.3f));
             ui.g.Icon(failures_ ? Glyph::Warning : Glyph::Check, { b.x + 12, b.y, 28, b.h }, 16.f, c);
             ui.g.Text(summary_, { b.x + 48, b.y, b.w - 60, b.h }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.AccText(MakeId("rp-sum-t"), b, summary_);
             ui.g.SetOpacity(o);
             y += 60;
         }
 
         float avail = a.b() - y;
-        float gap = 10, ch = std::clamp((avail - 3 * gap) / 4, 78.f, 94.f);
+        float gap = 10, ch = std::clamp((avail - 3 * gap) / 4, 70.f, 94.f);   // 70 = tallest text block + margins
         // Timeline connector behind the step markers.
         float lx = a.x + 38;
         ui.g.Line(lx, y + ch / 2, lx, y + 3 * (ch + gap) + ch / 2, WithAlpha(ui.pal.text, 0.08f), 2.f);
@@ -130,8 +138,6 @@ private:
         float blockH = active ? 56.f : (!s.result.empty() ? 60.f : 42.f);
         float ty = r.y + (r.h - blockH) / 2;
         ui.g.Text(s.title, { tx, ty, tw + 2, 22 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.InfoBadge(MakeId("rp-info", i), tx + tw + 16, ty + 11, s.command, true);
-
         std::wstring pill; D2D1_COLOR_F pc = ui.pal.textFaint;
         switch (s.st) {
         case St::Waiting: pill = L"En espera"; pc = ui.pal.textDim; break;
@@ -140,6 +146,11 @@ private:
         case St::Failed: pill = L"Con errores"; pc = ui.pal.err; break;
         default: pill = L"Pendiente"; break;
         }
+        // One text element per step for Narrator: "Paso N: title", status and details as help.
+        ui.AccText(MakeId("rp-step", i), r, L"Paso " + std::to_wstring(i + 1) + L": " + s.title);
+        ui.AccHelp(L"Estado: " + pill + L". " + (active ? (s.line.empty() ? std::wstring(s.desc) : s.line) : !s.result.empty() ? s.result : std::wstring(s.desc)));
+        ui.InfoBadge(MakeId("rp-info", i), tx + tw + 16, ty + 11, s.command, true, std::wstring(L"Comando original del BAT: ") + s.title);
+
         float pw = ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
         ui.Pill({ right - pw, ty, pw, 22 }, pill, pc);
 
@@ -208,6 +219,7 @@ private:
                 summary_ = failures ? L"Reparación terminada con errores: " + std::to_wstring(4 - failures) + L" de 4 operaciones correctas. Revisa los detalles."
                                     : L"Reparación terminada: las 4 operaciones finalizaron correctamente.";
                 phase_.clear();
+                Host::Announce(summary_);
             });
         }).detach();
     }

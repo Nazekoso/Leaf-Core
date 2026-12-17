@@ -1,9 +1,11 @@
-#include "Ui.h"
+﻿#include "Ui.h"
 
 void Ui::BeginFrame() {
     animating_ = false;
     wantHand = false;
     tips_.clear();
+    acc.clear();
+    focusRectValid_ = false;
     lastFocusOrder_.swap(focusOrder_);
     focusOrder_.clear();
     if ((keyTab || keyShiftTab) && !lastFocusOrder_.empty()) {
@@ -30,6 +32,15 @@ void Ui::EndFrame() {
     pressed = released = false;
     wheel = 0;
     keyTab = keyShiftTab = keyActivate = false;
+    invoke_ = 0;
+}
+
+AccNode& Ui::AccAdd(Id id, AccRole role, const std::wstring& name, const RectF& r, bool enabled) {
+    AccNode n;
+    n.id = id; n.role = role; n.name = name; n.rect = r; n.enabled = enabled;
+    n.offscreen = !(r.r() > hitClip_.x && r.x < hitClip_.r() && r.b() > hitClip_.y && r.y < hitClip_.b());
+    acc.push_back(std::move(n));
+    return acc.back();
 }
 
 float Ui::Anim(Id id, float target, float speed) {
@@ -43,8 +54,10 @@ float Ui::Anim(Id id, float target, float speed) {
     return v;
 }
 
-bool Ui::Focusable(Id id) {
+bool Ui::Focusable(Id id, const RectF& r) {
     focusOrder_.push_back(id);
+    if (!acc.empty() && acc.back().id == id) acc.back().focusable = true;
+    if (focus_ == id) { focusRect_ = r; focusRectValid_ = true; }
     return focus_ == id && focusVisible_;
 }
 
@@ -58,7 +71,8 @@ bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, b
     if (hov && pressed) active_ = id;
     bool down = active_ == id && mouseDown && hov;
     bool clicked = enabled && hov && released && active_ == id;
-    bool focused = Focusable(id);
+    AccAdd(id, AccRole::Button, label, r, enabled);
+    bool focused = Focusable(id, r);
     if (enabled && FocusActivated(id)) clicked = true;
 
     float h = Anim(id, hov ? 1.f : 0.f, 16.f);
@@ -113,7 +127,8 @@ bool Ui::IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, boo
     if (hov) wantHand = true;
     if (hov && pressed) active_ = id;
     bool clicked = enabled && hov && released && active_ == id;
-    bool focused = Focusable(id);
+    AccAdd(id, AccRole::Button, tip, r, enabled);
+    bool focused = Focusable(id, r);
     if (enabled && FocusActivated(id)) clicked = true;
     float h = Anim(id, hov ? 1.f : 0.f, 16.f);
     float p = Anim(id + 1, (active_ == id && mouseDown && hov) ? 1.f : 0.f, 26.f);
@@ -122,18 +137,20 @@ bool Ui::IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, boo
     float s = 1.f - 0.12f * p;
     g.Icon(icon, r, 14.f * s, WithAlpha(color, enabled ? 1.f : 0.4f));
     if (focused) FocusRing(r, rad);
-    if (!tip.empty() && hov) tips_.push_back({ id ^ 0x55, r, tip, false });
+    if (!tip.empty() && (hov || focused)) tips_.push_back({ id ^ 0x55, r, tip, false });
     return clicked;
 }
 
-bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const RectF* extraHit) {
+bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const RectF* extraHit, const std::wstring& name) {
     bool hov = enabled && (Hover(box) || (extraHit && Hover(*extraHit)));
     if (hov) wantHand = true;
     if (hov && pressed) active_ = id;
     bool clicked = enabled && hov && released && active_ == id;
-    bool focused = Focusable(id);
+    AccNode& n = AccAdd(id, AccRole::CheckBox, name, extraHit ? *extraHit : box, enabled);
+    bool focused = Focusable(id, extraHit ? *extraHit : box);
     if (enabled && FocusActivated(id)) clicked = true;
     if (clicked) value = !value;
+    n.toggled = value;
 
     float on = Anim(id, value ? 1.f : 0.f, 18.f);
     float h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
@@ -159,14 +176,20 @@ bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const Rect
     return clicked;
 }
 
-void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono) {
+void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono, const std::wstring& name) {
     RectF r{ cx - 9, cy - 9, 18, 18 };
     RectF hit = r.inset(-4);
     bool hov = Hover(hit);
+    // Keyboard users reach the badge with Tab; focus shows the same tooltip as hover.
+    AccAdd(id, AccRole::Text, name.empty() ? std::wstring(mono ? L"Comando original del BAT" : L"Información") : name, hit);
+    AccHelp(tooltip);
+    bool focused = Focusable(id, hit);
+    hov = hov || focused;
     float h = Anim(id, hov ? 1.f : 0.f, 16.f);
     g.FillEllipse(cx, cy, 9, 9, LerpColor(WithAlpha(pal.textFaint, 0.16f), WithAlpha(pal.accent, 0.9f), h));
     g.Text(L"!", r, 12.f, LerpColor(pal.textDim, pal.onAccent, h), DWRITE_FONT_WEIGHT_BOLD, Align::Center);
     if (hov) tips_.push_back({ id ^ 0x7177, r, tooltip, mono });
+    if (focused) FocusRing(r, 9);
 }
 
 void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mono, bool show) {

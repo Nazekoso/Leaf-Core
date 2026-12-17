@@ -1,4 +1,4 @@
-#include "../core/Host.h"
+﻿#include "../core/Host.h"
 #include "../core/Sys.h"
 #include "../ui/Ui.h"
 #include "CleanerEngine.h"
@@ -17,12 +17,25 @@ struct Op {
     St st = St::Idle;
     Cleaner::Stats stats;
     std::wstring detail, detail2;
+    std::wstring note;        // extra detail for Narrator only (e.g. space pending release)
 };
 
-std::wstring StatsLine(const Cleaner::Stats& s) {
-    std::wstring t = FormatCount(s.deleted) + (s.deleted == 1 ? L" archivo eliminado" : L" archivos eliminados");
-    if (s.bytes) t += L"  \x00B7  " + FormatBytes(s.bytes) + L" liberados";
+// Space of files deleted while another program still had them open is only freed when that
+// program closes them, so any total that includes them is marked as approximate.
+std::wstring FreedText(uint64_t exact, uint64_t pending) {
+    return pending ? FormatBytes(exact + pending) + L" liberados (aprox.)" : FormatBytes(exact) + L" liberados";
+}
+
+std::wstring StatsLine(const Cleaner::Stats& s, bool compact = false) {
+    std::wstring t = FormatCount(s.deleted) + (s.deleted == 1 ? L" archivo" : L" archivos") + (compact ? L"" : (s.deleted == 1 ? L" eliminado" : L" eliminados"));
+    if (s.bytes || s.pendingBytes) t += L"  \x00B7  " + FreedText(s.bytes, s.pendingBytes);
     return t;
+}
+
+std::wstring PendingNote(const Cleaner::Stats& s) {
+    if (!s.pending) return L"";
+    return FormatBytes(s.pendingBytes) + L" de " + FormatCount(s.pending) + (s.pending == 1 ? L" archivo" : L" archivos") +
+           L" en uso se liberarán cuando se cierren las aplicaciones que los usan.";
 }
 
 std::wstring FailLine(const Cleaner::Stats& s) {
@@ -52,6 +65,7 @@ public:
             L"PowerShell.exe -NoProfile -Command Clear-RecycleBin -Confirm:$false", true, false };
         ops_[3] = { L"Liberador de espacio (Cleanmgr)", L"Se abre al terminar las demás limpiezas", Glyph::Gear,
             L"PowerShell.exe -NoProfile -Command Cleanmgr", false, false };
+#ifdef WT_TEST_HOOKS
         // Automated UI tests point both folders at a sandbox and leave the real recycle bin unselected.
         wchar_t test[MAX_PATH];
         if (GetEnvironmentVariableW(L"WT_TEST_TEMP_ROOT", test, MAX_PATH)) {
@@ -59,6 +73,7 @@ public:
             ops_[0].subtitle = sub_[0].c_str(); ops_[1].subtitle = sub_[1].c_str();
             ops_[2].selected = false;
         }
+#endif
     }
 
     bool Busy() const override { return running_; }
@@ -70,47 +85,40 @@ public:
         ui.g.Text(L"Limpieza", { a.x, a.y, a.w, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.g.Text(L"Elimina archivos temporales y libera espacio en disco.", { a.x, a.y + 36, a.w, 20 }, 13.f, ui.pal.textFaint);
 
-        const float cardH = 96, gap = 14;
-        float gridH = cardH * 2 + gap;
-        // Hero + status + grid form one block, centered (slightly high) in the free space.
+        // Two layouts: hero above a 2x2 grid when there is room, otherwise (short or narrow
+        // windows such as 1366x768 at 125 %) hero on the left and the four cards in one column.
         float availTop = a.y + 66, availH = a.b() - availTop;
-        float R = std::clamp((availH - gridH - 110) / 2.f, 58.f, 96.f);
-        float blockH = 14 + 2 * R + 22 + 22 + 28 + gridH;
-        float top = availTop + std::max(0.f, (availH - blockH) * 0.4f);
-        float cx = a.x + a.w / 2, cy = top + 14 + R;
-        DrawHero(ui, cx, cy, R);
+        const float gap = 14;
+        float cwStack = (a.w - gap) / 2;
+        bool stacked = cwStack >= 400 && availH >= 14 + 2 * 52 + 72 + 2 * 86 + gap;
+        ui.AccText(MakeId("cl-title"), { a.x, a.y, a.w, 36 }, L"Limpieza");
 
-        // Status / summary line under the hero.
-        RectF stat{ a.x, cy + R + 22, a.w, 22 };
-        if (running_) {
-            ui.g.Text(phase_, stat, 13.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Center);
-        } else if (finished_) {
-            float t = ui.Anim(MakeId("cl-sum"), 1.f, 6.f);
-            float o = ui.g.Opacity();
-            ui.g.SetOpacity(o * t);
-            std::wstring s = summary_;
-            float tw = ui.g.MeasureText(s, 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            float x0 = cx - (tw + 26) / 2;
-            ui.g.Icon(summaryOk_ ? Glyph::Check : Glyph::Warning, { x0, stat.y, 18, stat.h }, 14.f, summaryOk_ ? ui.pal.ok : ui.pal.warn);
-            ui.g.Text(s, { x0 + 26, stat.y + 4 * (1 - t), tw + 4, stat.h }, 14.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            ui.g.SetOpacity(o);
-        } else if (!AnySelected()) {
-            ui.g.Text(L"Selecciona al menos una opción para limpiar.", stat, 13.f, ui.pal.warn, DWRITE_FONT_WEIGHT_NORMAL, Align::Center);
-        }
-
-        // Option cards, 2 x 2.
-        float gy = stat.b() + 28;
-        float cw = (a.w - gap) / 2;
-        for (int i = 0; i < 4; ++i) {
-            RectF r{ a.x + (i % 2) * (cw + gap), gy + (i / 2) * (cardH + gap), cw, cardH };
-            // Staggered entrance.
-            float e = ui.Anim(MakeId("cl-in", i), entered_ ? 1.f : 0.f, 9.f - i * 1.2f);
-            float o = ui.g.Opacity();
-            ui.g.SetOpacity(o * e);
-            ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Translation(0, 10 * (1 - e)) * CurrentTransform(ui));
-            DrawCard(ui, i, r);
-            ui.g.dc()->SetTransform(CurrentTransform(ui));
-            ui.g.SetOpacity(o);
+        if (stacked) {
+            float cardH = std::clamp((availH - (14 + 2 * 58 + 72 + gap)) / 2, 86.f, 96.f);
+            float gridH = cardH * 2 + gap;
+            float R = std::clamp((availH - gridH - 110) / 2.f, 52.f, 96.f);
+            float blockH = 14 + 2 * R + 22 + 22 + 28 + gridH;
+            float top = availTop + std::max(0.f, (availH - blockH) * 0.4f);
+            float cx = a.x + a.w / 2, cy = top + 14 + R;
+            DrawHero(ui, cx, cy, R);
+            DrawStatus(ui, { a.x, cy + R + 22, a.w, 22 }, false);
+            float gy = cy + R + 22 + 22 + 28;
+            for (int i = 0; i < 4; ++i)
+                DrawCardAnimated(ui, i, { a.x + (i % 2) * (cwStack + gap), gy + (i / 2) * (cardH + gap), cwStack, cardH });
+        } else {
+            const float g2 = 10;
+            float heroW = std::clamp(a.w * 0.34f, 210.f, 300.f);
+            float cardH = std::clamp((availH - 3 * g2) / 4, 78.f, 96.f);
+            float gridH = 4 * cardH + 3 * g2;
+            float gridTop = availTop + std::max(0.f, (availH - gridH) * 0.4f);
+            float R = std::clamp(std::min(heroW / 2 - 26, (gridH - 110) / 2), 48.f, 90.f);
+            float heroBlock = 14 + 2 * R + 22 + 58;
+            float cx = a.x + heroW / 2, cy = gridTop + std::max(0.f, (gridH - heroBlock) / 2) + 14 + R;
+            DrawHero(ui, cx, cy, R);
+            DrawStatus(ui, { a.x, cy + R + 22, heroW, 58 }, true);
+            float cxCards = a.x + heroW + 24, cw = a.r() - cxCards;
+            for (int i = 0; i < 4; ++i)
+                DrawCardAnimated(ui, i, { cxCards, gridTop + i * (cardH + g2), cw, cardH });
         }
         entered_ = true;
     }
@@ -131,6 +139,48 @@ private:
 
     bool AnySelected() const { for (auto& o : ops_) if (o.selected) return true; return false; }
 
+    void DrawCardAnimated(Ui& ui, int i, const RectF& r) {
+        // Staggered entrance.
+        float e = ui.Anim(MakeId("cl-in", i), entered_ ? 1.f : 0.f, 9.f - i * 1.2f);
+        float o = ui.g.Opacity();
+        ui.g.SetOpacity(o * e);
+        ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Translation(0, 10 * (1 - e)) * CurrentTransform(ui));
+        DrawCard(ui, i, r);
+        ui.g.dc()->SetTransform(CurrentTransform(ui));
+        ui.g.SetOpacity(o);
+    }
+
+    // Phase while running, summary when finished. `wrap` = narrow hero column (up to 3 lines).
+    void DrawStatus(Ui& ui, const RectF& stat, bool wrap) {
+        std::wstring text; D2D1_COLOR_F c = ui.pal.textDim;
+        bool sum = false;
+        if (running_) text = phase_;
+        else if (finished_) { text = summary_; sum = true; }
+        else if (!AnySelected()) { text = L"Selecciona al menos una opción para limpiar."; c = ui.pal.warn; }
+        if (text.empty()) return;
+        ui.AccText(MakeId("cl-status"), stat, text);
+        if (!sum) {
+            ui.g.Text(text, stat, 13.f, c, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, !wrap, wrap);
+            return;
+        }
+        float t = ui.Anim(MakeId("cl-sum"), 1.f, 6.f);
+        float o = ui.g.Opacity();
+        ui.g.SetOpacity(o * t);
+        D2D1_COLOR_F ic = summaryOk_ ? ui.pal.ok : ui.pal.warn;
+        wchar_t glyph = summaryOk_ ? Glyph::Check : Glyph::Warning;
+        float dy = 4 * (1 - t);
+        float tw = ui.g.MeasureText(text, 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        if (!wrap && tw + 26 <= stat.w) {
+            float x0 = stat.x + stat.w / 2 - (tw + 26) / 2;
+            ui.g.Icon(glyph, { x0, stat.y, 18, stat.h }, 14.f, ic);
+            ui.g.Text(text, { x0 + 26, stat.y + dy, tw + 4, stat.h }, 14.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        } else {
+            ui.g.Icon(glyph, { stat.x, stat.y, stat.w, 18 }, 14.f, ic);
+            ui.g.Text(text, { stat.x, stat.y + 20 + dy, stat.w, stat.h + 22 }, 13.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, false, true);
+        }
+        ui.g.SetOpacity(o);
+    }
+
     void DrawHero(Ui& ui, float cx, float cy, float R) {
         baseValid_ = false;
         Id id = MakeId("cl-hero");
@@ -138,7 +188,10 @@ private:
         float dx = ui.mx - cx, dy = ui.my - cy;
         bool hov = enabled && dx * dx + dy * dy <= R * R;
         if (hov) ui.wantHand = true;
-        bool focused = ui.Focusable(id);
+        RectF disc{ cx - R, cy - R, 2 * R, 2 * R };
+        ui.AccAdd(id, AccRole::Button, running_ ? L"Limpiando" : L"Iniciar limpieza", disc, enabled);
+        ui.AccHelp(L"Ejecuta en orden las opciones marcadas.");
+        bool focused = ui.Focusable(id, disc);
         static bool armed = false;
         if (hov && ui.pressed) armed = true;
         bool clicked = (hov && ui.released && armed) || (enabled && ui.FocusActivated(id));
@@ -211,18 +264,23 @@ private:
         const float cy = r.y + r.h / 2;
         RectF box{ r.x + 20, cy - 10, 20, 20 };
         bool sel = op.selected;
-        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, &r)) op.selected = sel;
+        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, &r, op.title)) op.selected = sel;
+        size_t accIdx = ui.acc.size() - 1;   // help text is filled in below, once the status is known
 
-        RectF chip{ r.x + 56, cy - 20, 40, 40 };
-        ui.g.FillRoundGradient(chip, 11, WithAlpha(ui.pal.accent, 0.20f + 0.1f * selA), WithAlpha(ui.pal.accent2, 0.14f + 0.1f * selA));
-        ui.g.Icon(op.glyph, chip, 17.f, LerpColor(ui.pal.textDim, ui.pal.accent, selA));
+        // Narrow cards drop the icon chip and use the compact result wording.
+        const bool compact = r.w < 440;
+        if (!compact) {
+            RectF chip{ r.x + 56, cy - 20, 40, 40 };
+            ui.g.FillRoundGradient(chip, 11, WithAlpha(ui.pal.accent, 0.20f + 0.1f * selA), WithAlpha(ui.pal.accent2, 0.14f + 0.1f * selA));
+            ui.g.Icon(op.glyph, chip, 17.f, LerpColor(ui.pal.textDim, ui.pal.accent, selA));
+        }
+        const float tx = compact ? box.r() + 16 : r.x + 112;
 
         // "!" badge: fixed position, right edge, vertically centered, independent of the title length.
         const float badgeX = r.r() - 20 - 9;
-        ui.InfoBadge(MakeId("cl-info", i), badgeX, cy, op.command, true);
-        float rightLimit = badgeX - 9 - 14;   // nothing on the left may cross this
+        ui.InfoBadge(MakeId("cl-info", i), badgeX, cy, op.command, true, std::wstring(L"Comando original del BAT: ") + op.title);
+        const float textR = badgeX - 9 - 14;   // nothing on the left may cross this
 
-        // Status pill or admin action, to the left of the badge.
         bool needAdminAction = op.st == St::NeedAdmin || (op.needsAdmin && !Host::IsAdmin() && op.selected && op.st == St::Idle);
         std::wstring pill; D2D1_COLOR_F pc = ui.pal.textFaint;
         switch (op.st) {
@@ -234,40 +292,65 @@ private:
         case St::Opened: pill = L"Abierto"; pc = ui.pal.ok; break;
         default: if (op.needsAdmin && !Host::IsAdmin() && !needAdminAction) pill = L"Requiere admin"; break;
         }
+
+        // Text lines: title + subtitle (+ result lines).
+        std::wstring l3, l4; D2D1_COLOR_F c3 = ui.pal.textDim, c4 = ui.pal.warn;
+        bool folder = i < 2 && !op.stats.rootUnreadable;
+        if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats, compact) : std::wstring(L"Analizando contenido...");
+        else if (needAdminAction) { l3 = op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."; c3 = ui.pal.warn; }
+        else if (!op.detail.empty()) {
+            l3 = folder && (op.st == St::Done || op.st == St::Partial) ? StatsLine(op.stats, compact) : op.detail;
+            l4 = op.detail2;
+            if (op.st == St::Failed) c4 = ui.pal.err;
+        }
+
+        // Status / admin action width. It sits vertically centered left of the badge when the text
+        // still fits beside it; otherwise it moves up to the title row so the other lines get the
+        // full width (no clipped results in narrow windows).
+        const float adminBw = 178;
+        float actionW = needAdminAction ? adminBw : (!pill.empty() ? ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 20 : 0.f);
+        bool iconAdmin = needAdminAction && textR - adminBw - 12 - tx < 150;
+        if (iconAdmin) actionW = 32;
+        float linesW = std::max({ ui.g.MeasureText(op.subtitle, 12.f), l3.empty() ? 0.f : ui.g.MeasureText(l3, 12.5f), l4.empty() ? 0.f : ui.g.MeasureText(l4, 12.f) });
+        float titleW = ui.g.MeasureText(op.title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        float besideR = actionW > 0 ? textR - actionW - 12 : textR;
+        bool onTitleRow = actionW > 0 && (linesW > besideR - tx || titleW > besideR - tx);
+
+        float blockH = 38.f + (l3.empty() ? 0.f : 19.f) + (l4.empty() ? 0.f : 18.f);
+        float ty = cy - blockH / 2;
+        float ay = onTitleRow ? ty + 10 : cy;   // vertical center of the action
         if (needAdminAction) {
-            const float bw = 178;
-            if (ui.Button(MakeId("cl-elev", i), { rightLimit - bw, cy - 15, bw, 30 }, L"Reiniciar como admin", BtnStyle::Secondary, !running_, Glyph::Shield))
+            if (!iconAdmin) {
+                if (ui.Button(MakeId("cl-elev", i), { textR - adminBw, ay - 15, adminBw, 30 }, L"Reiniciar como admin", BtnStyle::Secondary, !running_, Glyph::Shield))
+                    Host::RestartAsAdmin(PageCleaner);
+            } else if (ui.IconButton(MakeId("cl-elev", i), { textR - 32, ay - 16, 32, 32 }, Glyph::Shield, ui.pal.warn, !running_, L"Reiniciar como administrador")) {
                 Host::RestartAsAdmin(PageCleaner);
-            rightLimit -= bw + 12;
+            }
         } else if (!pill.empty()) {
-            float pw = ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 20;
             float t = ui.Anim(MakeId("cl-pill", i * 16 + (int)op.st), 1.f, 10.f);
             float o = ui.g.Opacity();
             ui.g.SetOpacity(o * t);
-            ui.Pill({ rightLimit - pw, cy - 11, pw, 22 }, pill, pc);
+            ui.Pill({ textR - actionW, ay - 11, actionW, 22 }, pill, pc);
             ui.g.SetOpacity(o);
-            rightLimit -= pw + 12;
         }
 
-        // Text block: title + subtitle (+ result lines), centered as a whole, left-aligned.
-        std::wstring l3, l4; D2D1_COLOR_F c3 = ui.pal.textDim, c4 = ui.pal.warn;
-        if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats) : std::wstring(L"Analizando contenido...");
-        else if (needAdminAction) { l3 = op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."; c3 = ui.pal.warn; }
-        else if (!op.detail.empty()) { l3 = op.detail; l4 = op.detail2; if (op.st == St::Failed) c4 = ui.pal.err; }
-        const float tx = chip.r() + 16, tw = std::max(40.f, rightLimit - tx);
-        float blockH = 38.f + (l3.empty() ? 0.f : 19.f) + (l4.empty() ? 0.f : 18.f);
-        float ty = cy - blockH / 2;
-        ui.g.Text(op.title, { tx, ty, tw, 20 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(op.subtitle, { tx, ty + 20, tw, 18 }, 12.f, ui.pal.textFaint);
+        const float titleTw = std::max(40.f, besideR - tx), lineTw = std::max(40.f, (onTitleRow ? textR : besideR) - tx);
+        ui.g.Text(op.title, { tx, ty, titleTw, 20 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(op.subtitle, { tx, ty + 20, lineTw, 18 }, 12.f, ui.pal.textFaint);
         if (!l3.empty()) {
             float t = op.st == St::Running || needAdminAction ? 1.f : ui.Anim(MakeId("cl-res", i * 8 + (int)op.st), 1.f, 8.f);
             float o = ui.g.Opacity();
             ui.g.SetOpacity(o * t);
-            ui.g.Text(l3, { tx, ty + 38, tw, 18 }, 12.5f, c3);
-            if (!l4.empty()) ui.g.Text(l4, { tx, ty + 57, tw, 18 }, 12.f, c4);
+            ui.g.Text(l3, { tx, ty + 38, lineTw, 18 }, 12.5f, c3);
+            if (!l4.empty()) ui.g.Text(l4, { tx, ty + 57, lineTw, 18 }, 12.f, c4);
             ui.g.SetOpacity(o);
         }
         if (op.st == St::Running) ui.Indeterminate({ r.x + 18, r.b() - 8, r.w - 36, 3 }, ui.pal.accent);
+
+        std::wstring help = op.subtitle;
+        if (!pill.empty()) help += L". Estado: " + pill;
+        for (const std::wstring* l : { &l3, &l4, &op.note }) if (!l->empty()) help += L". " + *l;
+        ui.acc[accIdx].help = help;
     }
 
     void Start() {
@@ -276,7 +359,7 @@ private:
         bool sel[4];
         for (int i = 0; i < 4; ++i) {
             sel[i] = ops_[i].selected;
-            ops_[i].stats = {}; ops_[i].detail.clear(); ops_[i].detail2.clear();
+            ops_[i].stats = {}; ops_[i].detail.clear(); ops_[i].detail2.clear(); ops_[i].note.clear();
             ops_[i].st = sel[i] ? St::Waiting : St::Idle;
         }
         std::wstring paths[2] = { sub_[0], sub_[1] };
@@ -284,16 +367,17 @@ private:
         std::thread([this, sel0 = sel[0], sel1 = sel[1], sel2 = sel[2], sel3 = sel[3], p0 = paths[0], p1 = paths[1], admin] {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             std::atomic<bool> cancel{ false };
-            uint64_t totalBytes = 0, totalFiles = 0;
+            uint64_t totalBytes = 0, totalFiles = 0, pendingBytes = 0;
+            bool binCountUnknown = false;
             bool allOk = true;
             auto folder = [&](int i, const std::wstring& path, const wchar_t* phase) {
                 Host::Post([this, i, phase] { ops_[i].st = St::Running; phase_ = phase; });
                 Cleaner::Stats st = Cleaner::CleanFolderContents(path, cancel, [this, i](const Cleaner::Stats& s) {
                     Host::Post([this, i, s] { ops_[i].stats = s; });
                 });
-                totalBytes += st.bytes; totalFiles += st.deleted;
+                totalBytes += st.bytes; totalFiles += st.deleted; pendingBytes += st.pendingBytes;
                 St res;
-                std::wstring d, d2;
+                std::wstring d, d2, note = PendingNote(st);
                 if (st.rootUnreadable) {
                     res = St::Failed;
                     d = st.rootError == ERROR_ACCESS_DENIED ? L"Acceso denegado a la carpeta." : L"No se pudo abrir la carpeta.";
@@ -305,7 +389,7 @@ private:
                     if (st.otherFailed && !st.errors.empty()) d2 += L"  (" + st.errors.front() + L")";
                 }
                 if (res != St::Done) allOk = false;
-                Host::Post([this, i, st, res, d, d2] { ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; });
+                Host::Post([this, i, st, res, d, d2, note] { ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; ops_[i].note = note; });
             };
             if (sel0) folder(0, p0, L"Eliminando archivos temporales del usuario...");
             if (sel1) {
@@ -316,13 +400,27 @@ private:
                 Host::Post([this] { ops_[2].st = St::Running; phase_ = L"Vaciando la papelera de reciclaje..."; });
                 Cleaner::BinResult b = Cleaner::EmptyRecycleBin();
                 St res = St::Done; std::wstring d, d2;
+                wchar_t hx[96];
                 if (b.wasEmpty) d = L"La papelera ya estaba vacía.";
-                else if (SUCCEEDED(b.hr)) {
+                else if (!b.countsKnown) {
+                    // Windows did not report the contents: never claim it was empty, and no counts.
+                    binCountUnknown = true;
+                    if (SUCCEEDED(b.hr)) {
+                        d = L"Papelera vaciada.";
+                        swprintf_s(hx, L"Windows no informó de su contenido (0x%08X): sin recuento.", (unsigned)b.queryHr);
+                        d2 = hx;
+                    } else {
+                        res = St::Failed; allOk = false;
+                        d = L"No se pudo consultar ni vaciar la papelera.";
+                        swprintf_s(hx, L"Consulta 0x%08X  \x00B7  vaciado 0x%08X", (unsigned)b.queryHr, (unsigned)b.hr);
+                        d2 = hx;
+                    }
+                } else if (SUCCEEDED(b.hr)) {
                     d = FormatCount((uint64_t)b.items) + (b.items == 1 ? L" elemento eliminado" : L" elementos eliminados") + L"  \x00B7  " + FormatBytes((uint64_t)b.bytes) + L" liberados";
                     totalBytes += (uint64_t)b.bytes; totalFiles += (uint64_t)b.items;
                 } else {
                     res = b.items ? St::Partial : St::Failed; allOk = false;
-                    wchar_t hx[48]; swprintf_s(hx, L"No se pudo vaciar por completo (0x%08X).", (unsigned)b.hr);
+                    swprintf_s(hx, L"No se pudo vaciar por completo (0x%08X).", (unsigned)b.hr);
                     d = b.items ? FormatCount((uint64_t)b.items) + L" elementos eliminados" : L"No se eliminó ningún elemento.";
                     d2 = hx;
                     totalBytes += (uint64_t)std::max<int64_t>(0, b.bytes); totalFiles += (uint64_t)std::max<int64_t>(0, b.items);
@@ -340,11 +438,14 @@ private:
                     if (!ok) { wchar_t b[40]; swprintf_s(b, L"Código de error %lu", err); ops_[3].detail2 = b; }
                 });
             }
-            Host::Post([this, totalBytes, totalFiles, allOk] {
+            Host::Post([this, totalBytes, totalFiles, pendingBytes, binCountUnknown, allOk] {
                 running_ = false; finished_ = true; summaryOk_ = allOk;
-                summary_ = totalBytes ? L"Se liberaron " + FormatBytes(totalBytes) + L"  \x00B7  " + FormatCount(totalFiles) + L" elementos eliminados"
-                                      : (totalFiles ? FormatCount(totalFiles) + L" elementos eliminados" : L"No había nada que eliminar");
+                bool approx = pendingBytes || binCountUnknown;
+                uint64_t b = totalBytes + pendingBytes;
+                summary_ = b ? (approx ? L"Se liberaron aprox. " : L"Se liberaron ") + FormatBytes(b) + L"  \x00B7  " + FormatCount(totalFiles) + L" elementos eliminados"
+                             : (totalFiles ? FormatCount(totalFiles) + L" elementos eliminados" : (binCountUnknown ? L"Limpieza terminada" : L"No había nada que eliminar"));
                 if (!allOk) summary_ += L"  \x00B7  revisa los detalles";
+                Host::Announce(summary_);
             });
             CoUninitialize();
         }).detach();
