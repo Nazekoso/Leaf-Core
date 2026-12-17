@@ -22,6 +22,7 @@ namespace {
 
 enum class Backdrop { None, Mica21H2, Acrylic };
 constexpr int kMinW = 820, kMinH = 540;   // DIPs
+constexpr float kStrip = 44.f;            // caption strip without DWM glass (DIPs)
 
 struct App {
     HWND hwnd = nullptr;
@@ -65,7 +66,12 @@ void ApplyBackdrop() {
         BOOL on = TRUE;   // Windows 11 21H2: only Mica is available
         if (SUCCEEDED(DwmSetWindowAttribute(g.hwnd, DWMWA_MICA_EFFECT_, &on, sizeof(on)))) g.backdrop = Backdrop::Mica21H2;
     }
-    MARGINS m = g.backdrop != Backdrop::None ? MARGINS{ -1, -1, -1, -1 } : MARGINS{ 0, 0, 1, 0 };   // 1px keeps the DWM shadow on Windows 10
+    MARGINS m{ 0, 0, 1, 0 };
+    if (g.backdrop != Backdrop::None) {
+        RECT rc; GetClientRect(g.hwnd, &rc);
+        int strip = (int)(kStrip * g.dpi / 96.f);
+        m = MARGINS{ 0, 0, 0, std::max(1, (int)(rc.bottom - strip)) };   // glass from the bottom up to the caption strip
+    }
     DwmExtendFrameIntoClientArea(g.hwnd, &m);
 }
 
@@ -81,7 +87,13 @@ void SetTheme(bool dark, bool persist) {
 void DrawBackground(const RectF& w, float pageShift) {
     Ui& ui = g.ui;
     if (g.backdrop == Backdrop::None) ui.g.Clear(ui.pal.baseOpaque);
-    else { ui.g.Clear(D2D1::ColorF(0, 0, 0, 0)); ui.g.FillRect(w, ui.pal.base); }
+    else {
+        ui.g.Clear(D2D1::ColorF(0, 0, 0, 0));
+        ui.g.FillRect({ w.x, w.y + kStrip, w.w, w.h - kStrip }, ui.pal.base);
+        ui.g.FillRect({ w.x, w.y, w.w, kStrip }, ui.pal.baseOpaque);   // no backdrop here: equivalent solid tone
+        // Fade the solid strip into the Acrylic below so there is no hard seam.
+        ui.g.FillRoundGradient({ w.x, w.y + kStrip, w.w, 36.f }, 0.f, ui.pal.baseOpaque, WithAlpha(ui.pal.baseOpaque, 0.f), false);
+    }
     // Discreet multicolor "aurora": three soft blobs that drift slightly with the active page.
     float a = ui.pal.auroraAlpha * (g.active ? 1.f : 0.6f);
     ui.g.RadialGlow(w.x + w.w * (0.12f + 0.05f * pageShift), w.y + w.h * 0.10f, w.w * 0.42f, w.h * 0.55f, WithAlpha(ui.pal.aurora[0], a));
@@ -241,7 +253,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SYSCOMMAND:
         // Windows only plays the minimize/restore animation for windows with WS_CAPTION. Add it just
         // for the minimized period (no caption is visible then); WM_SIZE removes it once restored.
-        if ((wp & 0xFFF0) == SC_MINIMIZE) SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_CAPTION);
+
         break;
     case WM_NCCALCSIZE:
         if (wp) {
@@ -321,8 +333,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g.needFrame = true;
         break;
     case WM_SIZE:
-        if (wp != SIZE_MINIMIZED && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION)
-            SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) & ~(LONG_PTR)WS_CAPTION);
+        if (wp != SIZE_MINIMIZED) ApplyBackdrop();   // glass margins follow the height
         g.gfx.Resize(LOWORD(lp), HIWORD(lp));
         if (wp != SIZE_MINIMIZED) Frame();   // repaint immediately for smooth live resizing
         return 0;
@@ -330,17 +341,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* mm = (MINMAXINFO*)lp;
         // Fits a 1366x768 screen at 125 % scaling (about 1093x576 DIP of work area).
         mm->ptMinTrackSize = { (LONG)(kMinW * g.dpi / 96), (LONG)(kMinH * g.dpi / 96) };
-        // Without WS_CAPTION Windows maximizes over the taskbar: maximize to the monitor's work area,
-        // enlarged by the frame that WM_NCCALCSIZE removes again when zoomed.
-        HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO mi{ sizeof(mi) };
-        if (GetMonitorInfoW(mon, &mi)) {
-            UINT d = GetDpiForWindow(hwnd);
-            int f = GetSystemMetricsForDpi(SM_CXFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
-            int fy = GetSystemMetricsForDpi(SM_CYFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
-            mm->ptMaxPosition = { mi.rcWork.left - mi.rcMonitor.left - f, mi.rcWork.top - mi.rcMonitor.top - fy };
-            mm->ptMaxSize = { mi.rcWork.right - mi.rcWork.left + 2 * f, mi.rcWork.bottom - mi.rcWork.top + 2 * fy };
-        }
+
         return 0;
     }
     case WM_DPICHANGED: {
@@ -452,7 +453,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
                              // No WS_CAPTION: with the frame extended for the backdrop, DWM paints its own caption buttons
                              // under ours for captioned windows. WS_SYSMENU stays (Alt+Space, taskbar menu and minimize),
                              // WS_THICKFRAME gives resizing and Snap, the min/max boxes enable the system commands.
-                             WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, X, Y, W, H, nullptr, nullptr, inst, nullptr);
+                             WS_OVERLAPPEDWINDOW, X, Y, W, H, nullptr, nullptr, inst, nullptr);
     if (!g.hwnd) return 1;
     g.dpi = (float)GetDpiForWindow(g.hwnd);
     Access::Init(g.hwnd, &g.ui, &g.dpi);
