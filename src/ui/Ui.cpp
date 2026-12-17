@@ -1,0 +1,257 @@
+﻿#include "Ui.h"
+
+void Ui::BeginFrame() {
+    animating_ = false;
+    wantHand = false;
+    tips_.clear();
+    lastFocusOrder_.swap(focusOrder_);
+    focusOrder_.clear();
+    if ((keyTab || keyShiftTab) && !lastFocusOrder_.empty()) {
+        focusVisible_ = true;
+        auto it = std::find(lastFocusOrder_.begin(), lastFocusOrder_.end(), focus_);
+        int n = (int)lastFocusOrder_.size();
+        int i = it == lastFocusOrder_.end() ? (keyShiftTab ? n - 1 : 0)
+                                            : ((int)(it - lastFocusOrder_.begin()) + (keyShiftTab ? n - 1 : 1)) % n;
+        focus_ = lastFocusOrder_[i];
+    }
+    if (pressed) focusVisible_ = false;
+}
+
+void Ui::EndFrame() {
+    // Tooltips requested this frame fade in; the rest fade out from their last position.
+    for (auto& [id, t] : tipState_) t.show = false;
+    for (auto& t : tips_) { t.show = true; tipState_[t.id] = t; }
+    for (auto it = tipState_.begin(); it != tipState_.end();) {
+        Tooltip(it->second.id, it->second.anchor, it->second.text, it->second.mono, it->second.show);
+        auto a = anims_.find(it->first);
+        if (!it->second.show && (a == anims_.end() || a->second <= 0.f)) it = tipState_.erase(it); else ++it;
+    }
+    if (!mouseDown) active_ = 0;
+    pressed = released = false;
+    wheel = 0;
+    keyTab = keyShiftTab = keyActivate = false;
+}
+
+float Ui::Anim(Id id, float target, float speed) {
+    auto it = anims_.find(id);
+    if (it == anims_.end()) { anims_[id] = target; return target; }
+    float& v = it->second;
+    float k = 1.f - expf(-speed * dt);
+    v += (target - v) * k;
+    if (fabsf(target - v) < 0.002f) v = target;
+    else animating_ = true;
+    return v;
+}
+
+bool Ui::Focusable(Id id) {
+    focusOrder_.push_back(id);
+    return focus_ == id && focusVisible_;
+}
+
+void Ui::FocusRing(const RectF& r, float rad) {
+    g.StrokeRound(RectF{ r.x - 3, r.y - 3, r.w + 6, r.h + 6 }, rad + 3, pal.accent2, 2.f);
+}
+
+bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, bool enabled, wchar_t icon) {
+    bool hov = enabled && Hover(r);
+    if (hov) wantHand = true;
+    if (hov && pressed) active_ = id;
+    bool down = active_ == id && mouseDown && hov;
+    bool clicked = enabled && hov && released && active_ == id;
+    bool focused = Focusable(id);
+    if (enabled && FocusActivated(id)) clicked = true;
+
+    float h = Anim(id, hov ? 1.f : 0.f, 16.f);
+    float p = Anim(id + 1, down ? 1.f : 0.f, 26.f);
+    float en = Anim(id + 2, enabled ? 1.f : 0.f, 10.f);
+    float scale = 1.f - 0.03f * p;
+    RectF q{ r.x + r.w * (1 - scale) / 2, r.y + r.h * (1 - scale) / 2, r.w * scale, r.h * scale };
+    float rad = std::min(q.h / 2, 10.f);
+    float o = g.Opacity();
+    g.SetOpacity(o * (0.45f + 0.55f * en));
+
+    D2D1_COLOR_F fg = pal.text;
+    switch (st) {
+    case BtnStyle::Primary: {
+        D2D1_COLOR_F a = LerpColor(pal.accent, Rgba(0xFFFFFF), 0.12f * h), b = LerpColor(pal.accent2, Rgba(0xFFFFFF), 0.12f * h);
+        g.SoftShadow(q, rad, WithAlpha(pal.accent, 0.35f + 0.25f * h), 8.f + 6.f * h);
+        g.FillRoundGradient(q, rad, a, b);
+        g.StrokeRound(q, rad, Rgba(0xFFFFFF, 0.18f + 0.12f * h));
+        fg = pal.onAccent;
+        break;
+    }
+    case BtnStyle::Danger:
+        g.FillRound(q, rad, WithAlpha(pal.err, 0.14f + 0.10f * h));
+        g.StrokeRound(q, rad, WithAlpha(pal.err, 0.35f));
+        fg = pal.err;
+        break;
+    case BtnStyle::Secondary:
+        g.FillRound(q, rad, LerpColor(pal.surface, pal.surfaceHi, h));
+        g.StrokeRound(q, rad, pal.stroke);
+        break;
+    case BtnStyle::Subtle:
+        g.FillRound(q, rad, WithAlpha(pal.surfaceHi, h));
+        fg = LerpColor(pal.textDim, pal.text, h);
+        break;
+    }
+    if (icon) {
+        float tw = g.MeasureText(label, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        float total = label.empty() ? 16.f : 16.f + 8.f + tw;
+        float x0 = q.x + (q.w - total) / 2;
+        g.Icon(icon, { x0, q.y, 16, q.h }, 14.f, fg);
+        if (!label.empty()) g.Text(label, { x0 + 24, q.y, tw + 4, q.h }, 13.5f, fg, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    } else {
+        g.Text(label, q, 13.5f, fg, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+    }
+    g.SetOpacity(o);
+    if (focused) FocusRing(q, rad);
+    return clicked;
+}
+
+bool Ui::IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, bool enabled, const std::wstring& tip) {
+    bool hov = enabled && Hover(r);
+    if (hov) wantHand = true;
+    if (hov && pressed) active_ = id;
+    bool clicked = enabled && hov && released && active_ == id;
+    bool focused = Focusable(id);
+    if (enabled && FocusActivated(id)) clicked = true;
+    float h = Anim(id, hov ? 1.f : 0.f, 16.f);
+    float p = Anim(id + 1, (active_ == id && mouseDown && hov) ? 1.f : 0.f, 26.f);
+    float rad = std::min(r.w, r.h) / 2;
+    g.FillRound(r, rad, WithAlpha(pal.surfaceHi, h));
+    float s = 1.f - 0.12f * p;
+    g.Icon(icon, r, 14.f * s, WithAlpha(color, enabled ? 1.f : 0.4f));
+    if (focused) FocusRing(r, rad);
+    if (!tip.empty() && hov) tips_.push_back({ id ^ 0x55, r, tip, false });
+    return clicked;
+}
+
+bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const RectF* extraHit) {
+    bool hov = enabled && (Hover(box) || (extraHit && Hover(*extraHit)));
+    if (hov) wantHand = true;
+    if (hov && pressed) active_ = id;
+    bool clicked = enabled && hov && released && active_ == id;
+    bool focused = Focusable(id);
+    if (enabled && FocusActivated(id)) clicked = true;
+    if (clicked) value = !value;
+
+    float on = Anim(id, value ? 1.f : 0.f, 18.f);
+    float h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+    float o = g.Opacity();
+    if (!enabled) g.SetOpacity(o * 0.45f);
+    float rad = 5.f;
+    g.FillRound(box, rad, LerpColor(pal.surface, pal.surfaceHi, h));
+    g.StrokeRound(box, rad, LerpColor(WithAlpha(pal.textFaint, 0.8f), pal.accent, on), 1.2f);
+    if (on > 0.01f) {
+        float s = 0.6f + 0.4f * on;
+        RectF f{ box.x + box.w * (1 - s) / 2, box.y + box.h * (1 - s) / 2, box.w * s, box.h * s };
+        g.SetOpacity(g.Opacity() * on);
+        g.FillRoundGradient(f, rad * s, pal.accent, pal.accent2);
+        // Check mark drawn as two strokes that "write" themselves in as `on` grows.
+        float cx = box.x + box.w / 2, cy = box.y + box.h / 2, k = box.w / 20.f;
+        D2D1_POINT_2F a{ cx - 5 * k, cy + 0.5f * k }, b{ cx - 1.5f * k, cy + 4 * k }, c{ cx + 5.5f * k, cy - 4 * k };
+        float t1 = Clamp01(on * 2), t2 = Clamp01(on * 2 - 1);
+        g.Line(a.x, a.y, Lerp(a.x, b.x, t1), Lerp(a.y, b.y, t1), pal.onAccent, 2.f);
+        if (t2 > 0) g.Line(b.x, b.y, Lerp(b.x, c.x, t2), Lerp(b.y, c.y, t2), pal.onAccent, 2.f);
+    }
+    g.SetOpacity(o);
+    if (focused) FocusRing(box, rad);
+    return clicked;
+}
+
+void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono) {
+    RectF r{ cx - 9, cy - 9, 18, 18 };
+    RectF hit = r.inset(-4);
+    bool hov = Hover(hit);
+    float h = Anim(id, hov ? 1.f : 0.f, 16.f);
+    g.FillEllipse(cx, cy, 9, 9, LerpColor(WithAlpha(pal.textFaint, 0.16f), WithAlpha(pal.accent, 0.9f), h));
+    g.Text(L"!", r, 12.f, LerpColor(pal.textDim, pal.onAccent, h), DWRITE_FONT_WEIGHT_BOLD, Align::Center);
+    if (hov) tips_.push_back({ id ^ 0x7177, r, tooltip, mono });
+}
+
+void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mono, bool show) {
+    float t = Anim(tid, show ? 1.f : 0.f, 16.f);
+    if (t <= 0.01f) return;
+    if (!show && t < 0.02f) return;
+    const float pad = 12.f, maxW = 420.f, fs = mono ? 12.5f : 12.5f;
+    float th = 0;
+    g.SetMono(mono);
+    float tw = g.MeasureText(text, fs, DWRITE_FONT_WEIGHT_NORMAL, maxW, &th);
+    float w = tw + pad * 2 + 2, h = th + pad * 2;
+    float x = anchor.x + anchor.w / 2 - w / 2;
+    float y = anchor.b() + 10.f + 6.f * (1 - t);
+    D2D1_SIZE_F sz = g.dc()->GetSize();
+    bool above = y + h > sz.height - 8;
+    if (above) y = anchor.y - 10.f - h - 6.f * (1 - t);
+    x = std::clamp(x, 8.f, sz.width - w - 8.f);
+    RectF r{ x, y, w, h };
+    float o = g.Opacity();
+    g.SetOpacity(t);
+    g.SoftShadow(r, 10, pal.shadow, 12);
+    D2D1_COLOR_F bg = LerpColor(Rgba(0xFFFFFF, 0.97f), Rgba(0x23242F, 0.97f), dark);
+    g.FillRound(r, 10, bg);
+    g.StrokeRoundGradient(r, 10, WithAlpha(pal.accent, 0.55f), WithAlpha(pal.accent2, 0.35f), 1.f);
+    // Small arrow pointing at the anchor.
+    float ax = std::clamp(anchor.x + anchor.w / 2, r.x + 14, r.r() - 14);
+    float ay = above ? r.b() : r.y;
+    ComPtr<ID2D1PathGeometry> geo;
+    if (SUCCEEDED(g.factory()->CreatePathGeometry(&geo))) {
+        ComPtr<ID2D1GeometrySink> s; geo->Open(&s);
+        float d = above ? 6.f : -6.f;
+        s->BeginFigure({ ax - 7, ay }, D2D1_FIGURE_BEGIN_FILLED);
+        s->AddLine({ ax, ay + d }); s->AddLine({ ax + 7, ay });
+        s->EndFigure(D2D1_FIGURE_END_CLOSED); s->Close();
+        ComPtr<ID2D1SolidColorBrush> b; D2D1_COLOR_F c = bg; c.a *= t;
+        g.dc()->CreateSolidColorBrush(c, &b);
+        g.dc()->FillGeometry(geo.Get(), b.Get());
+    }
+    g.Text(text, { r.x + pad, r.y + pad, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+    g.SetMono(false);
+    g.SetOpacity(o);
+}
+
+void Ui::Indeterminate(const RectF& r, D2D1_COLOR_F c) {
+    animating_ = true;
+    float rad = r.h / 2;
+    g.FillRound(r, rad, WithAlpha(c, 0.14f));
+    g.PushClip(r);
+    // Two staggered luminous segments sweeping with ease-in-out; continuous, no percentages.
+    for (int i = 0; i < 2; ++i) {
+        float ph = (float)fmod(time * 0.55 + i * 0.5, 1.0);
+        float e = ph < 0.5f ? 2 * ph * ph : 1 - powf(-2 * ph + 2, 2) / 2;
+        float segW = r.w * (0.28f + 0.12f * sinf(ph * 3.14159f));
+        float x = r.x - segW + (r.w + segW) * e;
+        RectF s{ x, r.y, segW, r.h };
+        g.FillRoundGradient(s, rad, WithAlpha(c, 0.0f), c);
+        g.FillRoundGradient(RectF{ x + segW * 0.5f, r.y, segW * 0.5f, r.h }, rad, c, WithAlpha(pal.accent2, 0.9f));
+    }
+    g.PopClip();
+}
+
+void Ui::ProgressBar(const RectF& r, float frac, D2D1_COLOR_F c) {
+    float rad = r.h / 2;
+    g.FillRound(r, rad, WithAlpha(c, 0.14f));
+    frac = Clamp01(frac);
+    if (frac > 0) g.FillRoundGradient(RectF{ r.x, r.y, std::max(r.h, r.w * frac), r.h }, rad, c, pal.accent2);
+}
+
+void Ui::Spinner(float cx, float cy, float rad, D2D1_COLOR_F c, float w) {
+    animating_ = true;
+    float t = (float)time;
+    float start = fmodf(t * 300.f, 360.f);
+    float sweep = 60.f + 200.f * (0.5f + 0.5f * sinf(t * 2.6f));
+    g.StrokeEllipse(cx, cy, rad, rad, WithAlpha(c, 0.15f), w);
+    g.Arc(cx, cy, rad, start, sweep, c, w);
+}
+
+void Ui::Card(const RectF& r, float rad, float hover) {
+    g.SoftShadow(r, rad, WithAlpha(pal.shadow, 0.6f + 0.4f * hover), 6.f + 4.f * hover);
+    g.FillRound(r, rad, LerpColor(pal.surface, pal.surfaceHi, hover));
+    // Top-lit hairline: brighter on the upper edge, gives the glassy edge.
+    g.StrokeRoundGradient(r, rad, WithAlpha(Rgba(0xFFFFFF), 0.10f + 0.25f * (1 - dark) + 0.08f * hover), pal.stroke, 1.f);
+}
+
+void Ui::Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c) {
+    g.FillRound(r, r.h / 2, WithAlpha(c, 0.15f));
+    g.Text(text, r, 11.5f, c, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+}

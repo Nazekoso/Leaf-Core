@@ -1,0 +1,102 @@
+#include "Settings.h"
+#include <shlobj.h>
+#include <fstream>
+#include <sstream>
+
+namespace {
+std::wstring g_override;
+
+std::wstring ReadFileUtf8(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    std::string data;
+    LARGE_INTEGER sz{};
+    if (GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && sz.QuadPart < (1 << 20)) {
+        data.resize((size_t)sz.QuadPart);
+        DWORD rd = 0;
+        if (!ReadFile(h, data.data(), (DWORD)data.size(), &rd, nullptr)) rd = 0;
+        data.resize(rd);
+    }
+    CloseHandle(h);
+    if (data.size() >= 3 && (uint8_t)data[0] == 0xEF && (uint8_t)data[1] == 0xBB && (uint8_t)data[2] == 0xBF) data.erase(0, 3);
+    return Utf8ToWide(data);
+}
+
+bool WriteFileAtomic(const std::wstring& path, const std::wstring& text) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), nullptr, 0, nullptr, nullptr);
+    std::string utf8(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), utf8.data(), n, nullptr, nullptr);
+    std::wstring tmp = path + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD wr = 0;
+    BOOL ok = WriteFile(h, utf8.data(), (DWORD)utf8.size(), &wr, nullptr) && wr == utf8.size() && FlushFileBuffers(h);
+    CloseHandle(h);
+    if (!ok) { DeleteFileW(tmp.c_str()); return false; }
+    // Replace in one step so a crash never leaves a half-written exclusion list.
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { DeleteFileW(tmp.c_str()); return false; }
+    return true;
+}
+
+std::wstring Trim(std::wstring s) {
+    size_t a = s.find_first_not_of(L" \t\r\n"), b = s.find_last_not_of(L" \t\r\n");
+    return a == std::wstring::npos ? L"" : s.substr(a, b - a + 1);
+}
+}
+
+namespace Settings {
+
+void OverrideDir(const std::wstring& dir) { g_override = dir; }
+
+std::wstring Dir() {
+    if (!g_override.empty()) { CreateDirectoryW(g_override.c_str(), nullptr); return g_override; }
+    PWSTR p = nullptr;
+    std::wstring dir;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &p))) dir = p;
+    CoTaskMemFree(p);
+    if (dir.empty()) return {};
+    dir += L"\\WindowsToolkit";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+std::wstring GetTheme() {
+    std::wstring d = Dir();
+    if (d.empty()) return {};
+    std::wistringstream in(ReadFileUtf8(d + L"\\settings.ini"));
+    for (std::wstring line; std::getline(in, line);) {
+        line = Trim(line);
+        if (line.rfind(L"theme=", 0) == 0) {
+            std::wstring v = Trim(line.substr(6));
+            if (v == L"light" || v == L"dark") return v;
+        }
+    }
+    return {};
+}
+
+void SetTheme(const std::wstring& v) {
+    std::wstring d = Dir();
+    if (!d.empty()) WriteFileAtomic(d + L"\\settings.ini", L"theme=" + v + L"\n");
+}
+
+IdSet LoadExclusions() {
+    IdSet ids;
+    std::wstring d = Dir();
+    if (d.empty()) return ids;
+    std::wistringstream in(ReadFileUtf8(d + L"\\exclusions.txt"));
+    for (std::wstring line; std::getline(in, line);) {
+        line = Trim(line);
+        if (!line.empty() && line[0] != L'#') ids.insert(line);
+    }
+    return ids;
+}
+
+bool SaveExclusions(const IdSet& ids) {
+    std::wstring d = Dir();
+    if (d.empty()) return false;
+    std::wstring text = L"# Windows Toolkit: WinGet package IDs excluded from updates\n";
+    for (auto& id : ids) text += id + L"\n";
+    return WriteFileAtomic(d + L"\\exclusions.txt", text);
+}
+
+}

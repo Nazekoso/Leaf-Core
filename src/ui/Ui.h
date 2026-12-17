@@ -1,0 +1,88 @@
+﻿#pragma once
+#include "../core/Gfx.h"
+#include "../core/Theme.h"
+#include <unordered_map>
+
+using Id = uint64_t;
+inline Id MakeId(const char* s, uint64_t salt = 0) {
+    uint64_t h = 1469598103934665603ull ^ (salt * 0x9E3779B97F4A7C15ull);
+    for (; *s; ++s) { h ^= (uint8_t)*s; h *= 1099511628211ull; }
+    return h;
+}
+inline Id MakeId(const std::wstring& s, uint64_t salt = 0) {
+    uint64_t h = 1469598103934665603ull ^ (salt * 0x9E3779B97F4A7C15ull);
+    for (wchar_t c : s) { h ^= (uint16_t)c; h *= 1099511628211ull; }
+    return h;
+}
+
+// Segoe Fluent Icons / MDL2 glyphs (present in both fonts).
+namespace Glyph {
+    constexpr wchar_t Delete = 0xE74D, Repair = 0xE90F, Update = 0xE895, Lock = 0xE72E, Unlock = 0xE785,
+        Check = 0xE73E, Error = 0xEA39, Warning = 0xE7BA, Sun = 0xE706, Moon = 0xE708, Refresh = 0xE72C,
+        Folder = 0xE8B7, Recycle = 0xE74D, Broom = 0xEA99, Shield = 0xEA18, Minimize = 0xE921, Maximize = 0xE922,
+        Restore = 0xE923, Close = 0xE8BB, Package = 0xE7B8, Scan = 0xE721, Health = 0xE95E, Download = 0xE896,
+        Windows = 0xE782, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xE945;
+}
+
+enum class BtnStyle { Primary, Secondary, Subtle, Danger };
+
+// Small immediate-mode UI layer: widgets are drawn and hit-tested in one pass;
+// per-widget animation state lives in a map keyed by Id.
+class Ui {
+public:
+    explicit Ui(Gfx& g) : g(g) {}
+    Gfx& g;
+    Palette pal{};
+    float dark = 1.f;               // 0 light .. 1 dark (animated)
+    float dt = 0.016f;
+    double time = 0;
+
+    // Input (DIPs), filled by the window.
+    float mx = -1, my = -1;
+    bool mouseDown = false, pressed = false, released = false;
+    float wheel = 0;
+    bool keyTab = false, keyShiftTab = false, keyActivate = false;
+    bool wantHand = false;
+
+    void BeginFrame();
+    void EndFrame();                // draws tooltip overlay; consumes one-frame input
+    bool Animating() const { return animating_; }
+    void KeepAnimating() { animating_ = true; }
+
+    // Smoothly approaches target; speed ~ 1/seconds. Snaps on first use.
+    float Anim(Id id, float target, float speed = 14.f);
+    void AnimSet(Id id, float v) { anims_[id] = v; }
+
+    bool Hover(const RectF& r) const { return r.contains(mx, my) && !modalBlock_; }
+
+    // Widgets. Return true when activated this frame.
+    bool Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st = BtnStyle::Secondary, bool enabled = true, wchar_t icon = 0);
+    bool IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, bool enabled = true, const std::wstring& tip = L"");
+    bool Checkbox(Id id, const RectF& box, bool& value, bool enabled = true, const RectF* extraHit = nullptr);
+    void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true);
+    void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show);
+    void Indeterminate(const RectF& r, D2D1_COLOR_F c);              // luminous sweep, no fake percentages
+    void ProgressBar(const RectF& r, float frac, D2D1_COLOR_F c);    // real progress only
+    void Spinner(float cx, float cy, float rad, D2D1_COLOR_F c, float w = 2.5f);
+    void Card(const RectF& r, float rad = 12.f, float hover = 0.f);
+    void Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c);
+
+    // Keyboard focus: widgets register in draw order; Tab cycles.
+    bool Focusable(Id id);          // true if this widget has keyboard focus
+    bool FocusActivated(Id id) { return focus_ == id && keyActivate; }
+    void FocusRing(const RectF& r, float rad);
+
+private:
+    std::unordered_map<Id, float> anims_;
+
+    bool animating_ = false;
+    bool modalBlock_ = false;
+    Id active_ = 0;
+    Id focus_ = 0;
+    std::vector<Id> focusOrder_, lastFocusOrder_;
+    bool focusVisible_ = false;
+
+    struct Tip { Id id; RectF anchor; std::wstring text; bool mono; bool show = true; };
+    std::vector<Tip> tips_;
+    std::unordered_map<Id, Tip> tipState_;
+};

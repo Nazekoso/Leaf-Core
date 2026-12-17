@@ -1,0 +1,25 @@
+#include <winres.h>
+1 ICON "app.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 2,0,0,0
+PRODUCTVERSION 2,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "0c0a04b0"
+    BEGIN
+      VALUE "FileDescription", "Windows Toolkit"
+      VALUE "ProductName", "Windows Toolkit"
+      VALUE "FileVersion", "2.0.0"
+      VALUE "ProductVersion", "2.0.0"
+      VALUE "OriginalFilename", "WindowsToolkit.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0c0a, 1200
+  END
+END

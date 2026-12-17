@@ -1,0 +1,428 @@
+// Windows Toolkit: window, frame loop, chrome, navigation and theme.
+#include "core/Common.h"
+#include "core/Gfx.h"
+#include "core/Host.h"
+#include "core/Settings.h"
+#include "core/Sys.h"
+#include "ui/Ui.h"
+#include <dwmapi.h>
+#include <windowsx.h>
+#include <shellapi.h>
+#include <deque>
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#define DWMWA_SYSTEMBACKDROP_TYPE_ 38
+#define DWMWA_MICA_EFFECT_ 1029
+#define DWMWA_WINDOW_CORNER_PREFERENCE_ 33
+
+namespace {
+
+enum class Backdrop { None, Mica21H2, Acrylic };
+
+struct App {
+    HWND hwnd = nullptr;
+    Gfx gfx;
+    Ui ui{ gfx };
+    float dpi = 96.f;
+    Backdrop backdrop = Backdrop::None;
+    bool darkTarget = true;
+    bool active = true;
+    int page = PageCleaner;
+    std::unique_ptr<Page> pages[PageCount];
+    LARGE_INTEGER qpcFreq{}, qpcLast{};
+    bool needFrame = true;
+    bool admin = false;
+
+    // Caption buttons (DIPs) recorded each frame for hit-testing.
+    RectF capMin, capMax, capClose;
+    bool maxHover = false, maxDown = false, trackingNc = false, trackingClient = false;
+
+    std::mutex qMutex;
+    std::deque<std::function<void()>> queue;
+} g;
+
+float Px2Dip(int v) { return v * 96.f / g.dpi; }
+
+void ApplyBackdrop() {
+    BOOL dark = g.darkTarget;
+    DwmSetWindowAttribute(g.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    DWORD build = Sys::WindowsBuild();
+    if (build >= 22000) {
+        int corner = 2;   // round
+        DwmSetWindowAttribute(g.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &corner, sizeof(corner));
+    }
+    if (build >= 22621) {
+        int type = 3;     // DWMSBT_TRANSIENTWINDOW: Acrylic
+        if (SUCCEEDED(DwmSetWindowAttribute(g.hwnd, DWMWA_SYSTEMBACKDROP_TYPE_, &type, sizeof(type)))) g.backdrop = Backdrop::Acrylic;
+    } else if (build >= 22000) {
+        BOOL on = TRUE;   // Windows 11 21H2: only Mica is available
+        if (SUCCEEDED(DwmSetWindowAttribute(g.hwnd, DWMWA_MICA_EFFECT_, &on, sizeof(on)))) g.backdrop = Backdrop::Mica21H2;
+    }
+    MARGINS m = g.backdrop != Backdrop::None ? MARGINS{ -1, -1, -1, -1 } : MARGINS{ 0, 0, 1, 0 };   // 1px keeps the DWM shadow on Windows 10
+    DwmExtendFrameIntoClientArea(g.hwnd, &m);
+}
+
+void SetTheme(bool dark, bool persist) {
+    g.darkTarget = dark;
+    ApplyBackdrop();
+    if (persist) Settings::SetTheme(dark ? L"dark" : L"light");
+    g.needFrame = true;
+}
+
+// ---- Drawing ---------------------------------------------------------------
+
+void DrawBackground(const RectF& w, float pageShift) {
+    Ui& ui = g.ui;
+    if (g.backdrop == Backdrop::None) ui.g.Clear(ui.pal.baseOpaque);
+    else { ui.g.Clear(D2D1::ColorF(0, 0, 0, 0)); ui.g.FillRect(w, ui.pal.base); }
+    // Discreet multicolor "aurora": three soft blobs that drift slightly with the active page.
+    float a = ui.pal.auroraAlpha * (g.active ? 1.f : 0.6f);
+    ui.g.RadialGlow(w.x + w.w * (0.12f + 0.05f * pageShift), w.y + w.h * 0.10f, w.w * 0.42f, w.h * 0.55f, WithAlpha(ui.pal.aurora[0], a));
+    ui.g.RadialGlow(w.x + w.w * (0.95f - 0.04f * pageShift), w.y + w.h * (0.35f + 0.06f * pageShift), w.w * 0.38f, w.h * 0.6f, WithAlpha(ui.pal.aurora[1], a * 0.9f));
+    ui.g.RadialGlow(w.x + w.w * (0.45f + 0.08f * pageShift), w.y + w.h * 1.05f, w.w * 0.5f, w.h * 0.45f, WithAlpha(ui.pal.aurora[2], a * 0.8f));
+}
+
+void DrawCaption(const RectF& w) {
+    Ui& ui = g.ui;
+    // Logo mark + title.
+    RectF logo{ 18, 13, 18, 18 };
+    ui.g.FillRoundGradient(logo, 5, ui.pal.accent, ui.pal.accent2);
+    ui.g.Icon(Glyph::Sparkle, logo, 11, ui.pal.onAccent);
+    ui.g.Text(L"Windows Toolkit", { 46, 0, 300, 44 }, 12.5f, WithAlpha(ui.pal.text, g.active ? 0.9f : 0.5f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (g.admin) ui.Pill({ 158, 14, 96, 18 }, L"ADMINISTRADOR", ui.pal.warn);
+
+    float bw = 46, bh = 32;
+    g.capClose = { w.r() - bw, 0, bw, bh };
+    g.capMax = { w.r() - 2 * bw, 0, bw, bh };
+    g.capMin = { w.r() - 3 * bw, 0, bw, bh };
+    auto cap = [&](Id id, const RectF& r, wchar_t glyph, bool hovOverride, bool isClose) {
+        bool hov = hovOverride || ui.Hover(r);
+        float h = ui.Anim(id, hov ? 1.f : 0.f, 20.f);
+        D2D1_COLOR_F bg = isClose ? Rgba(0xC42B1C, h) : WithAlpha(ui.pal.surfaceHi, h * 1.2f);
+        ui.g.FillRect(r, bg);
+        ui.g.Icon(glyph, r, 10.f, isClose ? LerpColor(ui.pal.text, Rgba(0xFFFFFF), h) : ui.pal.text);
+        return hov && ui.released;
+    };
+    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false)) ShowWindow(g.hwnd, SW_MINIMIZE);
+    cap(MakeId("capmax"), g.capMax, IsZoomed(g.hwnd) ? Glyph::Restore : Glyph::Maximize, g.maxHover, false);
+    if (cap(MakeId("capclose"), g.capClose, Glyph::Close, false, true)) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
+}
+
+void DrawNav(const RectF& rail) {
+    Ui& ui = g.ui;
+    struct Item { const wchar_t* label; wchar_t glyph; } items[PageCount] = {
+        { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update } };
+    const float ih = 64, top = rail.y + 8;
+    float selY = ui.Anim(MakeId("navsel"), top + g.page * (ih + 6), 16.f);
+    RectF sel{ rail.x + 10, selY, rail.w - 20, ih };
+    ui.g.FillRound(sel, 12, ui.pal.surfaceHi);
+    ui.g.StrokeRound(sel, 12, ui.pal.stroke);
+    ui.g.FillRoundGradient({ sel.x, sel.y + 18, 3, ih - 36 }, 1.5f, ui.pal.accent, ui.pal.accent2, false);
+    for (int i = 0; i < PageCount; ++i) {
+        RectF r{ rail.x + 10, top + i * (ih + 6), rail.w - 20, ih };
+        Id id = MakeId("nav", i);
+        bool hov = ui.Hover(r);
+        if (hov) ui.wantHand = true;
+        bool focused = ui.Focusable(id);
+        if ((hov && ui.released) || ui.FocusActivated(id)) {
+            if (g.page != i) { g.page = i; g.pages[i]->OnShow(); ui.AnimSet(MakeId("pageT"), 0.f); }
+        }
+        float h = ui.Anim(id, hov ? 1.f : 0.f, 16.f);
+        float s = ui.Anim(id + 9, g.page == i ? 1.f : 0.f, 14.f);
+        if (h > 0.01f && g.page != i) ui.g.FillRound(r, 12, WithAlpha(ui.pal.surface, h));
+        D2D1_COLOR_F ic = LerpColor(ui.pal.textDim, ui.pal.accent, s);
+        ui.g.Icon(items[i].glyph, { r.x, r.y + 10, r.w, 26 }, 18.f + 1.f * s, ic);
+        ui.g.Text(items[i].label, { r.x, r.y + 38, r.w, 16 }, 11.f, LerpColor(ui.pal.textFaint, ui.pal.text, std::max(s, h * 0.6f)),
+                  g.page == i ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center);
+        // Busy dot when a page has work running in the background.
+        if (g.pages[i]->Busy()) {
+            float pulse = 0.6f + 0.4f * sinf((float)ui.time * 4.f);
+            ui.KeepAnimating();
+            ui.g.FillEllipse(r.r() - 14, r.y + 12, 3.5f, 3.5f, WithAlpha(ui.pal.accent2, pulse));
+        }
+        if (focused) ui.FocusRing(r, 12);
+    }
+    // Theme toggle at the bottom of the rail.
+    RectF tr{ rail.x + (rail.w - 40) / 2, rail.b() - 52, 40, 40 };
+    float d = ui.dark;
+    if (ui.IconButton(MakeId("theme"), tr, d > 0.5f ? Glyph::Moon : Glyph::Sun, ui.pal.textDim, true,
+                      g.darkTarget ? L"Cambiar a tema claro" : L"Cambiar a tema oscuro"))
+        SetTheme(!g.darkTarget, true);
+}
+
+void Frame() {
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    float dt = (float)(now.QuadPart - g.qpcLast.QuadPart) / g.qpcFreq.QuadPart;
+    g.qpcLast = now;
+    Ui& ui = g.ui;
+    ui.dt = std::clamp(dt, 0.001f, 0.05f);
+    ui.time += ui.dt;
+    if (!g.gfx.Begin(g.dpi)) return;
+    ui.BeginFrame();
+    ui.dark = ui.Anim(MakeId("theme-t"), g.darkTarget ? 1.f : 0.f, 6.f);
+    ui.pal = LerpPalette(LightPalette(), DarkPalette(), ui.dark);
+
+    D2D1_SIZE_F sz = g.gfx.dc()->GetSize();
+    RectF w{ 0, 0, sz.width, sz.height };
+    float shift = ui.Anim(MakeId("aurora"), (float)g.page, 3.f);
+    DrawBackground(w, shift);
+
+    const float capH = 44, railW = 84;
+    RectF rail{ 0, capH, railW, w.h - capH };
+    RectF content{ railW, capH, w.w - railW, w.h - capH };
+
+    // Page with fade/slide-in transition.
+    float t = ui.Anim(MakeId("pageT"), 1.f, 9.f);
+    ui.g.SetOpacity(t);
+    ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Translation(0, 14.f * (1 - t) * (1 - t)));
+    // Pointer coordinates are in the untransformed space; widgets moving 14px during a
+    // 200ms fade is visually fine and keeps hit-testing simple.
+    g.pages[g.page]->Draw(ui, content);
+    ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Identity());
+    ui.g.SetOpacity(1.f);
+
+    DrawNav(rail);
+    DrawCaption(w);
+    ui.EndFrame();
+    g.gfx.End();
+    g.needFrame = false;
+    if (!ui.wantHand) SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+}
+
+// ---- Window ----------------------------------------------------------------
+
+LRESULT HitTest(HWND hwnd, POINT sp) {
+    POINT p = sp; ScreenToClient(hwnd, &p);
+    RECT rc; GetClientRect(hwnd, &rc);
+    float x = Px2Dip(p.x), y = Px2Dip(p.y), W = Px2Dip(rc.right), H = Px2Dip(rc.bottom);
+    if (!IsZoomed(hwnd)) {
+        const float b = 6;
+        bool l = x < b, r = x >= W - b, t = y < b, bt = y >= H - b;
+        if (t && l) return HTTOPLEFT; if (t && r) return HTTOPRIGHT;
+        if (bt && l) return HTBOTTOMLEFT; if (bt && r) return HTBOTTOMRIGHT;
+        if (l) return HTLEFT; if (r) return HTRIGHT; if (t) return HTTOP; if (bt) return HTBOTTOM;
+    }
+    if (g.capMax.contains(x, y)) return HTMAXBUTTON;   // enables Windows 11 snap layouts
+    if (g.capMin.contains(x, y) || g.capClose.contains(x, y)) return HTCLIENT;
+    if (y < 44 && x > 84) return HTCAPTION;
+    if (y < 44 && x < 84) return HTCAPTION;
+    return HTCLIENT;
+}
+
+void SetMouse(LPARAM lp) {
+    g.ui.mx = Px2Dip(GET_X_LPARAM(lp));
+    g.ui.my = Px2Dip(GET_Y_LPARAM(lp));
+}
+
+LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_NCCALCSIZE:
+        if (wp) {
+            // Remove the standard frame; when maximized, keep the client inside the monitor.
+            if (IsZoomed(hwnd)) {
+                auto* p = (NCCALCSIZE_PARAMS*)lp;
+                UINT d = GetDpiForWindow(hwnd);
+                int f = GetSystemMetricsForDpi(SM_CXFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
+                int fy = GetSystemMetricsForDpi(SM_CYFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d);
+                p->rgrc[0].left += f; p->rgrc[0].right -= f; p->rgrc[0].top += fy; p->rgrc[0].bottom -= fy;
+            }
+            return 0;
+        }
+        break;
+    case WM_NCHITTEST: {
+        LRESULT r = HitTest(hwnd, { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) });
+        return r;
+    }
+    case WM_NCMOUSEMOVE: {
+        bool h = wp == HTMAXBUTTON;
+        if (h != g.maxHover) { g.maxHover = h; g.needFrame = true; }
+        if (!g.trackingNc) { TRACKMOUSEEVENT t{ sizeof(t), TME_LEAVE | TME_NONCLIENT, hwnd, 0 }; TrackMouseEvent(&t); g.trackingNc = true; }
+        g.ui.mx = g.ui.my = -1;
+        break;
+    }
+    case WM_NCMOUSELEAVE:
+        g.trackingNc = false;
+        if (g.maxHover) { g.maxHover = false; g.needFrame = true; }
+        break;
+    case WM_NCLBUTTONDOWN:
+        if (wp == HTMAXBUTTON) { g.maxDown = true; return 0; }
+        break;
+    case WM_NCLBUTTONUP:
+        if (wp == HTMAXBUTTON && g.maxDown) { g.maxDown = false; ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE); return 0; }
+        g.maxDown = false;
+        break;
+    case WM_MOUSEMOVE:
+        SetMouse(lp);
+        if (g.maxHover) g.maxHover = false;
+        if (!g.trackingClient) { TRACKMOUSEEVENT t{ sizeof(t), TME_LEAVE, hwnd, 0 }; TrackMouseEvent(&t); g.trackingClient = true; }
+        g.needFrame = true;
+        return 0;
+    case WM_MOUSELEAVE:
+        g.trackingClient = false;
+        g.ui.mx = g.ui.my = -1;
+        g.needFrame = true;
+        return 0;
+    case WM_LBUTTONDOWN:
+        SetMouse(lp); SetCapture(hwnd);
+        g.ui.mouseDown = true; g.ui.pressed = true; g.needFrame = true;
+        return 0;
+    case WM_LBUTTONUP:
+        SetMouse(lp); ReleaseCapture();
+        g.ui.mouseDown = false; g.ui.released = true; g.needFrame = true;
+        return 0;
+    case WM_MOUSEWHEEL:
+        g.ui.wheel += GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA;
+        g.needFrame = true;
+        return 0;
+    case WM_KEYDOWN:
+        if (wp == VK_TAB) { (GetKeyState(VK_SHIFT) < 0 ? g.ui.keyShiftTab : g.ui.keyTab) = true; g.needFrame = true; }
+        else if (wp == VK_RETURN || wp == VK_SPACE) { g.ui.keyActivate = true; g.needFrame = true; }
+        else if (GetKeyState(VK_CONTROL) < 0 && wp >= '1' && wp <= '3') {
+            int p = (int)(wp - '1');
+            if (p != g.page) { g.page = p; g.pages[p]->OnShow(); g.ui.AnimSet(MakeId("pageT"), 0.f); }
+            g.needFrame = true;
+        }
+        return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT) { SetCursor(LoadCursorW(nullptr, g.ui.wantHand ? IDC_HAND : IDC_ARROW)); return TRUE; }
+        break;
+    case WM_ACTIVATE:
+        g.active = LOWORD(wp) != WA_INACTIVE;
+        g.needFrame = true;
+        break;
+    case WM_SIZE:
+        g.gfx.Resize(LOWORD(lp), HIWORD(lp));
+        if (wp != SIZE_MINIMIZED) Frame();   // repaint immediately for smooth live resizing
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto* mm = (MINMAXINFO*)lp;
+        mm->ptMinTrackSize = { (LONG)(880 * g.dpi / 96), (LONG)(620 * g.dpi / 96) };
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        g.dpi = (float)HIWORD(wp);
+        RECT* r = (RECT*)lp;
+        SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_SETTINGCHANGE:
+        // Follow Windows' theme live, unless the user picked one manually.
+        if (lp && wcscmp((const wchar_t*)lp, L"ImmersiveColorSet") == 0 && Settings::GetTheme().empty()) SetTheme(SystemPrefersDark(), false);
+        break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps; BeginPaint(hwnd, &ps); EndPaint(hwnd, &ps);
+        Frame();
+        return 0;
+    }
+    case WM_APP_UITASK: {
+        std::deque<std::function<void()>> q;
+        { std::lock_guard l(g.qMutex); q.swap(g.queue); }
+        for (auto& f : q) f();
+        g.needFrame = true;
+        return 0;
+    }
+    case WM_CLOSE:
+        for (auto& p : g.pages) if (p->Busy()) {
+            std::wstring m = std::wstring(L"Hay una operación en curso:\n\n") + p->BusyText() +
+                L"\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Windows Toolkit?";
+            if (MessageBoxW(hwnd, m.c_str(), L"Windows Toolkit", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return 0;
+            break;
+        }
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+} // namespace
+
+namespace Host {
+void Post(std::function<void()> fn) {
+    { std::lock_guard l(g.qMutex); g.queue.push_back(std::move(fn)); }
+    PostMessageW(g.hwnd, WM_APP_UITASK, 0, 0);
+}
+void Invalidate() { g.needFrame = true; }
+bool IsAdmin() { return g.admin; }
+HWND Window() { return g.hwnd; }
+void RestartAsAdmin(int page) {
+    std::wstring args = L"--page=" + std::to_wstring(page);
+    if (Sys::RelaunchElevated(args)) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
+}
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    g.admin = Sys::IsElevated();
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; argv && i < argc; ++i)
+        if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);
+    LocalFree(argv);
+
+    std::wstring t = Settings::GetTheme();
+    g.darkTarget = t.empty() ? SystemPrefersDark() : t == L"dark";
+
+    g.pages[PageCleaner] = MakeCleanerPage();
+    g.pages[PageRepair] = MakeRepairPage();
+    g.pages[PageUpdater] = MakeUpdaterPage();
+
+    WNDCLASSEXW wc{ sizeof(wc) };
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = inst;
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"WindowsToolkitV2";
+    RegisterClassExW(&wc);
+
+    // Size the window for the monitor the cursor is on.
+    POINT cur; GetCursorPos(&cur);
+    HMONITOR mon = MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(mon, &mi);
+    UINT mdx = 96, mdy = 96;
+    using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+    if (auto fn = (GetDpiForMonitorFn)GetProcAddress(LoadLibraryW(L"shcore.dll"), "GetDpiForMonitor")) fn(mon, 0, &mdx, &mdy);
+    float s = mdx / 96.f;
+    int W = (int)(1080 * s), H = (int)(740 * s);
+    RECT wa = mi.rcWork;
+    W = std::min<int>(W, wa.right - wa.left); H = std::min<int>(H, wa.bottom - wa.top);
+    int X = wa.left + (wa.right - wa.left - W) / 2, Y = wa.top + (wa.bottom - wa.top - H) / 2;
+
+    g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Windows Toolkit",
+                             WS_OVERLAPPEDWINDOW, X, Y, W, H, nullptr, nullptr, inst, nullptr);
+    if (!g.hwnd) return 1;
+    g.dpi = (float)GetDpiForWindow(g.hwnd);
+    ApplyBackdrop();
+    if (!g.gfx.Init(g.hwnd)) {
+        MessageBoxW(g.hwnd, L"No se pudo inicializar Direct2D/DirectComposition en este equipo.", L"Windows Toolkit", MB_ICONERROR);
+        return 2;
+    }
+    QueryPerformanceFrequency(&g.qpcFreq);
+    QueryPerformanceCounter(&g.qpcLast);
+    g.ui.AnimSet(MakeId("pageT"), 0.f);
+    SetWindowPos(g.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+    ShowWindow(g.hwnd, show);
+    g.pages[g.page]->OnShow();
+
+    // Render only while something changes or animates; otherwise block in GetMessage (0% CPU idle).
+    MSG m;
+    for (;;) {
+        bool animate = (g.needFrame || g.ui.Animating()) && !IsIconic(g.hwnd);
+        if (animate) {
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+                if (m.message == WM_QUIT) return (int)m.wParam;
+                TranslateMessage(&m); DispatchMessageW(&m);
+            }
+            Frame();   // Present(1) paces this loop to the display refresh rate
+        } else {
+            if (GetMessageW(&m, nullptr, 0, 0) <= 0) return (int)m.wParam;
+            TranslateMessage(&m); DispatchMessageW(&m);
+        }
+    }
+}

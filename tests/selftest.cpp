@@ -1,0 +1,173 @@
+﻿// Engine self-tests. Everything runs inside a private sandbox under %TEMP%; no real data is touched.
+#include "../src/core/Common.h"
+#include "../src/core/Settings.h"
+#include "../src/core/Sys.h"
+#include "../src/modules/CleanerEngine.h"
+#include "../src/modules/UpdaterEngine.h"
+#include <cstdio>
+
+static int g_fail = 0;
+#define CHECK(c) do { if (!(c)) { ++g_fail; wprintf(L"  FAIL %S:%d  %S\n", __FILE__, __LINE__, #c); } else wprintf(L"  ok   %S\n", #c); } while (0)
+
+static void WriteFile(const std::wstring& p, size_t n) {
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    std::string data(n, 'x'); DWORD w;
+    ::WriteFile(h, data.data(), (DWORD)n, &w, nullptr);
+    CloseHandle(h);
+}
+static bool Exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+static void RemoveTree(const std::wstring& dir) {
+    Sys::Run(L"cmd.exe", L"/c rd /s /q \"" + dir + L"\"", [](auto&, bool) {});
+}
+
+static void TestCleaner(const std::wstring& box) {
+    wprintf(L"[cleaner]\n");
+    std::wstring temp = box + L"\\Temp", precious = box + L"\\precious";
+    CreateDirectoryW(temp.c_str(), nullptr);
+    CreateDirectoryW(precious.c_str(), nullptr);
+    WriteFile(precious + L"\\keep.txt", 10);
+    WriteFile(temp + L"\\a.txt", 100);
+    WriteFile(temp + L"\\ro.txt", 50);
+    SetFileAttributesW((temp + L"\\ro.txt").c_str(), FILE_ATTRIBUTE_READONLY);
+    CreateDirectoryW((temp + L"\\sub").c_str(), nullptr);
+    CreateDirectoryW((temp + L"\\sub\\deep").c_str(), nullptr);
+    WriteFile(temp + L"\\sub\\deep\\x.bin", 4096);
+    CreateDirectoryW((temp + L"\\busy").c_str(), nullptr);
+    WriteFile(temp + L"\\busy\\locked.txt", 7);
+    auto r = Sys::Run(L"cmd.exe", L"/c mklink /J \"" + temp + L"\\link\" \"" + precious + L"\"", [](auto&, bool) {});
+    CHECK(r.started && r.exitCode == 0);
+    CHECK(Exists(temp + L"\\link\\keep.txt"));
+    HANDLE lock = CreateFileW((temp + L"\\busy\\locked.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(lock != INVALID_HANDLE_VALUE);
+
+    CHECK(Cleaner::IsSafeTempRoot(temp));
+    CHECK(!Cleaner::IsSafeTempRoot(precious));
+    CHECK(!Cleaner::IsSafeTempRoot(L"C:\\Windows"));
+    CHECK(!Cleaner::IsSafeTempRoot(L"C:\\"));
+
+    std::atomic<bool> cancel{ false };
+    int ticks = 0;
+    Cleaner::Stats st = Cleaner::CleanFolderContents(temp, cancel, [&](const Cleaner::Stats&) { ++ticks; });
+    wprintf(L"  deleted=%llu bytes=%llu dirs=%llu inUse=%llu denied=%llu other=%llu\n", st.deleted, st.bytes, st.dirsRemoved, st.inUse, st.denied, st.otherFailed);
+    CHECK(Exists(temp));                               // root folder kept
+    CHECK(Exists(precious + L"\\keep.txt"));           // junction target untouched
+    CHECK(!Exists(temp + L"\\link"));                  // junction itself removed
+    CHECK(!Exists(temp + L"\\a.txt"));
+    CHECK(!Exists(temp + L"\\ro.txt"));                // read-only handled
+    CHECK(!Exists(temp + L"\\sub"));                   // nested dirs removed
+    CHECK(Exists(temp + L"\\busy\\locked.txt"));       // locked file skipped, walk continued
+    CHECK(st.inUse == 1);
+    CHECK(st.deleted == 4);                            // 3 files + 1 link
+    CHECK(st.bytes == 100 + 50 + 4096);
+    CHECK(st.dirsRemoved == 2);
+    CHECK(!st.rootUnreadable);
+    CHECK(ticks >= 1);
+    CloseHandle(lock);
+
+    // A second pass now cleans the previously locked file; root still kept.
+    st = Cleaner::CleanFolderContents(temp, cancel);
+    CHECK(st.deleted == 1 && st.inUse == 0 && Exists(temp) && !Exists(temp + L"\\busy"));
+
+    // A junction named Temp must be rejected as a root (never clean through a link).
+    CreateDirectoryW((box + L"\\j").c_str(), nullptr);
+    Sys::Run(L"cmd.exe", L"/c mklink /J \"" + box + L"\\j\\Temp\" \"" + precious + L"\"", [](auto&, bool) {});
+    CHECK(Exists(box + L"\\j\\Temp\\keep.txt"));
+    CHECK(!Cleaner::IsSafeTempRoot(box + L"\\j\\Temp"));
+    st = Cleaner::CleanFolderContents(box + L"\\j\\Temp", cancel);
+    CHECK(st.rootUnreadable && Exists(precious + L"\\keep.txt"));
+
+    // Real paths are resolved (not cleaned here).
+    CHECK(Cleaner::UserTempPath().size() > 8);
+    CHECK(_wcsicmp(Cleaner::WindowsTempPath().c_str(), (Sys::WindowsDir() + L"\\Temp").c_str()) == 0);
+}
+
+static void TestSettings(const std::wstring& box) {
+    wprintf(L"[settings]\n");
+    Settings::OverrideDir(box + L"\\cfg");
+    CHECK(Settings::GetTheme().empty());
+    Settings::SetTheme(L"dark");
+    CHECK(Settings::GetTheme() == L"dark");
+    Settings::IdSet ids{ L"Google.Chrome.EXE", L"7zip.7zip" };
+    CHECK(Settings::SaveExclusions(ids));
+    auto back = Settings::LoadExclusions();
+    CHECK(back.size() == 2);
+    CHECK(back.count(L"google.chrome.exe") == 1);      // case-insensitive
+    CHECK(back.count(L"Google.Chrome") == 0);          // exact IDs only, no prefix matching
+    CHECK(!Exists(box + L"\\cfg\\exclusions.txt.tmp"));
+}
+
+static void TestProcess() {
+    wprintf(L"[process]\n");
+    std::vector<std::wstring> lines;
+    auto r = Sys::Run(L"cmd.exe", L"/c echo uno& echo dos& exit 3", [&](const std::wstring& l, bool) { lines.push_back(l); });
+    CHECK(r.started && r.exitCode == 3);
+    CHECK(lines.size() == 2 && lines[0] == L"uno" && lines[1] == L"dos");
+    // UTF-16 output (cmd /u) is detected and decoded.
+    lines.clear();
+    r = Sys::Run(L"cmd.exe", L"/u /c echo \u00F1and\u00FA", [&](const std::wstring& l, bool) { lines.push_back(l); });
+    CHECK(lines.size() == 1 && lines[0] == L"\u00F1and\u00FA");
+    auto bad = Sys::Run(L"no-such-program-xyz.exe", L"", [](auto&, bool) {});
+    CHECK(!bad.started && bad.startError != 0);
+    std::atomic<bool> cancel{ true };
+    r = Sys::Run(L"cmd.exe", L"/c ping -n 30 127.0.0.1 >nul", [](auto&, bool) {}, &cancel);
+    CHECK(r.cancelled);
+}
+
+static void TestPercent() {
+    wprintf(L"[progress parsing]\n");
+    CHECK(fabsf(Sys::ParsePercent(L"[==========                 20.0%                           ]") - 20.f) < 0.01f);
+    CHECK(fabsf(Sys::ParsePercent(L"Verificaci\u00F3n 45% completada.") - 45.f) < 0.01f);
+    CHECK(fabsf(Sys::ParsePercent(L"[=====   10,5% ]") - 10.5f) < 0.01f);
+    CHECK(Sys::ParsePercent(L"Sin progreso aqu\u00ED") < 0);
+    CHECK(Sys::ParsePercent(L"250%") < 0);
+}
+
+static void TestWingetParse() {
+    wprintf(L"[winget parser]\n");
+    std::vector<std::wstring> out = {
+        L"   - ", L"   \\ ",
+        L"Nombre                                                             Id                              Versi\u00F3n            Disponible         Origen",
+        L"-----------------------------------------------------------------------------------------------------------------------------------------------",
+        L"7-Zip 26.00 (x64)                                                  7zip.7zip                       26.00              26.06              winget",
+        L"Microsoft Visual C++ 2015-2019 Redistributable (x64) - 14.29.30157 Microsoft.VCRedist.2015+.x64    14.29.30157.0      14.52.37029.0      winget",
+        L"Hytale Launcher                                                    HypixelStudios.Hytale           2026.01.16-2e2291a 2026.12.03-bbec887 winget",
+        L"Truncada App                                                       Some.Very.Long.Package\u2026         1.0                2.0                winget",
+        std::wstring(L"\u65E5\u672C\u8A9E\u30A2\u30D7\u30EA") + std::wstring(67 - 12, L' ') + L"Jp.App                          1.0                1.1                winget",
+        L"3 actualizaciones disponibles.",
+        L"",
+        L"Los siguientes paquetes tienen una actualizaci\u00F3n disponible, pero requieren un destino expl\u00EDcito:",
+        L"Nombre       Id               Versi\u00F3n Disponible Origen",
+        L"-------------------------------------------------------",
+        L"Pinned Thing Pinned.Thing     1.0     1.2        winget",
+    };
+    auto pk = Updater::ParseUpgradeTable(out);
+    CHECK(pk.size() == 6);
+    if (pk.size() == 6) {
+        CHECK(pk[0].name == L"7-Zip 26.00 (x64)" && pk[0].id == L"7zip.7zip" && pk[0].installed == L"26.00" && pk[0].available == L"26.06" && pk[0].source == L"winget");
+        CHECK(pk[1].id == L"Microsoft.VCRedist.2015+.x64" && pk[1].valid);
+        CHECK(pk[2].available == L"2026.12.03-bbec887");
+        CHECK(!pk[3].valid);                           // truncated id: never auto-updated
+        CHECK(pk[4].name == L"\u65E5\u672C\u8A9E\u30A2\u30D7\u30EA" && pk[4].id == L"Jp.App" && pk[4].valid);   // wide chars keep columns aligned
+        CHECK(pk[5].id == L"Pinned.Thing" && pk[5].explicitTarget);
+    }
+    CHECK(Updater::IsValidId(L"Microsoft.VCRedist.2015+.x64"));
+    CHECK(!Updater::IsValidId(L"Bad Id"));
+    CHECK(!Updater::IsValidId(L"a\"b"));
+    CHECK(!Updater::IsValidId(L""));
+    CHECK(Updater::ParseUpgradeTable({ L"No se encontr\u00F3 ning\u00FAn paquete instalado que coincida." }).empty());
+}
+
+int wmain() {
+    wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
+    std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(box.c_str(), nullptr);
+    TestProcess();
+    TestCleaner(box);
+    TestSettings(box);
+    TestPercent();
+    TestWingetParse();
+    RemoveTree(box);
+    wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);
+    return g_fail ? 1 : 0;
+}
