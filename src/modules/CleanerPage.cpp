@@ -207,23 +207,23 @@ private:
             ui.g.StrokeRoundGradient(r, 14, WithAlpha(ui.pal.accent, 0.45f * selA), WithAlpha(ui.pal.accent2, 0.15f * selA), 1.f);
         }
 
-        RectF box{ r.x + 18, r.y + 22, 20, 20 };
+        // Layout: [checkbox] [icon chip] [text block, vertically centered] ... [status/action] [!]
+        const float cy = r.y + r.h / 2;
+        RectF box{ r.x + 20, cy - 10, 20, 20 };
         bool sel = op.selected;
         if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, &r)) op.selected = sel;
 
-        RectF chip{ r.x + 52, r.y + 14, 36, 36 };
-        ui.g.FillRoundGradient(chip, 10, WithAlpha(ui.pal.accent, 0.20f + 0.1f * selA), WithAlpha(ui.pal.accent2, 0.14f + 0.1f * selA));
-        ui.g.Icon(op.glyph, chip, 16.f, LerpColor(ui.pal.textDim, ui.pal.accent, selA));
+        RectF chip{ r.x + 56, cy - 20, 40, 40 };
+        ui.g.FillRoundGradient(chip, 11, WithAlpha(ui.pal.accent, 0.20f + 0.1f * selA), WithAlpha(ui.pal.accent2, 0.14f + 0.1f * selA));
+        ui.g.Icon(op.glyph, chip, 17.f, LerpColor(ui.pal.textDim, ui.pal.accent, selA));
 
-        float tx = r.x + 102;
-        float tw = ui.g.MeasureText(op.title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        float maxTitle = r.r() - tx - 130;
-        tw = std::min(tw, maxTitle);
-        ui.g.Text(op.title, { tx, r.y + 14, tw + 2, 20 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.InfoBadge(MakeId("cl-info", i), tx + tw + 16, r.y + 24, op.command, true);
-        ui.g.Text(op.subtitle, { tx, r.y + 35, r.r() - tx - 18, 18 }, 12.f, ui.pal.textFaint);
+        // "!" badge: fixed position, right edge, vertically centered, independent of the title length.
+        const float badgeX = r.r() - 20 - 9;
+        ui.InfoBadge(MakeId("cl-info", i), badgeX, cy, op.command, true);
+        float rightLimit = badgeX - 9 - 14;   // nothing on the left may cross this
 
-        // Status pill (top-right).
+        // Status pill or admin action, to the left of the badge.
+        bool needAdminAction = op.st == St::NeedAdmin || (op.needsAdmin && !Host::IsAdmin() && op.selected && op.st == St::Idle);
         std::wstring pill; D2D1_COLOR_F pc = ui.pal.textFaint;
         switch (op.st) {
         case St::Waiting: pill = L"En cola"; pc = ui.pal.textDim; break;
@@ -231,40 +231,43 @@ private:
         case St::Done: pill = L"Completado"; pc = ui.pal.ok; break;
         case St::Partial: pill = L"Con omisiones"; pc = ui.pal.warn; break;
         case St::Failed: pill = L"Error"; pc = ui.pal.err; break;
-        case St::NeedAdmin: pill = L"Requiere admin"; pc = ui.pal.warn; break;
         case St::Opened: pill = L"Abierto"; pc = ui.pal.ok; break;
-        default: break;
+        default: if (op.needsAdmin && !Host::IsAdmin() && !needAdminAction) pill = L"Requiere admin"; break;
         }
-        if (!pill.empty()) {
+        if (needAdminAction) {
+            const float bw = 178;
+            if (ui.Button(MakeId("cl-elev", i), { rightLimit - bw, cy - 15, bw, 30 }, L"Reiniciar como admin", BtnStyle::Secondary, !running_, Glyph::Shield))
+                Host::RestartAsAdmin(PageCleaner);
+            rightLimit -= bw + 12;
+        } else if (!pill.empty()) {
             float pw = ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 20;
             float t = ui.Anim(MakeId("cl-pill", i * 16 + (int)op.st), 1.f, 10.f);
             float o = ui.g.Opacity();
             ui.g.SetOpacity(o * t);
-            ui.Pill({ r.r() - 16 - pw, r.y + 16, pw, 22 }, pill, pc);
+            ui.Pill({ rightLimit - pw, cy - 11, pw, 22 }, pill, pc);
             ui.g.SetOpacity(o);
-        } else if (op.needsAdmin && !Host::IsAdmin()) {
-            ui.Pill({ r.r() - 16 - 110, r.y + 16, 110, 22 }, L"Requiere admin", ui.pal.textFaint);
+            rightLimit -= pw + 12;
         }
 
-        // Result / activity area.
-        RectF res{ tx, r.y + 60, r.r() - tx - 18, 18 };
-        if (op.st == St::Running) {
-            ui.g.Text(op.stats.deleted ? StatsLine(op.stats) : std::wstring(L"Analizando contenido..."), res, 12.5f, ui.pal.textDim);
-            ui.Indeterminate({ r.x + 18, r.b() - 10, r.w - 36, 3 }, ui.pal.accent);
-        } else if (op.st == St::NeedAdmin || (op.needsAdmin && !Host::IsAdmin() && op.selected && op.st == St::Idle)) {
-            const float bw = 178;
-            ui.g.Text(op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador.",
-                      { res.x, res.y, r.r() - 16 - bw - 8 - res.x, 18 }, 12.5f, ui.pal.warn);
-            if (ui.Button(MakeId("cl-elev", i), { r.r() - 16 - bw, r.y + 54, bw, 30 }, L"Reiniciar como admin", BtnStyle::Secondary, !running_, Glyph::Shield))
-                Host::RestartAsAdmin(PageCleaner);
-        } else if (!op.detail.empty()) {
-            float t = ui.Anim(MakeId("cl-res", i * 8 + (int)op.st), 1.f, 8.f);
+        // Text block: title + subtitle (+ result lines), centered as a whole, left-aligned.
+        std::wstring l3, l4; D2D1_COLOR_F c3 = ui.pal.textDim, c4 = ui.pal.warn;
+        if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats) : std::wstring(L"Analizando contenido...");
+        else if (needAdminAction) { l3 = op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."; c3 = ui.pal.warn; }
+        else if (!op.detail.empty()) { l3 = op.detail; l4 = op.detail2; if (op.st == St::Failed) c4 = ui.pal.err; }
+        const float tx = chip.r() + 16, tw = std::max(40.f, rightLimit - tx);
+        float blockH = 38.f + (l3.empty() ? 0.f : 19.f) + (l4.empty() ? 0.f : 18.f);
+        float ty = cy - blockH / 2;
+        ui.g.Text(op.title, { tx, ty, tw, 20 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(op.subtitle, { tx, ty + 20, tw, 18 }, 12.f, ui.pal.textFaint);
+        if (!l3.empty()) {
+            float t = op.st == St::Running || needAdminAction ? 1.f : ui.Anim(MakeId("cl-res", i * 8 + (int)op.st), 1.f, 8.f);
             float o = ui.g.Opacity();
             ui.g.SetOpacity(o * t);
-            ui.g.Text(op.detail, res, 12.5f, ui.pal.textDim);
-            if (!op.detail2.empty()) ui.g.Text(op.detail2, { res.x, res.y + 18, res.w, 18 }, 12.f, op.st == St::Failed ? ui.pal.err : ui.pal.warn);
+            ui.g.Text(l3, { tx, ty + 38, tw, 18 }, 12.5f, c3);
+            if (!l4.empty()) ui.g.Text(l4, { tx, ty + 57, tw, 18 }, 12.f, c4);
             ui.g.SetOpacity(o);
         }
+        if (op.st == St::Running) ui.Indeterminate({ r.x + 18, r.b() - 8, r.w - 36, 3 }, ui.pal.accent);
     }
 
     void Start() {

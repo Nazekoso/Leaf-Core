@@ -399,7 +399,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int X = wa.left + (wa.right - wa.left - W) / 2, Y = wa.top + (wa.bottom - wa.top - H) / 2;
 
     g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Windows Toolkit",
-                             WS_OVERLAPPEDWINDOW, X, Y, W, H, nullptr, nullptr, inst, nullptr);
+                             // No WS_SYSMENU: with the frame extended for the backdrop, DWM would otherwise paint its own
+                             // caption buttons underneath ours (ghost/duplicate icons).
+                             WS_OVERLAPPEDWINDOW & ~WS_SYSMENU, X, Y, W, H, nullptr, nullptr, inst, nullptr);
     if (!g.hwnd) return 1;
     g.dpi = (float)GetDpiForWindow(g.hwnd);
     ApplyBackdrop();
