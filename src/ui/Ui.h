@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "../core/Gfx.h"
 #include "../core/Theme.h"
+#include "../core/Lang.h"
 #include <unordered_map>
 
 using Id = uint64_t;

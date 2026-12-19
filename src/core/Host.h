@@ -17,6 +17,7 @@ namespace Host {
     void SetSeason(Season s);
     int ThemeMode();                   // 0 follow Windows, 1 light, 2 dark
     void SetThemeMode(int mode);
+    void NavigateBack();               // leaves Ajustes for the section it was opened from
 }
 
 enum PageId { PageCleaner = 0, PageRepair = 1, PageUpdater = 2, PageSettings = 3, PageCount };

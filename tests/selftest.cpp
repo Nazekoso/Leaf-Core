@@ -4,6 +4,8 @@
 #include "../src/core/Sys.h"
 #include "../src/modules/CleanerEngine.h"
 #include "../src/modules/UpdaterEngine.h"
+#include "../src/modules/LeafMotion.h"
+#include "../src/core/Lang.h"
 #include <cstdio>
 #include <tlhelp32.h>
 
@@ -208,6 +210,43 @@ static void TestKill() {
     CHECK(r.started && !r.timedOut && r.exitCode == 7);
 }
 
+static void TestLang() {
+    using namespace Lang;
+    for (Id id : { En, Fr, De }) CHECK(MissingRows(id) == 0);   // empty text or placeholders that differ from Spanish
+    SetForTest(En);
+    CHECK(std::wstring(T(L"Ajustes")) == L"Settings");
+    CHECK(std::wstring(T(L"texto sin traducir")) == L"texto sin traducir");   // unknown text falls back to Spanish
+    CHECK(Fmt(T(L"Paso {0}: {1}"), { L"2", L"DISM" }) == L"Step 2: DISM");
+    CHECK(FormatBytes(1536ull * 1024) == L"1.50 MB");
+    CHECK(FormatCount(12345) == L"12,345");
+    SetForTest(Fr);
+    CHECK(std::wstring(T(L"Limpieza")) == L"Nettoyage");
+    CHECK(FormatBytes(1536ull * 1024).find(L"Mo") != std::wstring::npos);
+    SetForTest(De);
+    CHECK(std::wstring(T(L"Iniciar limpieza")) == L"Bereinigung starten");
+    CHECK(FormatBytes(1536ull * 1024) == L"1,50 MB");
+    SetForTest(Es);
+    CHECK(std::wstring(T(L"Ajustes")) == L"Ajustes");
+    CHECK(FormatBytes(1536ull * 1024) == L"1,50 MB");
+    LazyText lt = Lazy(L"Limpieza terminada");   // built again in the language of the moment
+    SetForTest(En); CHECK(Show(lt) == L"Cleanup finished");
+    SetForTest(Es); CHECK(Show(lt) == L"Limpieza terminada");
+}
+
+static void TestLeafMotion() {
+    LeafMotion::Run r(1.0, 7);
+    CHECK(r.Running() && r.Busy(1.1));
+    for (double t = 1.0; t < 3.0; t += 1 / 60.0) r.Step(t);
+    r.Finish(LeafMotion::End::Ok, 3.0);
+    CHECK(!r.Running() && r.Busy(3.5));
+    LeafMotion::Pose p{};
+    bool finite = true;
+    for (double t = 3.0; t < 6.0; t += 1 / 60.0) { p = r.Step(t); finite = finite && std::isfinite(p.psi) && std::isfinite(p.s) && std::isfinite(p.roll); }
+    CHECK(finite);
+    CHECK(!r.Busy(6.0));
+    CHECK(std::fabs(p.s - 1) < 0.05f && p.a > 0.95f);   // a fresh leaf at rest after the exit
+}
+
 int wmain() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
@@ -218,6 +257,8 @@ int wmain() {
     TestSettings(box);
     TestPercent();
     TestWingetParse();
+    TestLang();
+    TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);
     return g_fail ? 1 : 0;

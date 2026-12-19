@@ -1,4 +1,5 @@
 ﻿#include "UpdaterEngine.h"
+#include "../core/Lang.h"
 #include "../core/Sys.h"
 
 namespace Updater {
@@ -126,20 +127,20 @@ UpgradeResult Upgrade(const Package& p, const std::function<void(const std::wstr
     return r;
 }
 
-std::wstring DescribeExit(DWORD code) {
+std::wstring DescribeExit(DWORD code) {   // text only: in the interface language when it is shown
     wchar_t hex[24]; swprintf_s(hex, L" (0x%08X)", code);
     switch (code) {
-    case 0: return L"Completado";
-    case 0x8A15002B: return std::wstring(L"No hay una actualización aplicable") + hex;
-    case 0x8A150011: return std::wstring(L"El hash del instalador no coincide") + hex;
-    case 0x8A150014: return std::wstring(L"Paquete no encontrado") + hex;
-    case 0x8A150019: return std::wstring(L"Requiere permisos de administrador") + hex;
-    case 0x8A150109: return std::wstring(L"Se requiere reiniciar para terminar") + hex;
-    case 0x8A150101: return std::wstring(L"La aplicación está en uso") + hex;
-    case 0x8A150102: return std::wstring(L"Ya hay otra instalación en curso") + hex;
+    case 0: return T(L"Completado");
+    case 0x8A15002B: return std::wstring(T(L"No hay una actualización aplicable")) + hex;
+    case 0x8A150011: return std::wstring(T(L"El hash del instalador no coincide")) + hex;
+    case 0x8A150014: return std::wstring(T(L"Paquete no encontrado")) + hex;
+    case 0x8A150019: return std::wstring(T(L"Requiere permisos de administrador")) + hex;
+    case 0x8A150109: return std::wstring(T(L"Se requiere reiniciar para terminar")) + hex;
+    case 0x8A150101: return std::wstring(T(L"La aplicación está en uso")) + hex;
+    case 0x8A150102: return std::wstring(T(L"Ya hay otra instalación en curso")) + hex;
     }
-    wchar_t b[32]; swprintf_s(b, L"Error 0x%08X", code);
-    return b;
+    wchar_t b[32]; swprintf_s(b, L"0x%08X", code);
+    return Lang::Fmt(T(L"Error {0}"), { b });
 }
 
 }

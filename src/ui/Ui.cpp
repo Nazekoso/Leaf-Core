@@ -181,7 +181,7 @@ void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool 
     RectF hit = r.inset(-4);
     bool hov = Hover(hit);
     // Keyboard users reach the badge with Tab; focus shows the same tooltip as hover.
-    AccAdd(id, AccRole::Text, name.empty() ? std::wstring(mono ? L"Comando original del BAT" : L"Información") : name, hit);
+    AccAdd(id, AccRole::Text, name.empty() ? std::wstring(T(mono ? L"Comando original del BAT" : L"Información")) : name, hit);
     AccHelp(tooltip);
     bool focused = Focusable(id, hit);
     hov = hov || focused;
@@ -202,7 +202,7 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     float tw = g.MeasureText(text, fs, DWRITE_FONT_WEIGHT_NORMAL, maxW, &th);
     const float head = mono ? 20.f : 0.f;   // caption above command lines
     g.SetMono(false);
-    if (mono) tw = std::max(tw, g.MeasureText(L"COMANDO ORIGINAL DEL BAT", 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+    if (mono) tw = std::max(tw, g.MeasureText(T(L"COMANDO ORIGINAL DEL BAT"), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
     g.SetMono(mono);
     float w = tw + pad * 2 + 2, h = th + pad * 2 + head;
     float x = anchor.x + anchor.w / 2 - w / 2;
@@ -234,7 +234,7 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     }
     if (mono) {
         g.SetMono(false);
-        g.Text(L"COMANDO ORIGINAL DEL BAT", { r.x + pad, r.y + pad - 2, tw + 2, 16 }, 10.5f, pal.accent, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        g.Text(T(L"COMANDO ORIGINAL DEL BAT"), { r.x + pad, r.y + pad - 2, tw + 2, 16 }, 10.5f, pal.accent, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         g.SetMono(true);
     }
     g.Text(text, { r.x + pad, r.y + pad + head, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);

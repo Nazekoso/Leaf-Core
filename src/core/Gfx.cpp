@@ -1,4 +1,7 @@
 ﻿#include "Gfx.h"
+#include "LeafShapes.h"
+#include <d2d1effects.h>
+#include <cstdlib>
 
 namespace {
 bool FontExists(IDWriteFactory* f, const wchar_t* name) {
@@ -25,6 +28,7 @@ bool Gfx::Init(HWND hwnd) {
 }
 
 bool Gfx::CreateDevice() {
+    for (auto& la : leafArt_) la = {};
     target_.Reset(); dc_.Reset(); d2dDevice_.Reset(); swap_.Reset(); visual_.Reset(); dcompTarget_.Reset(); dcomp_.Reset(); d3d_.Reset(); brush_.Reset();
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
@@ -236,4 +240,127 @@ float Gfx::MeasureText(const std::wstring& s, float size, DWRITE_FONT_WEIGHT wt,
     l->GetMetrics(&m);
     if (outH) *outH = m.height;
     return m.widthIncludingTrailingWhitespace;
+}
+
+// ---- Seasonal leaf art ---------------------------------------------------------------------
+namespace {
+constexpr float kArt = 512.f, kArtScale = kArt * 0.78f;   // bitmap size; unit box -> pixels (margin for the shadow blur)
+
+// Parses the M/C/Z path data of LeafShapes.h. Holes are separate figures (alternate fill).
+bool BuildPath(ID2D1Factory1* f, const char* d, ComPtr<ID2D1PathGeometry>& out) {
+    ComPtr<ID2D1PathGeometry> g; ComPtr<ID2D1GeometrySink> s;
+    if (FAILED(f->CreatePathGeometry(&g)) || FAILED(g->Open(&s))) return false;
+    s->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+    bool open = false; char cmd = 0;
+    auto num = [&](const char*& p) { char* e; float v = strtof(p, &e); p = e; while (*p == ' ' || *p == ',') ++p; return v; };
+    for (const char* p = d; *p;) {
+        if (*p == 'M' || *p == 'C' || *p == 'Z') { cmd = *p++; while (*p == ' ') ++p; }
+        if (cmd == 'Z') { if (open) s->EndFigure(D2D1_FIGURE_END_CLOSED); open = false; cmd = 0; continue; }
+        if (cmd == 'M') { float x = num(p), y = num(p); if (open) s->EndFigure(D2D1_FIGURE_END_CLOSED); s->BeginFigure({ x, y }, D2D1_FIGURE_BEGIN_FILLED); open = true; }
+        else if (cmd == 'C') { float v[6]; for (float& q : v) q = num(p); s->AddBezier(D2D1::BezierSegment({ v[0], v[1] }, { v[2], v[3] }, { v[4], v[5] })); }
+        else return false;   // unexpected data
+    }
+    if (open) s->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (FAILED(s->Close())) return false;
+    out = g;
+    return true;
+}
+}
+
+bool Gfx::BakeLeaf(int i) {
+    if (!seasonGeo_[i] && !BuildPath(d2dFactory_.Get(), kLeafShapes[i], seasonGeo_[i])) return false;
+    ComPtr<ID2D1DeviceContext> b;   // separate context, so baking never disturbs the frame being drawn
+    if (FAILED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &b))) return false;
+    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    const D2D1_SIZE_U sz{ (UINT32)kArt, (UINT32)kArt };
+    ComPtr<ID2D1Bitmap1> mask, inv; LeafArt a;
+    for (ID2D1Bitmap1** bm : { mask.ReleaseAndGetAddressOf(), inv.ReleaseAndGetAddressOf(), a.lit.ReleaseAndGetAddressOf(), a.back.ReleaseAndGetAddressOf(),
+                               a.shadowWide.ReleaseAndGetAddressOf(), a.shadowContact.ReleaseAndGetAddressOf() })
+        if (FAILED(b->CreateBitmap(sz, nullptr, 0, bp, bm))) return false;
+    ID2D1Geometry* geo = seasonGeo_[i].Get();
+    const D2D1_MATRIX_3X2_F unit = D2D1::Matrix3x2F::Scale(kArtScale, kArtScale) * D2D1::Matrix3x2F::Translation(kArt / 2, kArt / 2);
+    ComPtr<ID2D1SolidColorBrush> br; b->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &br);
+    auto fillShape = [&](ID2D1Bitmap1* t, D2D1_COLOR_F clear, D2D1_COLOR_F fill, bool copy) {
+        b->SetTarget(t); b->BeginDraw(); b->Clear(clear); b->SetTransform(unit);
+        if (copy) b->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        br->SetColor(fill); b->FillGeometry(geo, br.Get());
+        b->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER); b->SetTransform(D2D1::Matrix3x2F::Identity());
+        return SUCCEEDED(b->EndDraw());
+    };
+    if (!fillShape(mask.Get(), D2D1::ColorF(0, 0, 0, 0), D2D1::ColorF(1, 1, 1, 1), false)) return false;
+    // Outside of the leaf in the rim tone (premultiplied, 35 %), with the leaf cut out.
+    const float ra = 0.35f;
+    if (!fillShape(inv.Get(), D2D1::ColorF(60 / 255.f * ra, 80 / 255.f * ra, 95 / 255.f * ra, ra), D2D1::ColorF(0, 0, 0, 0), true)) return false;
+    if (!fillShape(a.back.Get(), D2D1::ColorF(0, 0, 0, 0), D2D1::ColorF(120 / 255.f, 138 / 255.f, 152 / 255.f, 1), false)) return false;
+
+    // Lit face: white, light from the upper left, a soft darker curl along the edge.
+    b->SetTarget(a.lit.Get()); b->BeginDraw(); b->Clear(D2D1::ColorF(0, 0, 0, 0));
+    b->SetTransform(unit); br->SetColor(D2D1::ColorF(1, 1, 1, 1)); b->FillGeometry(geo, br.Get());
+    b->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), geo), nullptr);
+    D2D1_GRADIENT_STOP st[3] = { { 0.f, D2D1::ColorF(1, 1, 1, 0) }, { 0.55f, D2D1::ColorF(120 / 255.f, 140 / 255.f, 155 / 255.f, 0.06f) }, { 1.f, D2D1::ColorF(90 / 255.f, 110 / 255.f, 125 / 255.f, 0.20f) } };
+    ComPtr<ID2D1GradientStopCollection> col; ComPtr<ID2D1LinearGradientBrush> lg;
+    b->CreateGradientStopCollection(st, 3, &col);
+    if (col) b->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({ -0.45f, -0.45f }, { 0.45f, 0.45f }), col.Get(), &lg);
+    if (lg) b->FillRectangle({ -0.6f, -0.6f, 0.6f, 0.6f }, lg.Get());
+    b->SetTransform(D2D1::Matrix3x2F::Identity());
+    ComPtr<ID2D1Effect> blur;
+    if (SUCCEEDED(b->CreateEffect(CLSID_D2D1GaussianBlur, &blur))) {
+        blur->SetInput(0, inv.Get());
+        blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, 5.f / 576.f * kArtScale);
+        b->DrawImage(blur.Get());
+    }
+    b->PopLayer();
+    if (FAILED(b->EndDraw())) return false;
+
+    // Two shadows of the silhouette: wide and soft, and a tight contact one.
+    auto shadow = [&](ID2D1Bitmap1* t, float sigma) {
+        ComPtr<ID2D1Effect> sh;
+        if (FAILED(b->CreateEffect(CLSID_D2D1Shadow, &sh))) return false;
+        sh->SetInput(0, mask.Get());
+        sh->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, sigma);
+        sh->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(0, 0, 0, 1));
+        b->SetTarget(t); b->BeginDraw(); b->Clear(D2D1::ColorF(0, 0, 0, 0)); b->DrawImage(sh.Get());
+        return SUCCEEDED(b->EndDraw());
+    };
+    if (!shadow(a.shadowWide.Get(), 0.05f / 1.16f * kArtScale) || !shadow(a.shadowContact.Get(), 0.01f / 1.16f * kArtScale)) return false;
+    b->SetTarget(nullptr);
+    leafArt_[i] = a;
+    return true;
+}
+
+void Gfx::SeasonLeaf(int i, const LeafXf& x) {
+    i = std::clamp(i, 0, 3);
+    if (x.alpha <= 0.003f || (!leafArt_[i].lit && !BakeLeaf(i))) return;
+    const LeafArt& a = leafArt_[i];
+    D2D1_MATRIX_3X2_F old; dc_->GetTransform(&old);
+    float k = x.len / kArtScale;
+    D2D1_MATRIX_3X2_F local = D2D1::Matrix3x2F::Translation(-kArt / 2, -kArt / 2) * D2D1::Matrix3x2F::Scale(k * x.sx, k * x.sy) *
+                              D2D1::Matrix3x2F(1, 0, x.skew, 1, 0, 0) * D2D1::Matrix3x2F::Rotation(x.psiDeg);
+    const D2D1_RECT_F src{ 0, 0, kArt, kArt };
+    auto draw = [&](ID2D1Bitmap1* bm, float ox, float oy, float op) {
+        if (op <= 0.003f) return;
+        dc_->SetTransform(local * D2D1::Matrix3x2F::Translation(x.cx + ox, x.cy + oy) * old);
+        dc_->DrawBitmap(bm, &src, op * opacity_, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &src);
+    };
+    // Shadows sit in screen space (light from the upper left), like the prototype.
+    draw(a.shadowWide.Get(), x.shadowR * 0.03f, x.shadowR * 0.06f, 0.28f * x.alpha);
+    draw(a.shadowContact.Get(), x.shadowR * 0.008f, x.shadowR * 0.018f, 0.20f * x.alpha);
+    draw(a.lit.Get(), 0, 0, x.alpha);
+    draw(a.back.Get(), 0, 0, x.back * x.alpha);
+    dc_->SetTransform(old);
+}
+
+void Gfx::FillParticle(int kind, float x, float y, float s, float rotDeg, float flipX, D2D1_COLOR_F c) {
+    kind = std::clamp(kind, 0, 2);
+    if (!particleGeo_[kind]) {
+        static const char* const d[3] = {
+            "M0 1.2C1.4 0.6 1.1 -1.1 0.25 -1.2C0.2 -1.0 0.05 -0.8 0 -0.75C-0.05 -0.8 -0.2 -1.0 -0.25 -1.2C-1.1 -1.1 -1.4 0.6 0 1.2Z",   // petal with a notch
+            "M2 0C0.5 0.15 0.3 0.3 0.15 0.5C0 2 0 2 -0.15 0.5C-0.3 0.3 -0.5 0.15 -2 0C-0.5 -0.15 -0.3 -0.3 -0.15 -0.5C0 -2 0 -2 0.15 -0.5C0.3 -0.3 0.5 -0.15 2 0Z",   // four-point star
+            "M0 -1.6C1.1 -0.7 0.9 0.9 0 1.4C-0.9 0.9 -1.1 -0.7 0 -1.6Z" };   // leaflet
+        if (!BuildPath(d2dFactory_.Get(), d[kind], particleGeo_[kind])) return;
+    }
+    D2D1_MATRIX_3X2_F old; dc_->GetTransform(&old);
+    dc_->SetTransform(D2D1::Matrix3x2F::Scale(s * flipX, s) * D2D1::Matrix3x2F::Rotation(rotDeg) * D2D1::Matrix3x2F::Translation(x, y) * old);
+    dc_->FillGeometry(particleGeo_[kind].Get(), Brush(c));
+    dc_->SetTransform(old);
 }

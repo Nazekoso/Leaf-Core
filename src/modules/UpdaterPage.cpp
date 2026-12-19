@@ -11,7 +11,7 @@ struct Row {
     Updater::Package p;
     bool selected = false;
     RS st = RS::Available;
-    std::wstring msg;
+    LazyText msg;             // built when shown (WinGet's own lines are kept as they came)
 };
 
 enum class ScanState { None, Scanning, Ready, Missing, Error };
@@ -28,21 +28,21 @@ public:
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
-        ui.g.Text(L"Actualizaciones", { a.x, a.y, a.w - 80, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(T(L"Actualizaciones"), { a.x, a.y, a.w - 80, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.g.Text(Subtitle(), { a.x, a.y + 36, a.w - 80, 20 }, 13.f, ui.pal.textFaint);
-        ui.AccText(MakeId("up-title"), { a.x, a.y, a.w - 80, 36 }, L"Actualizaciones");
+        ui.AccText(MakeId("up-title"), { a.x, a.y, a.w - 80, 36 }, T(L"Actualizaciones"));
         ui.AccText(MakeId("up-sub"), { a.x, a.y + 36, a.w - 80, 20 }, Subtitle());
         bool idle = !Busy();
-        if (ui.IconButton(MakeId("up-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, idle, L"Buscar de nuevo"))
+        if (ui.IconButton(MakeId("up-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, idle, T(L"Buscar de nuevo")))
             StartScan(false);
 
         // Toolbar: buttons sized to their labels; the action group wraps to a second row when narrow.
         float ty = a.y + 70, bh = 36;
         bool haveRows = scan_ == ScanState::Ready && !rows_.empty();
         auto bw = [&](const std::wstring& label, bool icon) { return ui.g.MeasureText(label, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (icon ? 52.f : 32.f); };
-        const std::wstring lAll = L"Seleccionar todas", lNone = L"Deseleccionar todas", lAllUp = L"Actualizar todo",
-            lSel = L"Actualizar seleccionadas (" + std::to_wstring(CountSelected()) + L")", lStop = stop_ ? L"Deteniendo..." : L"Detener tras la actual",
-            lCancel = cancel_ ? L"Cancelando..." : L"Cancelar";
+        const std::wstring lAll = T(L"Seleccionar todas"), lNone = T(L"Deseleccionar todas"), lAllUp = T(L"Actualizar todo"),
+            lSel = Lang::Fmt(T(L"Actualizar seleccionadas ({0})"), { std::to_wstring(CountSelected()) }), lStop = T(stop_ ? L"Deteniendo..." : L"Detener tras la actual"),
+            lCancel = T(cancel_ ? L"Cancelando..." : L"Cancelar");
         float wAll = bw(lAll, false), wNone = bw(lNone, false);
         float leftW = wAll + 8 + wNone;
         float rightW = updating_ ? bw(lStop, true) + 8 + bw(lCancel, true)
@@ -62,18 +62,19 @@ public:
         if (updating_) {
             // Cancel kills WinGet and any installer it started; "stop" lets the current one finish.
             if (right("up-cancel", lCancel, BtnStyle::Danger, !cancel_, Glyph::Cancel)) { cancel_ = true; stop_ = true; }
-            ui.AccHelp(L"Detiene WinGet y el instalador en curso inmediatamente y no procesa el resto de la cola.");
+            ui.AccHelp(T(L"Detiene WinGet y el instalador en curso inmediatamente y no procesa el resto de la cola."));
             if (right("up-stop", lStop, BtnStyle::Secondary, !stop_, 0)) stop_ = true;
         } else if (scan_ == ScanState::Scanning) {
             if (right("up-cancel-scan", lCancel, BtnStyle::Danger, !cancel_, Glyph::Cancel)) cancel_ = true;
         } else {
             if (right("up-go-all", lAllUp, BtnStyle::Primary, idle && scan_ != ScanState::Missing, Glyph::Download)) StartScan(true);
-            ui.AccHelp(L"Vuelve a buscar y actualiza una a una todas las aplicaciones no excluidas.");
+            ui.AccHelp(T(L"Vuelve a buscar y actualiza una a una todas las aplicaciones no excluidas."));
             if (right("up-go-sel", lSel, BtnStyle::Secondary, idle && CountSelected() > 0, 0)) UpdateSelected();
         }
 
         float listTop = (wrap ? ry : ty) + bh + 14;
-        if (!info_.empty()) {
+        std::wstring info = Show(info_);
+        if (!info.empty()) {
             float t = ui.Anim(MakeId("up-info", infoSeq_), 1.f, 8.f);
             RectF b{ a.x, listTop, a.w, 40 };
             float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
@@ -81,9 +82,9 @@ public:
             ui.g.FillRound(b, 10, WithAlpha(c, 0.10f));
             ui.g.StrokeRound(b, 10, WithAlpha(c, 0.30f));
             ui.g.Icon(infoWarn_ ? Glyph::Warning : Glyph::Check, { b.x + 10, b.y, 26, b.h }, 14.f, c);
-            ui.g.Text(info_, { b.x + 42, b.y, b.w - 90, b.h }, 13.f, ui.pal.text);
-            ui.AccText(MakeId("up-info-t"), b, info_);
-            if (ui.IconButton(MakeId("up-info-x"), { b.r() - 36, b.y + 6, 28, 28 }, Glyph::Close, ui.pal.textDim)) info_.clear();
+            ui.g.Text(info, { b.x + 42, b.y, b.w - 90, b.h }, 13.f, ui.pal.text);
+            ui.AccText(MakeId("up-info-t"), b, info);
+            if (ui.IconButton(MakeId("up-info-x"), { b.r() - 36, b.y + 6, 28, 28 }, Glyph::Close, ui.pal.textDim, true, T(L"Cerrar aviso"))) info_ = nullptr;
             ui.g.SetOpacity(o);
             listTop += 50;
         }
@@ -92,14 +93,14 @@ public:
         switch (scan_) {
         case ScanState::Scanning: DrawScanning(ui, list); break;
         case ScanState::Missing:
-            EmptyState(ui, list, Glyph::Package, L"WinGet no está disponible en este equipo",
-                       L"Instala \"Instalador de aplicaciones\" desde Microsoft Store para usar el Updater. Limpieza y Reparar siguen funcionando con normalidad.");
+            EmptyState(ui, list, Glyph::Package, T(L"WinGet no está disponible en este equipo"),
+                       T(L"Instala \"Instalador de aplicaciones\" desde Microsoft Store para usar el Updater. Limpieza y Reparar siguen funcionando con normalidad."));
             break;
         case ScanState::Error:
-            EmptyState(ui, list, Glyph::Warning, L"WinGet no pudo consultar las actualizaciones", scanError_);
+            EmptyState(ui, list, Glyph::Warning, T(L"WinGet no pudo consultar las actualizaciones"), Show(scanError_));
             break;
         case ScanState::Ready:
-            if (rows_.empty()) EmptyState(ui, list, Glyph::Check, L"Todo está al día", L"WinGet no ha encontrado actualizaciones disponibles.");
+            if (rows_.empty()) EmptyState(ui, list, Glyph::Check, T(L"Todo está al día"), T(L"WinGet no ha encontrado actualizaciones disponibles."));
             else DrawList(ui, list);
             break;
         default: break;
@@ -112,7 +113,7 @@ private:
     ScanState scan_ = ScanState::None;
     bool updating_ = false;
     std::atomic<bool> stop_{ false }, cancel_{ false };
-    std::wstring scanError_, info_;
+    LazyText scanError_, info_;
     bool infoWarn_ = false;
     int infoSeq_ = 0;
     float scrollTarget_ = 0;
@@ -122,15 +123,15 @@ private:
     bool Selectable(const Row& r) const { return r.p.valid && !IsExcluded(r.p.id) && r.st != RS::Queued && r.st != RS::Updating; }
     int CountSelected() const { int n = 0; for (auto& r : rows_) if (r.selected && Selectable(r)) ++n; return n; }
 
-    void Info(const std::wstring& s, bool warn) { info_ = s; infoWarn_ = warn; ++infoSeq_; Host::Announce(s); }
+    void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; Host::Announce(Show(info_)); }
 
     std::wstring Subtitle() const {
-        if (scan_ == ScanState::Scanning) return L"Buscando actualizaciones...";
-        if (scan_ != ScanState::Ready) return L"Gestiona las actualizaciones de tus aplicaciones con WinGet.";
+        if (scan_ == ScanState::Scanning) return T(L"Buscando actualizaciones...");
+        if (scan_ != ScanState::Ready) return T(L"Gestiona las actualizaciones de tus aplicaciones con WinGet.");
         int ex = 0; for (auto& r : rows_) if (IsExcluded(r.p.id)) ++ex;
-        std::wstring s = std::to_wstring(rows_.size()) + (rows_.size() == 1 ? L" actualización disponible" : L" actualizaciones disponibles");
-        if (ex) s += L"  \x00B7  " + std::to_wstring(ex) + (ex == 1 ? L" excluida" : L" excluidas");
-        if (updating_) s += L"  \x00B7  Actualizando aplicación...";
+        std::wstring s = std::to_wstring(rows_.size()) + T(rows_.size() == 1 ? L" actualización disponible" : L" actualizaciones disponibles");
+        if (ex) s += L"  \x00B7  " + std::to_wstring(ex) + T(ex == 1 ? L" excluida" : L" excluidas");
+        if (updating_) s += std::wstring(L"  \x00B7  ") + T(L"Actualizando aplicación...");
         return s;
     }
 
@@ -153,7 +154,7 @@ private:
 
     void DrawScanning(Ui& ui, const RectF& list) {
         ui.Spinner(list.x + 12, list.y + 14, 8, ui.pal.accent, 2.f);
-        ui.g.Text(L"Buscando actualizaciones...", { list.x + 30, list.y + 2, 400, 24 }, 13.f, ui.pal.textDim);
+        ui.g.Text(T(L"Buscando actualizaciones..."), { list.x + 30, list.y + 2, 400, 24 }, 13.f, ui.pal.textDim);
         // Skeleton rows with a soft shimmer.
         float y = list.y + 38;
         for (int i = 0; i < 6 && y + 60 < list.b(); ++i, y += 68) {
@@ -223,7 +224,7 @@ private:
 
         bool sel = row.selected && Selectable(row);
         RectF box{ r.x + 16, r.y + r.h / 2 - 10, 20, 20 };
-        if (ui.Checkbox(id + 2, box, sel, Selectable(row) && !updating_, nullptr, L"Seleccionar " + row.p.name)) row.selected = sel;
+        if (ui.Checkbox(id + 2, box, sel, Selectable(row) && !updating_, nullptr, Lang::Fmt(T(L"Seleccionar {0}"), { row.p.name }))) row.selected = sel;
         ui.AccHelp(RowDescription(row, ex));
 
         // Monogram avatar tinted from the id hash.
@@ -242,8 +243,9 @@ private:
         float xStatus = lockR.x - 10 - statusW, xSrc = xStatus - 10 - srcW, xVer = (narrow ? xStatus : xSrc) - 10 - verW;
         float tx = r.x + 96, nameW = std::max(60.f, xVer - tx - 10);
         ui.g.Text(row.p.name, { tx, r.y + 13, nameW, 20 }, 14.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        if (row.st == RS::Updating || row.st == RS::Failed || row.st == RS::Cancelled || (row.st == RS::Done && !row.msg.empty())) {
-            ui.g.Text(row.msg, { tx, r.y + 35, nameW, 18 }, 12.f, row.st == RS::Failed ? ui.pal.err : row.st == RS::Cancelled ? ui.pal.warn : ui.pal.textDim);
+        std::wstring msg = Show(row.msg);
+        if (row.st == RS::Updating || row.st == RS::Failed || row.st == RS::Cancelled || (row.st == RS::Done && !msg.empty())) {
+            ui.g.Text(msg, { tx, r.y + 35, nameW, 18 }, 12.f, row.st == RS::Failed ? ui.pal.err : row.st == RS::Cancelled ? ui.pal.warn : ui.pal.textDim);
         } else {
             ui.g.SetMono(true);
             ui.g.Text(narrow && !row.p.source.empty() ? row.p.id + L" \x00B7 " + row.p.source : row.p.id, { tx, r.y + 35, nameW, 18 }, 11.5f, ui.pal.textFaint);
@@ -273,44 +275,44 @@ private:
 
         // Status.
         std::wstring pill; D2D1_COLOR_F pc = ui.pal.accent2;
-        if (!row.p.valid) { pill = L"Sin información suficiente"; pc = ui.pal.textFaint; }
+        if (!row.p.valid) { pill = T(L"Sin información suficiente"); pc = ui.pal.textFaint; }
         else switch (row.st) {
-            case RS::Queued: pill = L"En cola"; pc = ui.pal.textDim; break;
-            case RS::Updating: pill = L"Actualizando"; pc = ui.pal.accent2; break;
-            case RS::Done: pill = L"Actualizada"; pc = ui.pal.ok; break;
-            case RS::Failed: pill = L"Fallida"; pc = ui.pal.err; break;
-            case RS::Cancelled: pill = L"Cancelada"; pc = ui.pal.warn; break;
-            default: pill = ex ? L"Excluida" : L"Disponible"; pc = ex ? ui.pal.warn : ui.pal.accent; break;
+            case RS::Queued: pill = T(L"En cola"); pc = ui.pal.textDim; break;
+            case RS::Updating: pill = T(L"Actualizando"); pc = ui.pal.accent2; break;
+            case RS::Done: pill = T(L"Actualizada"); pc = ui.pal.ok; break;
+            case RS::Failed: pill = T(L"Fallida"); pc = ui.pal.err; break;
+            case RS::Cancelled: pill = T(L"Cancelada"); pc = ui.pal.warn; break;
+            default: pill = T(ex ? L"Excluida" : L"Disponible"); pc = ex ? ui.pal.warn : ui.pal.accent; break;
         }
         float pw = std::min(statusW, ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
         ui.Pill({ xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 }, pill, pc);
         if (!row.p.valid && hov)
             ui.Tooltip(id + 7, { xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 },
-                       L"El identificador de WinGet de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente.", false, true);
+                       T(L"El identificador de WinGet de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente."), false, true);
 
         // Exclusion lock.
         bool lockable = row.p.valid && row.st != RS::Queued && row.st != RS::Updating;
         float lk = ui.Anim(id + 3, ex ? 1.f : 0.f, 12.f);
         if (lk > 0.01f) ui.g.FillEllipse(lockR.x + 17, lockR.y + 17, 17 * (0.7f + 0.3f * lk), 17 * (0.7f + 0.3f * lk), WithAlpha(ui.pal.warn, 0.16f * lk));
         if (ui.IconButton(id + 4, lockR, ex ? Glyph::Lock : Glyph::Unlock, ex ? ui.pal.warn : ui.pal.textFaint, lockable,
-                          ex ? L"Excluida de las actualizaciones. Pulsa para permitirla." : L"Excluir de futuras actualizaciones"))
+                          T(ex ? L"Excluida de las actualizaciones. Pulsa para permitirla." : L"Excluir de futuras actualizaciones")))
             ToggleExclusion(row);
-        ui.acc.back().name = (ex ? L"Permitir actualizaciones de " : L"Excluir de las actualizaciones: ") + row.p.name;
+        ui.acc.back().name = Lang::Fmt(T(ex ? L"Permitir actualizaciones de {0}" : L"Excluir de las actualizaciones: {0}"), { row.p.name });
 
         if (row.st == RS::Updating) ui.Indeterminate({ r.x + 14, r.b() - 6, r.w - 28, 3 }, ui.pal.accent);
     }
 
     std::wstring RowDescription(const Row& row, bool ex) const {
-        std::wstring d = L"Identificador " + row.p.id + L". Versión instalada " + row.p.installed + L", disponible " + row.p.available + L".";
-        if (!row.p.source.empty()) d += L" Origen " + row.p.source + L".";
-        if (!row.p.valid) d += L" Sin información suficiente: no se actualizará automáticamente.";
-        else if (ex) d += L" Excluida de las actualizaciones.";
+        std::wstring d = Lang::Fmt(T(L"Identificador {0}. Versión instalada {1}, disponible {2}."), { row.p.id, row.p.installed, row.p.available });
+        if (!row.p.source.empty()) d += L" " + Lang::Fmt(T(L"Origen {0}."), { row.p.source });
+        if (!row.p.valid) d += std::wstring(L" ") + T(L"Sin información suficiente: no se actualizará automáticamente.");
+        else if (ex) d += std::wstring(L" ") + T(L"Excluida de las actualizaciones.");
         switch (row.st) {
-        case RS::Queued: d += L" En cola."; break;
-        case RS::Updating: d += L" Actualizando."; break;
-        case RS::Done: d += L" Actualizada."; break;
-        case RS::Failed: d += L" Fallida: " + row.msg; break;
-        case RS::Cancelled: d += L" Cancelada: " + row.msg; break;
+        case RS::Queued: d += std::wstring(L" ") + T(L"En cola."); break;
+        case RS::Updating: d += std::wstring(L" ") + T(L"Actualizando."); break;
+        case RS::Done: d += std::wstring(L" ") + T(L"Actualizada."); break;
+        case RS::Failed: d += L" " + Lang::Fmt(T(L"Fallida: {0}"), { Show(row.msg) }); break;
+        case RS::Cancelled: d += L" " + Lang::Fmt(T(L"Cancelada: {0}"), { Show(row.msg) }); break;
         default: break;
         }
         return d;
@@ -320,7 +322,7 @@ private:
         Settings::IdSet next = excluded_;
         bool nowEx = !IsExcluded(row.p.id);
         if (nowEx) next.insert(row.p.id); else next.erase(row.p.id);
-        if (!Settings::SaveExclusions(next)) { Info(L"No se pudo guardar la lista de exclusiones en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada.", true); return; }
+        if (!Settings::SaveExclusions(next)) { Info(Lazy(L"No se pudo guardar la lista de exclusiones en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada."), true); return; }
         excluded_ = std::move(next);
         if (nowEx) row.selected = false;
     }
@@ -329,7 +331,7 @@ private:
         if (Busy()) return;
         ScanState before = scan_;
         scan_ = ScanState::Scanning;
-        info_.clear();
+        info_ = nullptr;
         cancel_ = false;
         std::thread([this, thenUpdateAll, before] {
             Updater::ScanResult r = Updater::Scan(&cancel_);
@@ -340,8 +342,7 @@ private:
                 if (r.cancelled || r.timedOut) {
                     // Keep the previous list if there was one; nothing is updated from a partial scan.
                     scan_ = before == ScanState::Ready ? ScanState::Ready : ScanState::Error;
-                    std::wstring m = r.cancelled ? L"Búsqueda cancelada."
-                                                 : L"WinGet no respondió en 5 minutos y se ha detenido. Prueba a buscar de nuevo.";
+                    LazyText m = Lazy(r.cancelled ? L"Búsqueda cancelada." : L"WinGet no respondió en 5 minutos y se ha detenido. Prueba a buscar de nuevo.");
                     scanError_ = m;
                     Info(m, true);
                     return;
@@ -361,15 +362,17 @@ private:
                     if (!thenUpdateAll) Host::Announce(Subtitle());
                 } else {
                     scan_ = ScanState::Error;
-                    scanError_ = r.startError ? L"No se pudo ejecutar winget.exe (error " + std::to_wstring(r.startError) + L")."
-                                              : Updater::DescribeExit(r.exitCode) + (r.lastLine.empty() ? L"" : L"\n" + r.lastLine);
+                    scanError_ = [e = r.startError, code = r.exitCode, last = r.lastLine] {
+                        return e ? Lang::Fmt(T(L"No se pudo ejecutar winget.exe (error {0})."), { std::to_wstring(e) })
+                                 : Updater::DescribeExit(code) + (last.empty() ? L"" : L"\n" + last);
+                    };
                 }
                 if (thenUpdateAll && scan_ == ScanState::Ready) {
                     std::vector<size_t> idx;
                     for (size_t i = 0; i < rows_.size(); ++i)
                         if (rows_[i].p.valid && !IsExcluded(rows_[i].p.id)) idx.push_back(i);
-                    if (rows_.empty()) Info(L"No hay actualizaciones disponibles.", false);
-                    else if (idx.empty()) Info(L"No hay actualizaciones permitidas: todas las aplicaciones con actualización están excluidas o sin información suficiente.", true);
+                    if (rows_.empty()) Info(Lazy(L"No hay actualizaciones disponibles."), false);
+                    else if (idx.empty()) Info(Lazy(L"No hay actualizaciones permitidas: todas las aplicaciones con actualización están excluidas o sin información suficiente."), true);
                     else StartQueue(idx);
                 }
             });
@@ -383,14 +386,14 @@ private:
     }
 
     void StartQueue(const std::vector<size_t>& idx) {
-        updating_ = true; stop_ = false; cancel_ = false; info_.clear();
+        updating_ = true; stop_ = false; cancel_ = false; info_ = nullptr;
         // Rows are addressed by index (rows_ cannot change while updating): two rows with the
         // same id keep separate states.
         std::vector<std::pair<size_t, Updater::Package>> jobs;
         for (size_t i : idx) {
             // Final guard: never queue an excluded or unidentifiable package.
             if (!rows_[i].p.valid || IsExcluded(rows_[i].p.id)) continue;
-            rows_[i].st = RS::Queued; rows_[i].msg.clear(); rows_[i].selected = false;
+            rows_[i].st = RS::Queued; rows_[i].msg = nullptr; rows_[i].selected = false;
             jobs.emplace_back(i, rows_[i].p);
         }
         std::thread([this, jobs] {
@@ -398,33 +401,40 @@ private:
             for (size_t k = 0; k < jobs.size(); ++k) {
                 const auto& [i, p] = jobs[k];
                 if (stop_) { skipped = (int)(jobs.size() - k); break; }
-                Host::Post([this, i = i] { rows_[i].st = RS::Updating; rows_[i].msg = L"Actualizando aplicación..."; });
+                Host::Post([this, i = i] { rows_[i].st = RS::Updating; rows_[i].msg = Lazy(L"Actualizando aplicación..."); });
                 uint64_t last = 0;
                 auto res = Updater::Upgrade(p, [&, i = i](const std::wstring& line) {
                     uint64_t now = GetTickCount64();
                     if (now - last < 150) return;
                     last = now;
-                    Host::Post([this, i, line] { if (rows_[i].st == RS::Updating) rows_[i].msg = line; });
+                    Host::Post([this, i, line] { if (rows_[i].st == RS::Updating) rows_[i].msg = [line] { return line; }; });
                 }, &cancel_);
                 RS st;
-                std::wstring msg;
-                if (res.cancelled) { st = RS::Cancelled; msg = L"Cancelada: WinGet y el instalador se han detenido"; ++cancelled; }
-                else if (res.timedOut) { st = RS::Failed; msg = L"Sin respuesta en 30 minutos: WinGet se ha detenido"; ++fail; }
-                else if (res.started && res.exitCode == 0) { st = RS::Done; msg = L"Actualizada correctamente"; ++ok; }
+                LazyText msg;
+                if (res.cancelled) { st = RS::Cancelled; msg = Lazy(L"Cancelada: WinGet y el instalador se han detenido"); ++cancelled; }
+                else if (res.timedOut) { st = RS::Failed; msg = Lazy(L"Sin respuesta en 30 minutos: WinGet se ha detenido"); ++fail; }
+                else if (res.started && res.exitCode == 0) { st = RS::Done; msg = Lazy(L"Actualizada correctamente"); ++ok; }
                 else {
                     st = RS::Failed; ++fail;
-                    msg = !res.started ? L"No se pudo ejecutar winget (error " + std::to_wstring(res.startError) + L")" : Updater::DescribeExit(res.exitCode);
-                    if (!res.lastLine.empty()) msg += L"  \x00B7  " + res.lastLine;
+                    msg = [started = res.started, e = res.startError, code = res.exitCode, last = res.lastLine] {
+                        std::wstring m = !started ? Lang::Fmt(T(L"No se pudo ejecutar winget (error {0})"), { std::to_wstring(e) }) : Updater::DescribeExit(code);
+                        if (!last.empty()) m += L"  \x00B7  " + last;
+                        return m;
+                    };
                 }
                 Host::Post([this, i = i, st, msg] { rows_[i].st = st; rows_[i].msg = msg; });
             }
             Host::Post([this, ok, fail, skipped, cancelled] {
                 updating_ = false;
                 for (auto& r : rows_) if (r.st == RS::Queued) r.st = RS::Available;
-                std::wstring s = std::to_wstring(ok) + (ok == 1 ? L" aplicación actualizada" : L" aplicaciones actualizadas");
-                if (fail) s += L"  \x00B7  " + std::to_wstring(fail) + (fail == 1 ? L" fallida" : L" fallidas");
-                if (cancelled) s += L"  \x00B7  " + std::to_wstring(cancelled) + (cancelled == 1 ? L" cancelada" : L" canceladas");
-                if (skipped) s += L"  \x00B7  " + std::to_wstring(skipped) + (cancel_ ? L" sin procesar (cancelado)" : L" sin procesar (detenido)");
+                bool wasCancel = cancel_.load();
+                LazyText s = [=] {
+                    std::wstring t = std::to_wstring(ok) + T(ok == 1 ? L" aplicación actualizada" : L" aplicaciones actualizadas");
+                    if (fail) t += L"  \x00B7  " + std::to_wstring(fail) + T(fail == 1 ? L" fallida" : L" fallidas");
+                    if (cancelled) t += L"  \x00B7  " + std::to_wstring(cancelled) + T(cancelled == 1 ? L" cancelada" : L" canceladas");
+                    if (skipped) t += L"  \x00B7  " + std::to_wstring(skipped) + T(wasCancel ? L" sin procesar (cancelado)" : L" sin procesar (detenido)");
+                    return t;
+                };
                 cancel_ = false;
                 Info(s, fail > 0 || skipped > 0 || cancelled > 0);
             });

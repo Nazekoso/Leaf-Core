@@ -31,6 +31,13 @@ public:
     void SoftShadow(const RectF& r, float rad, D2D1_COLOR_F c, float spread = 10.f);
     // Leaf mark (Leaf Core identity): centred on (cx, cy), `len` long, tip rotated `deg` clockwise from up.
     void Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein);
+    // Seasonal leaf of the Cleaner button (white, soft volume, two shadows), baked once per device.
+    // The silhouette is `len` DIPs across, centred on (cx, cy); sx/sy/skew simulate the 3D turn
+    // (sx < 0 shows the back), `back` darkens it as it turns over.
+    struct LeafXf { float cx, cy, len, psiDeg, sx, sy, skew, alpha, back, shadowR; };
+    void SeasonLeaf(int season, const LeafXf& x);
+    // Small particle shapes, unit size `s`: 0 petal, 1 four-point star, 2 leaflet.
+    void FillParticle(int kind, float x, float y, float s, float rotDeg, float flipX, D2D1_COLOR_F c);
 
     // Text
     void Text(const std::wstring& s, const RectF& r, float size, D2D1_COLOR_F c, DWRITE_FONT_WEIGHT wt = DWRITE_FONT_WEIGHT_NORMAL,
@@ -57,6 +64,10 @@ private:
     ComPtr<IDXGISwapChain1> swap_;
     ComPtr<ID2D1Factory1> d2dFactory_;
     ComPtr<ID2D1PathGeometry> leaf_;   // device-independent, built once
+    ComPtr<ID2D1PathGeometry> seasonGeo_[4], particleGeo_[3];   // device-independent, built once
+    struct LeafArt { ComPtr<ID2D1Bitmap1> lit, back, shadowWide, shadowContact; };
+    LeafArt leafArt_[4];               // device-dependent, rebuilt after device loss
+    bool BakeLeaf(int season);
     ComPtr<ID2D1Device> d2dDevice_;
     ComPtr<ID2D1DeviceContext> dc_;
     ComPtr<ID2D1Bitmap1> target_;

@@ -20,10 +20,10 @@ New-Item -ItemType Directory -Force $obj, (Join-Path $root 'dist') | Out-Null
 
 $opt = if ($Debug) { '/Od', '/Zi', '/MTd' } else { '/O2', '/MT', '/GL' }
 $common = '/nologo', '/std:c++20', '/EHsc', '/W4', '/permissive-', '/utf-8', '/DUNICODE', '/D_UNICODE', '/DWIN32_LEAN_AND_MEAN', '/DNOMINMAX'
-$libs = 'd3d11.lib', 'dxgi.lib', 'd2d1.lib', 'dwrite.lib', 'dcomp.lib', 'dwmapi.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'gdi32.lib', 'advapi32.lib', 'uxtheme.lib', 'uiautomationcore.lib', 'oleaut32.lib'
+$libs = 'd3d11.lib', 'dxgi.lib', 'd2d1.lib', 'dwrite.lib', 'dcomp.lib', 'dwmapi.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'gdi32.lib', 'advapi32.lib', 'uxtheme.lib', 'uiautomationcore.lib', 'oleaut32.lib', 'dxguid.lib'
 
 $core = Get-ChildItem "$root\src\core\*.cpp", "$root\src\ui\*.cpp", "$root\src\modules\*.cpp" | ForEach-Object FullName
-$engines = Get-ChildItem "$root\src\core\Sys.cpp", "$root\src\core\Settings.cpp", "$root\src\modules\*Engine.cpp" | ForEach-Object FullName
+$engines = Get-ChildItem "$root\src\core\Sys.cpp", "$root\src\core\Settings.cpp", "$root\src\core\Lang.cpp", "$root\src\modules\*Engine.cpp" | ForEach-Object FullName
 
 if ($Tests) {
     $tobj = Join-Path $obj 'tests'; New-Item -ItemType Directory -Force $tobj | Out-Null

@@ -17,7 +17,7 @@ struct Step {
     St st = St::Idle;
     float progress = -1;      // real percentage reported by the tool, or -1
     std::wstring line;        // latest status line from the tool
-    std::wstring result;
+    LazyText result;          // built when shown, so it follows a language change
     DWORD exitCode = 0;
 };
 
@@ -53,14 +53,14 @@ public:
         const float pad = 36;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
         bool admin = Host::IsAdmin();
-        ui.g.Text(L"Reparar Windows", { a.x, a.y, a.w - 260, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(running_ ? phase_ : L"Cuatro comprobaciones en orden, cada una espera a que termine la anterior.",
+        ui.g.Text(T(L"Reparar Windows"), { a.x, a.y, a.w - 260, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(running_ ? Show(phase_) : std::wstring(T(L"Cuatro comprobaciones en orden, cada una espera a que termine la anterior.")),
                   { a.x, a.y + 37, a.w - 260, 36 }, 13.f, running_ ? ui.pal.textDim : ui.pal.textFaint,
                   DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);   // wraps to 2 lines in narrow windows
-        ui.AccText(MakeId("rp-title"), { a.x, a.y, a.w - 260, 36 }, L"Reparar Windows");
-        if (running_) ui.AccText(MakeId("rp-phase"), { a.x, a.y + 36, a.w - 260, 20 }, phase_);
+        ui.AccText(MakeId("rp-title"), { a.x, a.y, a.w - 260, 36 }, T(L"Reparar Windows"));
+        if (running_) ui.AccText(MakeId("rp-phase"), { a.x, a.y + 36, a.w - 260, 20 }, Show(phase_));
         RectF btn{ a.r() - 236, a.y + 6, 236, 46 };
-        if (ui.Button(MakeId("rp-go"), btn, running_ ? L"REPARANDO..." : L"REPARAR WINDOWS", BtnStyle::Primary, !running_ && admin, Glyph::Repair))
+        if (ui.Button(MakeId("rp-go"), btn, T(running_ ? L"REPARANDO..." : L"REPARAR WINDOWS"), BtnStyle::Primary, !running_ && admin, Glyph::Repair))
             Start();
 
         float y = a.y + 74;
@@ -69,13 +69,13 @@ public:
             ui.Card(b, 12, 0);
             ui.g.FillRound(b, 12, WithAlpha(ui.pal.warn, 0.08f));
             ui.g.Icon(Glyph::Shield, { b.x + 14, b.y, 28, b.h }, 18.f, ui.pal.warn);
-            ui.g.Text(L"SFC y DISM necesitan permisos de administrador.", { b.x + 52, b.y + 10, b.w - 300, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            std::wstring note = L"Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla.";
-            if (ui.g.MeasureText(note, 12.f) > b.w - 300) note = L"Se volverá a abrir con elevación (UAC) aquí mismo.";   // narrow window
+            ui.g.Text(T(L"SFC y DISM necesitan permisos de administrador."), { b.x + 52, b.y + 10, b.w - 300, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            std::wstring note = T(L"Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla.");
+            if (ui.g.MeasureText(note, 12.f) > b.w - 300) note = T(L"Se volverá a abrir con elevación (UAC) aquí mismo.");   // narrow window
             ui.g.Text(note, { b.x + 52, b.y + 30, b.w - 300, 18 }, 12.f, ui.pal.textFaint);
-            ui.AccText(MakeId("rp-admin"), b, L"SFC y DISM necesitan permisos de administrador.");
-            ui.AccHelp(L"Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla.");
-            if (ui.Button(MakeId("rp-elev"), { b.r() - 228, b.y + 12, 214, 34 }, L"Reiniciar como administrador", BtnStyle::Secondary, true, Glyph::Shield))
+            ui.AccText(MakeId("rp-admin"), b, T(L"SFC y DISM necesitan permisos de administrador."));
+            ui.AccHelp(T(L"Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla."));
+            if (ui.Button(MakeId("rp-elev"), { b.r() - 228, b.y + 12, 214, 34 }, T(L"Reiniciar como administrador"), BtnStyle::Secondary, true, Glyph::Shield))
                 Host::RestartAsAdmin(PageRepair);
             y += 72;
         } else if (finished_) {
@@ -86,8 +86,8 @@ public:
             ui.g.FillRound(b, 12, WithAlpha(c, 0.10f));
             ui.g.StrokeRound(b, 12, WithAlpha(c, 0.3f));
             ui.g.Icon(failures_ ? Glyph::Warning : Glyph::Check, { b.x + 12, b.y, 28, b.h }, 16.f, c);
-            ui.g.Text(summary_, { b.x + 48, b.y, b.w - 60, b.h }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            ui.AccText(MakeId("rp-sum-t"), b, summary_);
+            ui.g.Text(Show(summary_), { b.x + 48, b.y, b.w - 60, b.h }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.AccText(MakeId("rp-sum-t"), b, Show(summary_));
             ui.g.SetOpacity(o);
             y += 60;
         }
@@ -111,7 +111,7 @@ private:
     Step steps_[4];
     bool running_ = false, finished_ = false, entered_ = false;
     int failures_ = 0;
-    std::wstring phase_, summary_;
+    LazyText phase_, summary_;
 
     void DrawStep(Ui& ui, int i, const RectF& r, float lx) {
         Step& s = steps_[i];
@@ -134,52 +134,56 @@ private:
 
         float tx = lx + R + 22;
         float right = r.r() - 20;
-        float tw = std::min(ui.g.MeasureText(s.title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), right - tx - 180);
-        float blockH = active ? 56.f : (!s.result.empty() ? 60.f : 42.f);
+        const wchar_t* title = T(s.title);
+        const wchar_t* desc = T(s.desc);
+        std::wstring result = Show(s.result);
+        float tw = std::min(ui.g.MeasureText(title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), right - tx - 180);
+        float blockH = active ? 56.f : (!result.empty() ? 60.f : 42.f);
         float ty = r.y + (r.h - blockH) / 2;
-        ui.g.Text(s.title, { tx, ty, tw + 2, 22 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(title, { tx, ty, tw + 2, 22 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         std::wstring pill; D2D1_COLOR_F pc = ui.pal.textFaint;
         switch (s.st) {
-        case St::Waiting: pill = L"En espera"; pc = ui.pal.textDim; break;
-        case St::Running: pill = s.progress >= 0 ? (std::to_wstring((int)s.progress) + L" %") : L"En curso"; pc = ui.pal.accent2; break;
-        case St::Done: pill = L"Correcto"; pc = ui.pal.ok; break;
-        case St::Failed: pill = L"Con errores"; pc = ui.pal.err; break;
-        default: pill = L"Pendiente"; break;
+        case St::Waiting: pill = T(L"En espera"); pc = ui.pal.textDim; break;
+        case St::Running: pill = s.progress >= 0 ? (std::to_wstring((int)s.progress) + L" %") : T(L"En curso"); pc = ui.pal.accent2; break;
+        case St::Done: pill = T(L"Correcto"); pc = ui.pal.ok; break;
+        case St::Failed: pill = T(L"Con errores"); pc = ui.pal.err; break;
+        default: pill = T(L"Pendiente"); break;
         }
         // One text element per step for Narrator: "Paso N: title", status and details as help.
-        ui.AccText(MakeId("rp-step", i), r, L"Paso " + std::to_wstring(i + 1) + L": " + s.title);
-        ui.AccHelp(L"Estado: " + pill + L". " + (active ? (s.line.empty() ? std::wstring(s.desc) : s.line) : !s.result.empty() ? s.result : std::wstring(s.desc)));
-        ui.InfoBadge(MakeId("rp-info", i), tx + tw + 16, ty + 11, s.command, true, std::wstring(L"Comando original del BAT: ") + s.title);
+        ui.AccText(MakeId("rp-step", i), r, Lang::Fmt(T(L"Paso {0}: {1}"), { std::to_wstring(i + 1), title }));
+        ui.AccHelp(Lang::Fmt(T(L"Estado: {0}"), { pill }) + L". " + (active ? (s.line.empty() ? std::wstring(desc) : s.line) : !result.empty() ? result : std::wstring(desc)));
+        ui.InfoBadge(MakeId("rp-info", i), tx + tw + 16, ty + 11, s.command, true, Lang::Fmt(T(L"Comando original del BAT: {0}"), { title }));
 
         float pw = ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
         ui.Pill({ right - pw, ty, pw, 22 }, pill, pc);
 
         RectF line2{ tx, ty + 24, right - tx, 18 };
         if (active) {
-            ui.g.Text(s.line.empty() ? s.desc : s.line, line2, 12.5f, ui.pal.textDim);
+            ui.g.Text(s.line.empty() ? std::wstring(desc) : s.line, line2, 12.5f, ui.pal.textDim);
             RectF bar{ tx, ty + 48, right - tx, 4 };
             if (s.progress >= 0) {
                 float shown = ui.Anim(MakeId("rp-prog", i), s.progress / 100.f, 5.f);   // eases between real values
                 ui.ProgressBar(bar, shown, ui.pal.accent);
             } else ui.Indeterminate(bar, ui.pal.accent);
-        } else if (!s.result.empty()) {
-            ui.g.Text(s.result, { line2.x, line2.y, line2.w, 36 }, 12.5f, s.st == St::Failed ? ui.pal.err : ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        } else if (!result.empty()) {
+            ui.g.Text(result, { line2.x, line2.y, line2.w, 36 }, 12.5f, s.st == St::Failed ? ui.pal.err : ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
         } else {
-            ui.g.Text(s.desc, line2, 12.5f, ui.pal.textFaint);
+            ui.g.Text(desc, line2, 12.5f, ui.pal.textFaint);
         }
     }
 
     void Start() {
         if (running_ || !Host::IsAdmin()) return;
         running_ = true; finished_ = false; failures_ = 0;
-        for (auto& s : steps_) { s.st = St::Waiting; s.progress = -1; s.line.clear(); s.result.clear(); }
+        for (auto& s : steps_) { s.st = St::Waiting; s.progress = -1; s.line.clear(); s.result = nullptr; }
         std::wstring sys = Sys::WindowsDir() + L"\\System32\\";
         std::thread([this, sys] {
             int failures = 0;
             for (int i = 0; i < 4; ++i) {
                 const Step& def = steps_[i];   // immutable fields only
-                std::wstring exe = sys + def.exe, args = def.args, phase = def.phase;
-                Host::Post([this, i, phase] { steps_[i].st = St::Running; phase_ = phase; });
+                std::wstring exe = sys + def.exe, args = def.args;
+                const wchar_t* phase = def.phase;
+                Host::Post([this, i, phase] { steps_[i].st = St::Running; phase_ = Lazy(phase); });
                 std::wstring lastText;
                 uint64_t lastPost = 0;
                 auto r = Sys::Run(exe, args, [&](const std::wstring& raw, bool) {
@@ -196,18 +200,20 @@ private:
                         if (!show.empty()) steps_[i].line = show;
                     });
                 });
-                std::wstring result;
+                LazyText result;
                 bool ok;
                 if (!r.started) {
                     ok = false;
-                    wchar_t b[96]; swprintf_s(b, L"No se pudo iniciar (error %lu).", r.startError);
-                    result = b;
+                    result = [e = r.startError] { return Lang::Fmt(T(L"No se pudo iniciar (error {0})."), { std::to_wstring(e) }); };
                 } else {
                     ok = r.exitCode == 0;
-                    wchar_t b[64];
-                    swprintf_s(b, ok ? L"Código de salida 0" : L"Código de salida %lu (0x%08X)", r.exitCode, r.exitCode);
-                    result = b;
-                    if (!lastText.empty()) result += L"  \x00B7  " + lastText;
+                    wchar_t code[32]; swprintf_s(code, ok ? L"0" : L"%lu (0x%08X)", r.exitCode, r.exitCode);
+                    // The tool's own last line is in the Windows language: it is shown as it came.
+                    result = [c = std::wstring(code), last = lastText] {
+                        std::wstring t = Lang::Fmt(T(L"Código de salida {0}"), { c });
+                        if (!last.empty()) t += L"  \x00B7  " + last;
+                        return t;
+                    };
                 }
                 if (!ok) ++failures;
                 DWORD code = r.exitCode;
@@ -216,10 +222,10 @@ private:
             }
             Host::Post([this, failures] {
                 running_ = false; finished_ = true; failures_ = failures;
-                summary_ = failures ? L"Reparación terminada con errores: " + std::to_wstring(4 - failures) + L" de 4 operaciones correctas. Revisa los detalles."
-                                    : L"Reparación terminada: las 4 operaciones finalizaron correctamente.";
-                phase_.clear();
-                Host::Announce(summary_);
+                summary_ = failures ? LazyText([failures] { return Lang::Fmt(T(L"Reparación terminada con errores: {0} de 4 operaciones correctas. Revisa los detalles."), { std::to_wstring(4 - failures) }); })
+                                    : Lazy(L"Reparación terminada: las 4 operaciones finalizaron correctamente.");
+                phase_ = nullptr;
+                Host::Announce(Show(summary_));
             });
         }).detach();
     }

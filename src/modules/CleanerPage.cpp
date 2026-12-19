@@ -2,6 +2,7 @@
 #include "../core/Sys.h"
 #include "../ui/Ui.h"
 #include "CleanerEngine.h"
+#include "LeafMotion.h"
 
 namespace {
 
@@ -16,39 +17,40 @@ struct Op {
     bool needsAdmin;
     St st = St::Idle;
     Cleaner::Stats stats;
-    std::wstring detail, detail2;
-    std::wstring note;        // extra detail for Narrator only (e.g. space pending release)
+    LazyText detail, detail2; // built when shown, so they follow a language change
+    LazyText note;            // extra detail for Narrator only (e.g. space pending release)
 };
 
 // Space of files deleted while another program still had them open is only freed when that
 // program closes them, so any total that includes them is marked as approximate.
 std::wstring FreedText(uint64_t exact, uint64_t pending) {
-    return pending ? FormatBytes(exact + pending) + L" liberados (aprox.)" : FormatBytes(exact) + L" liberados";
+    return pending ? Lang::Fmt(T(L"{0} liberados (aprox.)"), { FormatBytes(exact + pending) }) : Lang::Fmt(T(L"{0} liberados"), { FormatBytes(exact) });
 }
 
 std::wstring StatsLine(const Cleaner::Stats& s, bool compact = false) {
-    std::wstring t = FormatCount(s.deleted) + (s.deleted == 1 ? L" archivo" : L" archivos") + (compact ? L"" : (s.deleted == 1 ? L" eliminado" : L" eliminados"));
+    std::wstring t = FormatCount(s.deleted) + T(s.deleted == 1 ? L" archivo" : L" archivos") + (compact ? L"" : T(s.deleted == 1 ? L" eliminado" : L" eliminados"));
     if (s.bytes || s.pendingBytes) t += L"  \x00B7  " + FreedText(s.bytes, s.pendingBytes);
     return t;
 }
 
 std::wstring PendingNote(const Cleaner::Stats& s) {
     if (!s.pending) return L"";
-    return FormatBytes(s.pendingBytes) + L" de " + FormatCount(s.pending) + (s.pending == 1 ? L" archivo" : L" archivos") +
-           L" en uso se liberarán cuando se cierren las aplicaciones que los usan.";
+    return Lang::Fmt(T(s.pending == 1 ? L"{0} de 1 archivo en uso se liberarán cuando se cierre la aplicación que lo usa."
+                                      : L"{0} de {1} archivos en uso se liberarán cuando se cierren las aplicaciones que los usan."),
+                     { FormatBytes(s.pendingBytes), FormatCount(s.pending) });
 }
 
 std::wstring FailLine(const Cleaner::Stats& s) {
     std::wstring t;
-    auto add = [&](uint64_t n, const wchar_t* one, const wchar_t* many) {
+    auto add = [&](uint64_t n, const wchar_t* what) {
         if (!n) return;
         if (!t.empty()) t += L"  \x00B7  ";
-        t += FormatCount(n) + (n == 1 ? one : many);
+        t += FormatCount(n) + T(what);
     };
-    add(s.inUse, L" en uso", L" en uso");
-    add(s.denied, L" sin permiso", L" sin permiso");
-    add(s.otherFailed, L" con error", L" con error");
-    if (!t.empty()) t = L"No se pudieron eliminar: " + t;
+    add(s.inUse, L" en uso");
+    add(s.denied, L" sin permiso");
+    add(s.otherFailed, L" con error");
+    if (!t.empty()) t = Lang::Fmt(T(L"No se pudieron eliminar: {0}"), { t });
     return t;
 }
 
@@ -82,8 +84,8 @@ public:
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 28 };
-        ui.g.Text(L"Limpieza", { a.x, a.y, a.w, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(L"Elimina archivos temporales y libera espacio en disco.", { a.x, a.y + 36, a.w, 20 }, 13.f, ui.pal.textFaint);
+        ui.g.Text(T(L"Limpieza"), { a.x, a.y, a.w, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(T(L"Elimina archivos temporales y libera espacio en disco."), { a.x, a.y + 36, a.w, 20 }, 13.f, ui.pal.textFaint);
 
         // Two layouts: hero above a 2x2 grid when there is room, otherwise (short or narrow
         // windows such as 1366x768 at 125 %) hero on the left and the four cards in one column.
@@ -91,7 +93,7 @@ public:
         const float gap = 14;
         float cwStack = (a.w - gap) / 2;
         bool stacked = cwStack >= 400 && availH >= 14 + 2 * 52 + 72 + 2 * 86 + gap;
-        ui.AccText(MakeId("cl-title"), { a.x, a.y, a.w, 36 }, L"Limpieza");
+        ui.AccText(MakeId("cl-title"), { a.x, a.y, a.w, 36 }, T(L"Limpieza"));
 
         if (stacked) {
             float cardH = std::clamp((availH - (14 + 2 * 58 + 72 + gap)) / 2, 86.f, 96.f);
@@ -127,15 +129,15 @@ private:
     Op ops_[4];
     std::wstring sub_[2];
     bool running_ = false, finished_ = false, entered_ = false, summaryOk_ = true;
-    std::wstring phase_, summary_;
+    LazyText phase_, summary_;
     D2D1_MATRIX_3X2_F base_ = D2D1::Matrix3x2F::Identity();
     bool baseValid_ = false;
     // Leaf animation state (UI thread) and the stop request read by the worker.
     enum class End { None, Ok, Issues, Cancelled };
     std::atomic<bool> cancel_{ false };
     End end_ = End::None;
-    bool endPending_ = false, motion_ = true;
-    double startT_ = 0, endT_ = -100;
+    bool startPending_ = false, endPending_ = false, motion_ = true;
+    LeafMotion::Run leaf_;
     bool hoverStop_ = false;
 
     D2D1_MATRIX_3X2_F CurrentTransform(Ui& ui) {
@@ -161,10 +163,10 @@ private:
     void DrawStatus(Ui& ui, const RectF& stat, bool wrap) {
         std::wstring text; D2D1_COLOR_F c = ui.pal.textDim;
         bool sum = false;
-        if (running_) text = hoverStop_ && !cancel_.load() ? std::wstring(L"Pulsa la hoja para detener la limpieza") : phase_;
-        else if (finished_) { text = summary_; sum = true; }
-        else if (!AnySelected()) { text = L"Selecciona al menos una opción para limpiar."; c = ui.pal.warn; }
-        else text = L"Pulsa la hoja para iniciar la limpieza";
+        if (running_) text = hoverStop_ && !cancel_.load() ? std::wstring(T(L"Pulsa la hoja para detener la limpieza")) : Show(phase_);
+        else if (finished_) { text = Show(summary_); sum = true; }
+        else if (!AnySelected()) { text = T(L"Selecciona al menos una opción para limpiar."); c = ui.pal.warn; }
+        else text = T(L"Pulsa la hoja para iniciar la limpieza");
         if (text.empty()) return;
         ui.AccText(MakeId("cl-status"), stat, text);
         if (!sum) {
@@ -190,18 +192,94 @@ private:
         ui.g.SetOpacity(o);
     }
 
-    // ---- Hero: the Leaf Core leaf --------------------------------------------------------
-    // The button holds only a large white leaf, the same in every theme. Start: it lets go and
-    // floats in a slow breeze (sums of incommensurate sines: smooth, never repeating visibly)
-    // for as long as the real work runs. End: it eases back to rest; success adds one soft
-    // pulse and a ripple around the button. Errors and cancellation settle without any success
-    // effect; the line under the button tells which. No progress is invented.
-    static float Smoother(float t) { t = std::clamp(t, 0.f, 1.f); return t * t * t * (t * (6 * t - 15) + 10); }
+    // ---- Hero: the seasonal leaf ----------------------------------------------------------
+    // The button holds only a white leaf whose silhouette belongs to the season. Its motion is the
+    // approved prototype (LeafMotion.h): it lifts, lets go and glides in place, turning in 3D, for
+    // as long as the real work runs; success turns it over once and a fresh leaf forms; errors and
+    // cancellation settle it back to rest without any success effect. Seasonal particles appear
+    // only while it moves. No progress is invented.
+    static float Smoother(float t) { return LeafMotion::Smoother(t); }
 
     static bool SystemAnimations() {
         BOOL on = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
         return on != FALSE;
+    }
+
+    void DrawAmbient(Ui& ui, float cx, float cy, float R, float k) {
+        enum K { Petal, Blossom, Pollen, Firefly, Star, Glint, Leaflet, Ember, Dust, Snow, Spark, Frost };
+        static const K kinds[4][8] = {
+            { Petal, Petal, Blossom, Pollen, Pollen, Petal, Blossom, Pollen },
+            { Firefly, Star, Glint, Firefly, Glint, Star, Firefly, Glint },
+            { Leaflet, Ember, Dust, Leaflet, Ember, Dust, Ember, Leaflet },
+            { Snow, Spark, Frost, Snow, Frost, Spark, Snow, Frost } };
+        static const uint32_t colors[4] = { 0xFFC9DB, 0xB8FFD9, 0xFFC27A, 0xCFEFFF };
+        int si = (int)Host::CurrentSeason();
+        float c = leaf_.Clock();
+        auto wrap = [](float v) { return fmodf(fmodf(v + 1, 2.f) + 2, 2.f) - 1; };
+        auto peak = [](float v, int n) { v = std::max(0.f, v); float r = v; for (int i = 1; i < n; ++i) r *= v; return r; };
+        ID2D1DeviceContext* dc = ui.g.dc();
+        D2D1_MATRIX_3X2_F old; dc->GetTransform(&old);
+        for (int n = 0; n < LeafMotion::kParticles; ++n) {
+            const LeafMotion::Particle& q = leaf_.Particles()[n];
+            K kind = kinds[si][q.i % 8];
+            float w = c * q.sp + q.ph, x = q.x, y = q.y, al = 0.45f, rot = 0, flip = 1;
+            switch (kind) {
+            case Petal: x += 0.12f * sinf(w * 0.5f); y = wrap(q.y + c * 0.07f * q.sp); rot = q.ph + c * 0.6f; flip = cosf(w * 0.8f); al = 0.5f; break;
+            case Blossom: x += 0.08f * sinf(w * 0.4f); y = wrap(q.y + c * 0.045f * q.sp); rot = q.ph + c * 0.35f; al = 0.55f; break;
+            case Pollen: x += 0.05f * sinf(w * 1.3f); y = wrap(q.y - c * 0.035f * q.sp); al = 0.35f + 0.3f * peak(sinf(w), 2); break;
+            case Firefly: x += 0.10f * sinf(w * 0.45f); y += 0.08f * sinf(w * 0.7f + 1); al = 0.15f + 0.6f * peak(sinf(w * 0.9f), 4); break;
+            case Star: al = peak(sinf(w * 0.8f), 3) * 0.8f; rot = c * 0.4f + q.ph; break;
+            case Glint: al = peak(sinf(w * 0.9f), 3) * 0.5f; break;
+            case Leaflet: x += 0.14f * sinf(w * 0.45f); y = wrap(q.y + c * 0.06f * q.sp); rot = q.ph + 0.8f * sinf(w * 0.6f); flip = cosf(w * 0.9f); al = 0.55f; break;
+            case Ember: x += 0.06f * sinf(w * 0.7f); y = wrap(q.y - c * 0.06f * q.sp); al = 0.3f + 0.25f * sinf(w * 2.1f); break;
+            case Dust: x += 0.03f * sinf(w); y = wrap(q.y + c * 0.02f * q.sp); al = 0.3f; break;
+            case Snow: x += 0.07f * sinf(w * 0.5f); y = wrap(q.y + c * 0.05f * q.sp); rot = q.ph + c * 0.25f; al = 0.65f; break;
+            case Spark: al = peak(sinf(w * 0.9f), 3) * 0.75f; break;
+            case Frost: al = 0.25f + 0.35f * peak(sinf(w * 0.7f), 2); break;
+            }
+            float edge = 1 - Smoother((hypotf(x, y) - 0.72f) / 0.25f);
+            float alpha = std::min(1.f, al * 1.5f) * k * edge;
+            if (alpha < 0.01f) continue;
+            float px = cx + x * R, py = cy + y * R, sz = R * 0.032f * q.sz, deg = rot * 57.2958f;
+            float fl = (flip < 0 ? -1.f : 1.f) * std::max(0.15f, fabsf(flip));
+            D2D1_COLOR_F col = Rgba(colors[si], alpha), white = Rgba(0xFFFFFF, alpha);
+            switch (kind) {
+            case Petal: ui.g.FillParticle(0, px, py, sz, deg, fl, col); break;
+            case Star: ui.g.FillParticle(1, px, py, sz, deg, 1, col); break;
+            case Leaflet: ui.g.FillParticle(2, px, py, sz, deg, fl, col); break;
+            case Blossom:
+                for (int j = 0; j < 5; ++j) {
+                    dc->SetTransform(D2D1::Matrix3x2F::Rotation(deg + 72.f * (j + 1), { px, py }) * old);
+                    ui.g.FillEllipse(px, py - sz * 0.8f, sz * 0.5f, sz * 0.75f, col);
+                }
+                dc->SetTransform(old);
+                ui.g.FillEllipse(px, py, sz * 0.35f, sz * 0.35f, white);
+                break;
+            case Pollen: case Frost: ui.g.FillEllipse(px, py, sz * 0.45f, sz * 0.45f, col); break;
+            case Dust: ui.g.FillEllipse(px, py, sz * 0.35f, sz * 0.35f, col); break;
+            case Firefly: ui.g.RadialGlow(px, py, sz * 2.6f, sz * 2.6f, col); ui.g.FillEllipse(px, py, sz * 0.4f, sz * 0.4f, white); break;
+            case Glint: case Ember: ui.g.RadialGlow(px, py, sz * 2.4f, sz * 2.4f, col); break;
+            case Snow: {
+                float lw = std::max(1.f, sz * 0.28f);
+                for (int j = 0; j < 6; ++j) {
+                    float a = rot + j * 3.14159265f / 3, ca = cosf(a), sa = sinf(a);
+                    ui.g.Line(px, py, px + ca * sz * 1.7f, py + sa * sz * 1.7f, col, lw);
+                    float bx = px + ca * sz, by = py + sa * sz;
+                    ui.g.Line(bx, by, bx + cosf(a + 0.7f) * sz * 0.55f, by + sinf(a + 0.7f) * sz * 0.55f, col, lw);
+                    ui.g.Line(bx, by, bx + cosf(a - 0.7f) * sz * 0.55f, by + sinf(a - 0.7f) * sz * 0.55f, col, lw);
+                }
+                break;
+            }
+            case Spark: {
+                float lw = std::max(1.f, sz * 0.35f);
+                ui.g.Line(px - sz * 1.8f, py, px + sz * 1.8f, py, col, lw);
+                ui.g.Line(px, py - sz * 1.8f, px, py + sz * 1.8f, col, lw);
+                break;
+            }
+            }
+        }
+        dc->SetTransform(old);
     }
 
     void DrawHero(Ui& ui, float cx, float cy, float R) {
@@ -215,8 +293,8 @@ private:
         if (hov) ui.wantHand = true;
         hoverStop_ = hov && running_;
         RectF disc{ cx - R, cy - R, 2 * R, 2 * R };
-        ui.AccAdd(id, AccRole::Button, running_ ? (cancel_.load() ? L"Deteniendo limpieza" : L"Detener limpieza") : L"Iniciar limpieza", disc, enabled);
-        ui.AccHelp(running_ ? L"Detiene la limpieza después del archivo actual. Lo ya eliminado no se recupera." : L"Ejecuta en orden las opciones marcadas.");
+        ui.AccAdd(id, AccRole::Button, T(running_ ? (cancel_.load() ? L"Deteniendo limpieza" : L"Detener limpieza") : L"Iniciar limpieza"), disc, enabled);
+        ui.AccHelp(T(running_ ? L"Detiene la limpieza después del archivo actual. Lo ya eliminado no se recupera." : L"Ejecuta en orden las opciones marcadas."));
         bool focused = ui.Focusable(id, disc);
         static bool armed = false;
         if (hov && ui.pressed) armed = true;
@@ -227,40 +305,31 @@ private:
         float run = ui.Anim(id + 2, running_ ? 1.f : 0.f, 4.f);
         float en = ui.Anim(id + 3, enabled || running_ ? 1.f : 0.f, 8.f);
 
-        // Float weight: 0 at rest, 1 while floating. Eased in at the start and out at the end
-        // (zero speed at both ends, so the leaf never jumps). A very short cleanup still shows
-        // the leaf letting go for a moment before it settles.
-        if (endPending_) { endPending_ = false; endT_ = ui.time; }
-        float tRun = (float)(ui.time - startT_);
-        double settleAt = std::max(endT_, startT_ + 1.6);
-        float sinceSettle = (float)(ui.time - settleAt);
-        float wgt = 0.f;
-        if (motion_ && startT_ > 0) {
-            if (running_ || sinceSettle < 0) wgt = Smoother(tRun / 1.1f);
-            else wgt = Smoother(std::min(1.f, (float)(settleAt - startT_) / 1.1f)) * (1 - Smoother(sinceSettle / 1.3f));
+        // Real states drive the motion: start when the work starts, finish when it reports.
+        if (startPending_) { startPending_ = false; leaf_ = LeafMotion::Run(ui.time, (uint32_t)GetTickCount() ^ (uint32_t)(uintptr_t)this); }
+        if (endPending_) {
+            endPending_ = false;
+            leaf_.Finish(end_ == End::Ok ? LeafMotion::End::Ok : end_ == End::Cancelled ? LeafMotion::End::Cancel : LeafMotion::End::Error, ui.time);
         }
-        bool ending = !running_ && end_ != End::None && sinceSettle < 2.2f;
-        if (motion_ && (running_ || ending)) ui.KeepAnimating();
+        LeafMotion::Pose pose = motion_ ? leaf_.Step(ui.time) : LeafMotion::Pose{};
+        bool busy = motion_ && leaf_.Busy(ui.time);
+        float sinceEnd = (float)(ui.time - leaf_.EndTime());
+        bool okPulse = motion_ && leaf_.Kind() == LeafMotion::End::Ok && sinceEnd > 0.75f && sinceEnd < 2.05f;
+        if (busy || okPulse) ui.KeepAnimating();
 
-        float s = (1.f + 0.03f * h - 0.04f * p);
+        float s = (1.f + 0.025f * h - 0.04f * p);
         float r = R * s;
         float o = ui.g.Opacity();
 
-        // Glow halo and outer track; while running, a slow activity arc (activity, not progress).
+        // Glow halo and outer track. Reduced motion: a steady ring marks the work instead.
         ui.g.RadialGlow(cx, cy + R * 0.12f, r * 1.75f, r * 1.6f, WithAlpha(ui.pal.accent, (0.28f + 0.2f * h) * en));
         ui.g.RadialGlow(cx + r * 0.5f, cy + r * 0.4f, r * 1.2f, r * 1.1f, WithAlpha(ui.pal.accent2, (0.18f + 0.1f * h) * en));
         ui.g.StrokeEllipse(cx, cy, r + 12, r + 12, WithAlpha(ui.pal.text, 0.07f), 2.f);
-        if (run > 0.01f && motion_) {
-            ui.g.SetOpacity(o * run);
-            float a0 = fmodf((float)ui.time * 90.f, 360.f);
-            ui.g.Arc(cx, cy, r + 12, a0, 80.f, WithAlpha(ui.pal.accent2, 0.9f), 2.5f);
-            ui.g.SetOpacity(o);
-        } else if (run > 0.01f) {
-            ui.g.StrokeEllipse(cx, cy, r + 12, r + 12, WithAlpha(ui.pal.accent2, 0.6f * run), 2.5f);
-        }
-        if (ending && end_ == End::Ok && motion_) {   // success ripple, once
-            float e = std::clamp((sinceSettle - 0.9f) / 1.2f, 0.f, 1.f);
-            if (e > 0 && e < 1) ui.g.StrokeEllipse(cx, cy, r + 12 + 24 * Smoother(e), r + 12 + 24 * Smoother(e), WithAlpha(ui.pal.ok, 0.5f * (1 - e)), 2.f);
+        if (run > 0.01f && !motion_) ui.g.StrokeEllipse(cx, cy, r + 12, r + 12, WithAlpha(ui.pal.accent2, 0.6f * run), 2.5f);
+        if (okPulse) {   // success ring, once
+            float e = std::clamp((sinceEnd - 0.75f) / 1.3f, 0.f, 1.f);
+            float rr = r + 12 + 26 * Smoother(e);
+            ui.g.StrokeEllipse(cx, cy, rr, rr, WithAlpha(ui.pal.ok, 0.55f * (1 - e)), 2.f);
         }
 
         // Disc.
@@ -271,22 +340,27 @@ private:
         ui.g.RadialGlow(cx - r * 0.18f, cy - r * 0.48f, r * 0.75f, r * 0.42f, Rgba(0xFFFFFF, 0.18f + 0.06f * h));
         ui.g.StrokeRound(d, r, Rgba(0xFFFFFF, 0.25f), 1.2f);
 
-        // The leaf: rest pose plus the breeze, weighted.
-        float t = tRun;
-        float lx = (0.75f * sinf(0.83f * t) + 0.25f * sinf(1.91f * t + 1.1f)) * 0.075f;
-        float ly = 0.035f + 0.030f * sinf(1.66f * t + 0.4f) + 0.012f * sinf(0.57f * t);
-        float lr = 11.f * sinf(0.83f * t + 0.9f) + 4.f * sinf(2.13f * t + 0.3f);
-        float pulse = 1.f;
-        if (ending && end_ == End::Ok && motion_) pulse += 0.05f * sinf(3.14159f * std::clamp((sinceSettle - 0.8f) / 0.7f, 0.f, 1.f));
-        float len = 1.12f * r * pulse;
-        float x = cx + wgt * lx * r, y = cy + 0.03f * r + wgt * ly * r, deg = 35.f + wgt * lr;
-        ui.g.Leaf(x + 0.018f * r, y + 0.03f * r, len, deg, Rgba(0x000000, 0.10f), Rgba(0x000000, 0.f));   // faint shadow
-        ui.g.Leaf(x, y, len, deg, Rgba(0xFFFFFF), WithAlpha(ui.pal.accent, 0.45f));
+        // Seasonal particles behind the leaf, then the leaf: one transform for the simulated 3D turn.
+        if (motion_ && leaf_.Active()) {
+            float k = leaf_.AmbientWeight(ui.time);
+            if (k > 0.01f) DrawAmbient(ui, cx, cy, r, k);
+        }
+        const float deg = 3.14159265f / 180.f;
+        float cr = cosf(pose.roll * deg), cp = cosf(pose.pitch * deg);
+        Gfx::LeafXf x{};
+        x.cx = cx; x.cy = cy; x.len = 1.16f * r * pose.s; x.psiDeg = pose.psi;
+        x.sx = (cr < 0 ? -1.f : 1.f) * std::max(0.10f, fabsf(cr));
+        x.sy = 0.90f + 0.10f * cp;
+        x.skew = 0.10f * sinf(pose.roll * deg) * sinf(pose.pitch * deg);
+        x.alpha = pose.a;
+        x.back = std::clamp((0.15f - cr) / 1.15f, 0.f, 1.f) * 0.45f;
+        x.shadowR = r;
+        ui.g.SeasonLeaf((int)Host::CurrentSeason(), x);
         ui.g.SetOpacity(o);
 
         if (focused) ui.FocusRing(d, r);
-        if (clicked && canStart) Start(ui.time);
-        else if (clicked && canStop) { cancel_ = true; phase_ = L"Deteniendo la limpieza..."; Host::Announce(L"Deteniendo la limpieza"); }
+        if (clicked && canStart) { Start(ui.time); ui.KeepAnimating(); }
+        else if (clicked && canStop) { cancel_ = true; phase_ = Lazy(L"Deteniendo la limpieza..."); Host::Announce(T(L"Deteniendo la limpieza")); }
     }
 
     void DrawCard(Ui& ui, int i, const RectF& r) {
@@ -306,7 +380,9 @@ private:
         const float cy = r.y + r.h / 2;
         RectF box{ r.x + 20, cy - 10, 20, 20 };
         bool sel = op.selected;
-        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, &r, op.title)) op.selected = sel;
+        const wchar_t* title = T(op.title);
+        const wchar_t* subtitle = T(op.subtitle);
+        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, &r, title)) op.selected = sel;
         size_t accIdx = ui.acc.size() - 1;   // help text is filled in below, once the status is known
 
         // Narrow cards drop the icon chip and use the compact result wording.
@@ -320,30 +396,30 @@ private:
 
         // "!" badge: fixed position, right edge, vertically centered, independent of the title length.
         const float badgeX = r.r() - 20 - 9;
-        ui.InfoBadge(MakeId("cl-info", i), badgeX, cy, op.command, true, std::wstring(L"Comando original del BAT: ") + op.title);
+        ui.InfoBadge(MakeId("cl-info", i), badgeX, cy, op.command, true, Lang::Fmt(T(L"Comando original del BAT: {0}"), { title }));
         const float textR = badgeX - 9 - 14;   // nothing on the left may cross this
 
         bool needAdminAction = op.st == St::NeedAdmin || (op.needsAdmin && !Host::IsAdmin() && op.selected && op.st == St::Idle);
         std::wstring pill; D2D1_COLOR_F pc = ui.pal.textFaint;
         switch (op.st) {
-        case St::Waiting: pill = L"En cola"; pc = ui.pal.textDim; break;
-        case St::Running: pill = L"En curso"; pc = ui.pal.accent2; break;
-        case St::Done: pill = L"Completado"; pc = ui.pal.ok; break;
-        case St::Partial: pill = L"Con omisiones"; pc = ui.pal.warn; break;
-        case St::Failed: pill = L"Error"; pc = ui.pal.err; break;
-        case St::Opened: pill = L"Abierto"; pc = ui.pal.ok; break;
-        case St::Cancelled: pill = L"Cancelado"; pc = ui.pal.textDim; break;
-        default: if (op.needsAdmin && !Host::IsAdmin() && !needAdminAction) pill = L"Requiere admin"; break;
+        case St::Waiting: pill = T(L"En cola"); pc = ui.pal.textDim; break;
+        case St::Running: pill = T(L"En curso"); pc = ui.pal.accent2; break;
+        case St::Done: pill = T(L"Completado"); pc = ui.pal.ok; break;
+        case St::Partial: pill = T(L"Con omisiones"); pc = ui.pal.warn; break;
+        case St::Failed: pill = T(L"Error"); pc = ui.pal.err; break;
+        case St::Opened: pill = T(L"Abierto"); pc = ui.pal.ok; break;
+        case St::Cancelled: pill = T(L"Cancelado"); pc = ui.pal.textDim; break;
+        default: if (op.needsAdmin && !Host::IsAdmin() && !needAdminAction) pill = T(L"Requiere admin"); break;
         }
 
         // Text lines: title + subtitle (+ result lines).
         std::wstring l3, l4; D2D1_COLOR_F c3 = ui.pal.textDim, c4 = ui.pal.warn;
         bool folder = i < 2 && !op.stats.rootUnreadable;
-        if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats, compact) : std::wstring(L"Analizando contenido...");
-        else if (needAdminAction) { l3 = op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."; c3 = ui.pal.warn; }
-        else if (!op.detail.empty()) {
-            l3 = folder && (op.st == St::Done || op.st == St::Partial || (op.st == St::Cancelled && op.stats.deleted)) ? StatsLine(op.stats, compact) : op.detail;
-            l4 = op.detail2;
+        if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats, compact) : std::wstring(T(L"Analizando contenido..."));
+        else if (needAdminAction) { l3 = T(op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."); c3 = ui.pal.warn; }
+        else if (op.detail) {
+            l3 = folder && (op.st == St::Done || op.st == St::Partial || (op.st == St::Cancelled && op.stats.deleted)) ? StatsLine(op.stats, compact) : Show(op.detail);
+            l4 = Show(op.detail2);
             if (op.st == St::Failed) c4 = ui.pal.err;
         }
 
@@ -354,8 +430,8 @@ private:
         float actionW = needAdminAction ? adminBw : (!pill.empty() ? ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 20 : 0.f);
         bool iconAdmin = needAdminAction && textR - adminBw - 12 - tx < 150;
         if (iconAdmin) actionW = 32;
-        float linesW = std::max({ ui.g.MeasureText(op.subtitle, 12.f), l3.empty() ? 0.f : ui.g.MeasureText(l3, 12.5f), l4.empty() ? 0.f : ui.g.MeasureText(l4, 12.f) });
-        float titleW = ui.g.MeasureText(op.title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        float linesW = std::max({ ui.g.MeasureText(subtitle, 12.f), l3.empty() ? 0.f : ui.g.MeasureText(l3, 12.5f), l4.empty() ? 0.f : ui.g.MeasureText(l4, 12.f) });
+        float titleW = ui.g.MeasureText(title, 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         float besideR = actionW > 0 ? textR - actionW - 12 : textR;
         bool onTitleRow = actionW > 0 && (linesW > besideR - tx || titleW > besideR - tx);
 
@@ -364,9 +440,9 @@ private:
         float ay = onTitleRow ? ty + 10 : cy;   // vertical center of the action
         if (needAdminAction) {
             if (!iconAdmin) {
-                if (ui.Button(MakeId("cl-elev", i), { textR - adminBw, ay - 15, adminBw, 30 }, L"Reiniciar como admin", BtnStyle::Secondary, !running_, Glyph::Shield))
+                if (ui.Button(MakeId("cl-elev", i), { textR - adminBw, ay - 15, adminBw, 30 }, T(L"Reiniciar como admin"), BtnStyle::Secondary, !running_, Glyph::Shield))
                     Host::RestartAsAdmin(PageCleaner);
-            } else if (ui.IconButton(MakeId("cl-elev", i), { textR - 32, ay - 16, 32, 32 }, Glyph::Shield, ui.pal.warn, !running_, L"Reiniciar como administrador")) {
+            } else if (ui.IconButton(MakeId("cl-elev", i), { textR - 32, ay - 16, 32, 32 }, Glyph::Shield, ui.pal.warn, !running_, T(L"Reiniciar como administrador"))) {
                 Host::RestartAsAdmin(PageCleaner);
             }
         } else if (!pill.empty()) {
@@ -378,8 +454,8 @@ private:
         }
 
         const float titleTw = std::max(40.f, besideR - tx), lineTw = std::max(40.f, (onTitleRow ? textR : besideR) - tx);
-        ui.g.Text(op.title, { tx, ty, titleTw, 20 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(op.subtitle, { tx, ty + 20, lineTw, 18 }, 12.f, ui.pal.textFaint);
+        ui.g.Text(title, { tx, ty, titleTw, 20 }, 14.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(subtitle, { tx, ty + 20, lineTw, 18 }, 12.f, ui.pal.textFaint);
         if (!l3.empty()) {
             float t = op.st == St::Running || needAdminAction ? 1.f : ui.Anim(MakeId("cl-res", i * 8 + (int)op.st), 1.f, 8.f);
             float o = ui.g.Opacity();
@@ -390,21 +466,21 @@ private:
         }
         if (op.st == St::Running) ui.Indeterminate({ r.x + 18, r.b() - 8, r.w - 36, 3 }, ui.pal.accent);
 
-        std::wstring help = op.subtitle;
-        if (!pill.empty()) help += L". Estado: " + pill;
-        for (const std::wstring* l : { &l3, &l4, &op.note }) if (!l->empty()) help += L". " + *l;
+        std::wstring help = subtitle, note = Show(op.note);
+        if (!pill.empty()) help += L". " + Lang::Fmt(T(L"Estado: {0}"), { pill });
+        for (const std::wstring* l : { &l3, &l4, &note }) if (!l->empty()) help += L". " + *l;
         ui.acc[accIdx].help = help;
     }
 
     void Start(double now) {
         running_ = true; finished_ = false;
-        cancel_ = false; end_ = End::None; startT_ = now;
+        cancel_ = false; end_ = End::None; startPending_ = true; (void)now;
         motion_ = SystemAnimations();   // "Animation effects" off in Windows: the leaf stays still
-        phase_ = L"Preparando limpieza...";
+        phase_ = Lazy(L"Preparando limpieza...");
         bool sel[4];
         for (int i = 0; i < 4; ++i) {
             sel[i] = ops_[i].selected;
-            ops_[i].stats = {}; ops_[i].detail.clear(); ops_[i].detail2.clear(); ops_[i].note.clear();
+            ops_[i].stats = {}; ops_[i].detail = nullptr; ops_[i].detail2 = nullptr; ops_[i].note = nullptr;
             ops_[i].st = sel[i] ? St::Waiting : St::Idle;
         }
         std::wstring paths[2] = { sub_[0], sub_[1] };
@@ -415,22 +491,25 @@ private:
             bool binCountUnknown = false;
             bool allOk = true;
             auto folder = [&](int i, const std::wstring& path, const wchar_t* phase) {
-                Host::Post([this, i, phase] { ops_[i].st = St::Running; phase_ = phase; });
+                Host::Post([this, i, phase] { ops_[i].st = St::Running; phase_ = Lazy(phase); });
                 Cleaner::Stats st = Cleaner::CleanFolderContents(path, cancel_, [this, i](const Cleaner::Stats& s) {
                     Host::Post([this, i, s] { ops_[i].stats = s; });
                 });
                 totalBytes += st.bytes; totalFiles += st.deleted; pendingBytes += st.pendingBytes;
                 St res;
-                std::wstring d, d2, note = PendingNote(st);
+                LazyText d, d2, note = [st] { return PendingNote(st); };
                 if (st.rootUnreadable) {
                     res = St::Failed;
-                    d = st.rootError == ERROR_ACCESS_DENIED ? L"Acceso denegado a la carpeta." : L"No se pudo abrir la carpeta.";
-                    if (st.rootError == ERROR_PATH_NOT_FOUND || st.rootError == ERROR_FILE_NOT_FOUND) d = L"La carpeta no existe o no es una carpeta Temp válida.";
+                    d = Lazy(st.rootError == ERROR_ACCESS_DENIED ? L"Acceso denegado a la carpeta." : L"No se pudo abrir la carpeta.");
+                    if (st.rootError == ERROR_PATH_NOT_FOUND || st.rootError == ERROR_FILE_NOT_FOUND) d = Lazy(L"La carpeta no existe o no es una carpeta Temp válida.");
                 } else {
                     res = cancel_ ? St::Cancelled : st.failed() ? St::Partial : St::Done;
-                    d = StatsLine(st);
-                    d2 = FailLine(st);
-                    if (st.otherFailed && !st.errors.empty()) d2 += L"  (" + st.errors.front() + L")";
+                    d = [st] { return StatsLine(st); };
+                    d2 = [st] {   // the system error text comes from Windows, in its own language
+                        std::wstring t = FailLine(st);
+                        if (st.otherFailed && !st.errors.empty()) t += L"  (" + st.errors.front() + L")";
+                        return t;
+                    };
                 }
                 if (res != St::Done && res != St::Cancelled) allOk = false;
                 Host::Post([this, i, st, res, d, d2, note] { ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; ops_[i].note = note; });
@@ -441,60 +520,63 @@ private:
                 else folder(1, p1, L"Eliminando archivos temporales de Windows...");
             }
             if (sel2 && !cancel_) {
-                Host::Post([this] { ops_[2].st = St::Running; phase_ = L"Vaciando la papelera de reciclaje..."; });
+                Host::Post([this] { ops_[2].st = St::Running; phase_ = Lazy(L"Vaciando la papelera de reciclaje..."); });
                 Cleaner::BinResult b = Cleaner::EmptyRecycleBin();
-                St res = St::Done; std::wstring d, d2;
-                wchar_t hx[96];
-                if (b.wasEmpty) d = L"La papelera ya estaba vacía.";
+                St res = St::Done; LazyText d, d2;
+                auto hex = [](HRESULT h) { wchar_t x[16]; swprintf_s(x, L"0x%08X", (unsigned)h); return std::wstring(x); };
+                if (b.wasEmpty) d = Lazy(L"La papelera ya estaba vacía.");
                 else if (!b.countsKnown) {
                     // Windows did not report the contents: never claim it was empty, and no counts.
                     binCountUnknown = true;
                     if (SUCCEEDED(b.hr)) {
-                        d = L"Papelera vaciada.";
-                        swprintf_s(hx, L"Windows no informó de su contenido (0x%08X): sin recuento.", (unsigned)b.queryHr);
-                        d2 = hx;
+                        d = Lazy(L"Papelera vaciada.");
+                        d2 = [q = hex(b.queryHr)] { return Lang::Fmt(T(L"Windows no informó de su contenido ({0}): sin recuento."), { q }); };
                     } else {
                         res = St::Failed; allOk = false;
-                        d = L"No se pudo consultar ni vaciar la papelera.";
-                        swprintf_s(hx, L"Consulta 0x%08X  \x00B7  vaciado 0x%08X", (unsigned)b.queryHr, (unsigned)b.hr);
-                        d2 = hx;
+                        d = Lazy(L"No se pudo consultar ni vaciar la papelera.");
+                        d2 = [q = hex(b.queryHr), e = hex(b.hr)] { return Lang::Fmt(T(L"Consulta {0}  \x00B7  vaciado {1}"), { q, e }); };
                     }
                 } else if (SUCCEEDED(b.hr)) {
-                    d = FormatCount((uint64_t)b.items) + (b.items == 1 ? L" elemento eliminado" : L" elementos eliminados") + L"  \x00B7  " + FormatBytes((uint64_t)b.bytes) + L" liberados";
+                    d = [items = (uint64_t)b.items, bytes = (uint64_t)b.bytes] {
+                        return FormatCount(items) + T(items == 1 ? L" elemento eliminado" : L" elementos eliminados") + L"  \x00B7  " + Lang::Fmt(T(L"{0} liberados"), { FormatBytes(bytes) });
+                    };
                     totalBytes += (uint64_t)b.bytes; totalFiles += (uint64_t)b.items;
                 } else {
                     res = b.items ? St::Partial : St::Failed; allOk = false;
-                    swprintf_s(hx, L"No se pudo vaciar por completo (0x%08X).", (unsigned)b.hr);
-                    d = b.items ? FormatCount((uint64_t)b.items) + L" elementos eliminados" : L"No se eliminó ningún elemento.";
-                    d2 = hx;
+                    d = b.items ? LazyText([items = (uint64_t)b.items] { return FormatCount(items) + T(L" elementos eliminados"); }) : Lazy(L"No se eliminó ningún elemento.");
+                    d2 = [e = hex(b.hr)] { return Lang::Fmt(T(L"No se pudo vaciar por completo ({0})."), { e }); };
                     totalBytes += (uint64_t)std::max<int64_t>(0, b.bytes); totalFiles += (uint64_t)std::max<int64_t>(0, b.items);
                 }
                 Host::Post([this, res, d, d2] { ops_[2].st = res; ops_[2].detail = d; ops_[2].detail2 = d2; });
             }
             if (sel3 && !cancel_) {
-                Host::Post([this] { ops_[3].st = St::Running; phase_ = L"Abriendo el Liberador de espacio..."; });
+                Host::Post([this] { ops_[3].st = St::Running; phase_ = Lazy(L"Abriendo el Liberador de espacio..."); });
                 DWORD err = 0;
                 bool ok = Cleaner::LaunchCleanmgr(&err);
                 if (!ok) allOk = false;
                 Host::Post([this, ok, err] {
                     ops_[3].st = ok ? St::Opened : St::Failed;
-                    ops_[3].detail = ok ? L"Cleanmgr se ha abierto en su propia ventana." : L"No se pudo abrir Cleanmgr.";
-                    if (!ok) { wchar_t b[40]; swprintf_s(b, L"Código de error %lu", err); ops_[3].detail2 = b; }
+                    ops_[3].detail = Lazy(ok ? L"Cleanmgr se ha abierto en su propia ventana." : L"No se pudo abrir Cleanmgr.");
+                    if (!ok) ops_[3].detail2 = [err] { return Lang::Fmt(T(L"Código de error {0}"), { std::to_wstring(err) }); };
                 });
             }
             bool cancelled = cancel_.load();
             Host::Post([this, totalBytes, totalFiles, pendingBytes, binCountUnknown, allOk, cancelled] {
-                for (auto& op : ops_) if (op.st == St::Waiting) { op.st = St::Cancelled; op.detail = L"No se ejecutó: limpieza detenida."; }
+                for (auto& op : ops_) if (op.st == St::Waiting) { op.st = St::Cancelled; op.detail = Lazy(L"No se ejecutó: limpieza detenida."); }
                 running_ = false; finished_ = true; summaryOk_ = allOk;
                 end_ = cancelled ? End::Cancelled : allOk ? End::Ok : End::Issues;
                 endPending_ = true;
                 bool approx = pendingBytes || binCountUnknown;
                 uint64_t b = totalBytes + pendingBytes;
-                summary_ = b ? (approx ? L"Se liberaron aprox. " : L"Se liberaron ") + FormatBytes(b) + L"  \x00B7  " + FormatCount(totalFiles) + L" elementos eliminados"
-                             : (totalFiles ? FormatCount(totalFiles) + L" elementos eliminados" : (binCountUnknown ? L"Limpieza terminada" : L"No había nada que eliminar"));
-                if (cancelled) summary_ = L"Limpieza detenida" + (b ? L"  \x00B7  se liberaron " + std::wstring(approx ? L"aprox. " : L"") + FormatBytes(b) : std::wstring());
-                if (!allOk) summary_ += L"  \x00B7  revisa los detalles";
-                Host::Announce(summary_);
+                summary_ = [=] {
+                    std::wstring t;
+                    if (cancelled) t = std::wstring(T(L"Limpieza detenida")) + (b ? L"  \x00B7  " + Lang::Fmt(T(approx ? L"se liberaron aprox. {0}" : L"se liberaron {0}"), { FormatBytes(b) }) : std::wstring());
+                    else if (b) t = Lang::Fmt(T(approx ? L"Se liberaron aprox. {0}" : L"Se liberaron {0}"), { FormatBytes(b) }) + L"  \x00B7  " + FormatCount(totalFiles) + T(L" elementos eliminados");
+                    else t = totalFiles ? FormatCount(totalFiles) + T(L" elementos eliminados") : std::wstring(T(binCountUnknown ? L"Limpieza terminada" : L"No había nada que eliminar"));
+                    if (!allOk) t += std::wstring(L"  \x00B7  ") + T(L"revisa los detalles");
+                    return t;
+                };
+                Host::Announce(Show(summary_));
             });
             CoUninitialize();
         }).detach();

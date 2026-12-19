@@ -1,4 +1,5 @@
 ﻿#include "Sys.h"
+#include "Lang.h"
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -10,11 +11,15 @@ std::wstring Utf8ToWide(const std::string& s) {
     return w;
 }
 
+// Separators and units follow the interface language (Spanish 1.234 / 1,5 GB, English 1,234 / 1.5 GB,
+// French 1 234 / 1,5 Go, German 1.234 / 1,5 GB).
 std::wstring FormatCount(uint64_t n) {
+    Lang::Id l = Lang::Current();
+    wchar_t sep = l == Lang::En ? L',' : l == Lang::Fr ? L'\x202F' : L'.';
     std::wstring s = std::to_wstring(n), out;
     int c = 0;
     for (auto it = s.rbegin(); it != s.rend(); ++it) {
-        if (c && c % 3 == 0) out.insert(out.begin(), L'.');
+        if (c && c % 3 == 0) out.insert(out.begin(), sep);
         out.insert(out.begin(), *it);
         ++c;
     }
@@ -22,14 +27,16 @@ std::wstring FormatCount(uint64_t n) {
 }
 
 std::wstring FormatBytes(uint64_t b) {
-    const wchar_t* units[] = { L"B", L"KB", L"MB", L"GB", L"TB" };
+    Lang::Id l = Lang::Current();
+    static const wchar_t* units[2][5] = { { L"B", L"KB", L"MB", L"GB", L"TB" }, { L"o", L"Ko", L"Mo", L"Go", L"To" } };
+    const wchar_t* const* u8 = units[l == Lang::Fr ? 1 : 0];
     double v = (double)b;
     int u = 0;
     while (v >= 1024.0 && u < 4) { v /= 1024.0; ++u; }
     wchar_t buf[32];
-    if (u == 0) swprintf_s(buf, L"%llu B", (unsigned long long)b);
-    else swprintf_s(buf, v < 10 ? L"%.2f %s" : (v < 100 ? L"%.1f %s" : L"%.0f %s"), v, units[u]);
-    for (wchar_t* p = buf; *p; ++p) if (*p == L'.') *p = L',';   // Spanish decimal separator
+    if (u == 0) swprintf_s(buf, L"%llu %s", (unsigned long long)b, u8[0]);
+    else swprintf_s(buf, v < 10 ? L"%.2f %s" : (v < 100 ? L"%.1f %s" : L"%.0f %s"), v, u8[u]);
+    if (l != Lang::En) for (wchar_t* p = buf; *p; ++p) if (*p == L'.') *p = L',';   // decimal comma
     return buf;
 }
 

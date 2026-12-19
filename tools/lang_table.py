@@ -1,0 +1,235 @@
+# -*- coding: utf-8 -*-
+"""Source of the interface translations. Each row: Spanish key (exactly as written in the C++
+literal, escapes included), English, French, German. Writes src/core/LangTable.inc.
+Run: python tools/lang_table.py   (then build; the selftest checks every key is present)."""
+import pathlib
+R = r'''
+ADMINISTRADOR|ADMINISTRATOR|ADMINISTRATEUR|ADMINISTRATOR
+Ejecutándose como administrador|Running as administrator|Exécution en tant qu'administrateur|Wird als Administrator ausgeführt
+Minimizar|Minimize|Réduire|Minimieren
+Restaurar|Restore|Restaurer|Wiederherstellen
+Maximizar|Maximize|Agrandir|Maximieren
+Cerrar|Close|Fermer|Schließen
+Apariencia e idioma de Leaf Core|Leaf Core appearance and language|Apparence et langue de Leaf Core|Darstellung und Sprache von Leaf Core
+En curso: {0}|In progress: {0}|En cours : {0}|Läuft: {0}
+Hay una operación en curso:\n\n{0}\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?|An operation is in progress:\n\n{0}\n\nIf you close now, the system tool that is running will keep working in the background until it finishes. Close Leaf Core?|Une opération est en cours :\n\n{0}\n\nSi vous fermez maintenant, l'outil système en cours d'exécution continuera en arrière-plan jusqu'à la fin. Fermer Leaf Core ?|Ein Vorgang läuft:\n\n{0}\n\nWenn du jetzt schließt, arbeitet das laufende Systemtool im Hintergrund weiter, bis es fertig ist. Leaf Core schließen?
+No se pudo inicializar Direct2D/DirectComposition en este equipo.|Direct2D/DirectComposition could not be initialized on this PC.|Impossible d'initialiser Direct2D/DirectComposition sur cet ordinateur.|Direct2D/DirectComposition konnte auf diesem PC nicht initialisiert werden.
+{0} liberados (aprox.)|{0} freed (approx.)|{0} libérés (env.)|{0} freigegeben (ca.)
+{0} liberados|{0} freed|{0} libérés|{0} freigegeben
+ archivo| file| fichier| Datei
+ archivos| files| fichiers| Dateien
+ eliminado| deleted| supprimé| gelöscht
+ eliminados| deleted| supprimés| gelöscht
+{0} de 1 archivo en uso se liberarán cuando se cierre la aplicación que lo usa.|{0} from 1 file in use will be freed when the app using it closes.|{0} d'un fichier utilisé seront libérés à la fermeture de l'application qui l'utilise.|{0} aus 1 verwendeten Datei werden freigegeben, wenn die App, die sie nutzt, geschlossen wird.
+{0} de {1} archivos en uso se liberarán cuando se cierren las aplicaciones que los usan.|{0} from {1} files in use will be freed when the apps using them close.|{0} de {1} fichiers utilisés seront libérés à la fermeture des applications qui les utilisent.|{0} aus {1} verwendeten Dateien werden freigegeben, wenn die Apps, die sie nutzen, geschlossen werden.
+No se pudieron eliminar: {0}|Could not delete: {0}|Suppression impossible : {0}|Nicht gelöscht: {0}
+Limpieza|Cleanup|Nettoyage|Bereinigung
+Elimina archivos temporales y libera espacio en disco.|Deletes temporary files and frees disk space.|Supprime les fichiers temporaires et libère de l'espace disque.|Löscht temporäre Dateien und gibt Speicherplatz frei.
+Pulsa la hoja para detener la limpieza|Press the leaf to stop the cleanup|Appuyez sur la feuille pour arrêter le nettoyage|Auf das Blatt drücken, um die Bereinigung zu stoppen
+Selecciona al menos una opción para limpiar.|Select at least one option to clean.|Sélectionnez au moins une option à nettoyer.|Wähle mindestens eine Option zum Bereinigen.
+Pulsa la hoja para iniciar la limpieza|Press the leaf to start the cleanup|Appuyez sur la feuille pour lancer le nettoyage|Auf das Blatt drücken, um die Bereinigung zu starten
+Deteniendo limpieza|Stopping cleanup|Arrêt du nettoyage|Bereinigung wird gestoppt
+Detener limpieza|Stop cleanup|Arrêter le nettoyage|Bereinigung stoppen
+Iniciar limpieza|Start cleanup|Lancer le nettoyage|Bereinigung starten
+Detiene la limpieza después del archivo actual. Lo ya eliminado no se recupera.|Stops the cleanup after the current file. What was already deleted is not restored.|Arrête le nettoyage après le fichier en cours. Ce qui a déjà été supprimé n'est pas restauré.|Stoppt die Bereinigung nach der aktuellen Datei. Bereits Gelöschtes wird nicht wiederhergestellt.
+Ejecuta en orden las opciones marcadas.|Runs the checked options in order.|Exécute dans l'ordre les options cochées.|Führt die markierten Optionen der Reihe nach aus.
+Deteniendo la limpieza...|Stopping the cleanup...|Arrêt du nettoyage...|Bereinigung wird gestoppt...
+Deteniendo la limpieza|Stopping the cleanup|Arrêt du nettoyage|Bereinigung wird gestoppt
+Comando original del BAT: {0}|Original BAT command: {0}|Commande BAT d'origine : {0}|Ursprünglicher BAT-Befehl: {0}
+En cola|Queued|En file d'attente|In Warteschlange
+En curso|In progress|En cours|Läuft
+Completado|Completed|Terminé|Abgeschlossen
+Con omisiones|With skips|Avec omissions|Mit Auslassungen
+Error|Error|Erreur|Fehler
+Abierto|Opened|Ouvert|Geöffnet
+Cancelado|Cancelled|Annulé|Abgebrochen
+Requiere admin|Needs admin|Admin requis|Admin nötig
+Analizando contenido...|Analyzing contents...|Analyse du contenu...|Inhalt wird analysiert...
+Omitido: requiere administrador.|Skipped: needs administrator.|Ignoré : administrateur requis.|Übersprungen: Administrator erforderlich.
+Requiere administrador.|Needs administrator.|Administrateur requis.|Administrator erforderlich.
+Reiniciar como admin|Restart as admin|Redémarrer en admin|Als Admin neu starten
+Reiniciar como administrador|Restart as administrator|Redémarrer en tant qu'administrateur|Als Administrator neu starten
+Estado: {0}|Status: {0}|État : {0}|Status: {0}
+Preparando limpieza...|Preparing cleanup...|Préparation du nettoyage...|Bereinigung wird vorbereitet...
+Acceso denegado a la carpeta.|Access to the folder was denied.|Accès au dossier refusé.|Zugriff auf den Ordner verweigert.
+No se pudo abrir la carpeta.|The folder could not be opened.|Impossible d'ouvrir le dossier.|Der Ordner konnte nicht geöffnet werden.
+La carpeta no existe o no es una carpeta Temp válida.|The folder does not exist or is not a valid Temp folder.|Le dossier n'existe pas ou n'est pas un dossier Temp valide.|Der Ordner existiert nicht oder ist kein gültiger Temp-Ordner.
+Vaciando la papelera de reciclaje...|Emptying the Recycle Bin...|Vidage de la corbeille...|Papierkorb wird geleert...
+La papelera ya estaba vacía.|The Recycle Bin was already empty.|La corbeille était déjà vide.|Der Papierkorb war bereits leer.
+Papelera vaciada.|Recycle Bin emptied.|Corbeille vidée.|Papierkorb geleert.
+Windows no informó de su contenido ({0}): sin recuento.|Windows did not report its contents ({0}): no count.|Windows n'a pas indiqué son contenu ({0}) : pas de décompte.|Windows hat den Inhalt nicht gemeldet ({0}): keine Zählung.
+No se pudo consultar ni vaciar la papelera.|The Recycle Bin could not be queried or emptied.|Impossible d'interroger ou de vider la corbeille.|Der Papierkorb konnte weder abgefragt noch geleert werden.
+Consulta {0}  \x00B7  vaciado {1}|Query {0}  \x00B7  empty {1}|Requête {0}  \x00B7  vidage {1}|Abfrage {0}  \x00B7  Leeren {1}
+ elemento eliminado| item deleted| élément supprimé| Element gelöscht
+ elementos eliminados| items deleted| éléments supprimés| Elemente gelöscht
+No se eliminó ningún elemento.|No items were deleted.|Aucun élément n'a été supprimé.|Es wurden keine Elemente gelöscht.
+No se pudo vaciar por completo ({0}).|It could not be emptied completely ({0}).|Impossible de la vider entièrement ({0}).|Konnte nicht vollständig geleert werden ({0}).
+Abriendo el Liberador de espacio...|Opening Disk Cleanup...|Ouverture du Nettoyage de disque...|Datenträgerbereinigung wird geöffnet...
+Cleanmgr se ha abierto en su propia ventana.|Cleanmgr opened in its own window.|Cleanmgr s'est ouvert dans sa propre fenêtre.|Cleanmgr wurde in einem eigenen Fenster geöffnet.
+No se pudo abrir Cleanmgr.|Cleanmgr could not be opened.|Impossible d'ouvrir Cleanmgr.|Cleanmgr konnte nicht geöffnet werden.
+Código de error {0}|Error code {0}|Code d'erreur {0}|Fehlercode {0}
+No se ejecutó: limpieza detenida.|Not run: cleanup stopped.|Non exécuté : nettoyage arrêté.|Nicht ausgeführt: Bereinigung gestoppt.
+Limpieza detenida|Cleanup stopped|Nettoyage arrêté|Bereinigung gestoppt
+se liberaron aprox. {0}|about {0} freed|env. {0} libérés|ca. {0} freigegeben
+se liberaron {0}|{0} freed|{0} libérés|{0} freigegeben
+Se liberaron aprox. {0}|About {0} freed|Env. {0} libérés|Ca. {0} freigegeben
+Se liberaron {0}|{0} freed|{0} libérés|{0} freigegeben
+Limpieza terminada|Cleanup finished|Nettoyage terminé|Bereinigung abgeschlossen
+No había nada que eliminar|There was nothing to delete|Il n'y avait rien à supprimer|Es gab nichts zu löschen
+revisa los detalles|check the details|consultez les détails|Details prüfen
+Temporales del usuario|User temporary files|Fichiers temporaires de l'utilisateur|Temporäre Benutzerdateien
+Temporales de Windows|Windows temporary files|Fichiers temporaires de Windows|Temporäre Windows-Dateien
+Papelera de reciclaje|Recycle Bin|Corbeille|Papierkorb
+Todas las unidades, sin confirmación|All drives, no confirmation|Tous les lecteurs, sans confirmation|Alle Laufwerke, ohne Bestätigung
+Liberador de espacio (Cleanmgr)|Disk Cleanup (Cleanmgr)|Nettoyage de disque (Cleanmgr)|Datenträgerbereinigung (Cleanmgr)
+Se abre al terminar las demás limpiezas|Opens when the other cleanups finish|S'ouvre à la fin des autres nettoyages|Öffnet sich nach den anderen Bereinigungen
+Limpieza de archivos temporales|Temporary file cleanup|Nettoyage des fichiers temporaires|Bereinigung temporärer Dateien
+Reparar Windows|Repair Windows|Réparer Windows|Windows reparieren
+Cuatro comprobaciones en orden, cada una espera a que termine la anterior.|Four checks in order; each waits for the previous one to finish.|Quatre vérifications dans l'ordre ; chacune attend la fin de la précédente.|Vier Prüfungen nacheinander; jede wartet auf das Ende der vorherigen.
+REPARANDO...|REPAIRING...|RÉPARATION...|REPARATUR LÄUFT...
+REPARAR WINDOWS|REPAIR WINDOWS|RÉPARER WINDOWS|WINDOWS REPARIEREN
+SFC y DISM necesitan permisos de administrador.|SFC and DISM need administrator rights.|SFC et DISM nécessitent des droits d'administrateur.|SFC und DISM benötigen Administratorrechte.
+Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla.|Leaf Core will reopen elevated (UAC) on this same screen.|Leaf Core se rouvrira avec élévation (UAC) sur ce même écran.|Leaf Core wird mit erhöhten Rechten (UAC) auf dieser Seite neu geöffnet.
+Se volverá a abrir con elevación (UAC) aquí mismo.|It will reopen elevated (UAC) right here.|Réouverture avec élévation (UAC) ici même.|Wird hier mit erhöhten Rechten (UAC) neu geöffnet.
+En espera|Waiting|En attente|Wartet
+Correcto|Succeeded|Réussi|Erfolgreich
+Con errores|With errors|Avec erreurs|Mit Fehlern
+Pendiente|Pending|En suspens|Ausstehend
+Paso {0}: {1}|Step {0}: {1}|Étape {0} : {1}|Schritt {0}: {1}
+No se pudo iniciar (error {0}).|Could not start (error {0}).|Démarrage impossible (erreur {0}).|Start nicht möglich (Fehler {0}).
+Código de salida {0}|Exit code {0}|Code de sortie {0}|Exitcode {0}
+Reparación terminada con errores: {0} de 4 operaciones correctas. Revisa los detalles.|Repair finished with errors: {0} of 4 operations succeeded. Check the details.|Réparation terminée avec des erreurs : {0} opérations sur 4 réussies. Consultez les détails.|Reparatur mit Fehlern beendet: {0} von 4 Vorgängen erfolgreich. Details prüfen.
+Reparación terminada: las 4 operaciones finalizaron correctamente.|Repair finished: all 4 operations completed successfully.|Réparation terminée : les 4 opérations ont réussi.|Reparatur beendet: Alle 4 Vorgänge waren erfolgreich.
+Reparación de Windows (SFC / DISM)|Windows repair (SFC / DISM)|Réparation de Windows (SFC / DISM)|Windows-Reparatur (SFC / DISM)
+Volver|Back|Retour|Zurück
+Ajustes|Settings|Paramètres|Einstellungen
+Los cambios se aplican y se guardan al momento.|Changes apply and are saved instantly.|Les modifications s'appliquent et sont enregistrées immédiatement.|Änderungen werden sofort übernommen und gespeichert.
+Apariencia|Appearance|Apparence|Darstellung
+Idioma|Language|Langue|Sprache
+Temas estacionales|Seasonal themes|Thèmes saisonniers|Jahreszeiten-Designs
+Modo de apariencia|Appearance mode|Mode d'affichage|Darstellungsmodus
+Idioma de la aplicación|App language|Langue de l'application|App-Sprache
+Se aplica al momento en toda la aplicación.|Applies instantly across the whole app.|S'applique immédiatement dans toute l'application.|Gilt sofort in der ganzen App.
+Como Windows|Same as Windows|Comme Windows|Wie Windows
+Ahora: {0}|Now: {0}|Actuellement : {0}|Aktuell: {0}
+Los mensajes de SFC, DISM y WinGet los escribe Windows y se muestran en el idioma del sistema.|SFC, DISM and WinGet messages are written by Windows and appear in the system language.|Les messages de SFC, DISM et WinGet sont écrits par Windows et s'affichent dans la langue du système.|Meldungen von SFC, DISM und WinGet stammen von Windows und erscheinen in der Systemsprache.
+Tema {0}|{0} theme|Thème {0}|Design {0}
+Modo {0}|{0} mode|Mode {0}|Modus {0}
+Sigue el modo claro u oscuro de Windows.|Follows the Windows light or dark mode.|Suit le mode clair ou sombre de Windows.|Folgt dem hellen oder dunklen Modus von Windows.
+No hay una actualización aplicable|No applicable update|Aucune mise à jour applicable|Kein passendes Update
+El hash del instalador no coincide|Installer hash does not match|Le hachage du programme d'installation ne correspond pas|Installer-Hash stimmt nicht überein
+Paquete no encontrado|Package not found|Paquet introuvable|Paket nicht gefunden
+Requiere permisos de administrador|Needs administrator rights|Droits d'administrateur requis|Administratorrechte erforderlich
+Se requiere reiniciar para terminar|A restart is needed to finish|Un redémarrage est nécessaire pour terminer|Zum Abschließen ist ein Neustart nötig
+La aplicación está en uso|The app is in use|L'application est en cours d'utilisation|Die App wird verwendet
+Ya hay otra instalación en curso|Another installation is already in progress|Une autre installation est déjà en cours|Eine andere Installation läuft bereits
+Error {0}|Error {0}|Erreur {0}|Fehler {0}
+Actualizaciones|Updates|Mises à jour|Updates
+Buscar de nuevo|Search again|Rechercher à nouveau|Erneut suchen
+Seleccionar todas|Select all|Tout sélectionner|Alle auswählen
+Deseleccionar todas|Deselect all|Tout désélectionner|Auswahl aufheben
+Actualizar todo|Update all|Tout mettre à jour|Alle aktualisieren
+Actualizar seleccionadas ({0})|Update selected ({0})|Mettre à jour la sélection ({0})|Auswahl aktualisieren ({0})
+Deteniendo...|Stopping...|Arrêt...|Wird gestoppt...
+Detener tras la actual|Stop after current|Arrêter après l'actuelle|Nach dem aktuellen stoppen
+Cancelando...|Cancelling...|Annulation...|Wird abgebrochen...
+Cancelar|Cancel|Annuler|Abbrechen
+Detiene WinGet y el instalador en curso inmediatamente y no procesa el resto de la cola.|Stops WinGet and the running installer immediately and skips the rest of the queue.|Arrête immédiatement WinGet et le programme d'installation en cours, sans traiter le reste de la file.|Stoppt WinGet und den laufenden Installer sofort und verarbeitet den Rest der Warteschlange nicht.
+Vuelve a buscar y actualiza una a una todas las aplicaciones no excluidas.|Searches again and updates every non-excluded app one by one.|Relance la recherche et met à jour une par une toutes les applications non exclues.|Sucht erneut und aktualisiert alle nicht ausgeschlossenen Apps nacheinander.
+Cerrar aviso|Dismiss notice|Fermer l'avis|Hinweis schließen
+WinGet no está disponible en este equipo|WinGet is not available on this PC|WinGet n'est pas disponible sur cet ordinateur|WinGet ist auf diesem PC nicht verfügbar
+Instala \"Instalador de aplicaciones\" desde Microsoft Store para usar el Updater. Limpieza y Reparar siguen funcionando con normalidad.|Install \"App Installer\" from the Microsoft Store to use the Updater. Cleanup and Repair keep working normally.|Installez \"Programme d'installation d'application\" depuis le Microsoft Store pour utiliser les mises à jour. Nettoyage et Réparer fonctionnent normalement.|Installiere \"App-Installer\" aus dem Microsoft Store, um Updates zu nutzen. Bereinigung und Reparatur funktionieren weiterhin normal.
+WinGet no pudo consultar las actualizaciones|WinGet could not check for updates|WinGet n'a pas pu rechercher les mises à jour|WinGet konnte keine Updates abfragen
+Todo está al día|Everything is up to date|Tout est à jour|Alles ist aktuell
+WinGet no ha encontrado actualizaciones disponibles.|WinGet found no available updates.|WinGet n'a trouvé aucune mise à jour disponible.|WinGet hat keine verfügbaren Updates gefunden.
+Buscando actualizaciones...|Searching for updates...|Recherche de mises à jour...|Suche nach Updates...
+Gestiona las actualizaciones de tus aplicaciones con WinGet.|Manage your app updates with WinGet.|Gérez les mises à jour de vos applications avec WinGet.|Verwalte die Updates deiner Apps mit WinGet.
+ actualización disponible| update available| mise à jour disponible| Update verfügbar
+ actualizaciones disponibles| updates available| mises à jour disponibles| Updates verfügbar
+ excluida| excluded| exclue| ausgeschlossen
+ excluidas| excluded| exclues| ausgeschlossen
+Actualizando aplicación...|Updating app...|Mise à jour de l'application...|App wird aktualisiert...
+Seleccionar {0}|Select {0}|Sélectionner {0}|{0} auswählen
+Sin información suficiente|Not enough information|Informations insuffisantes|Zu wenige Informationen
+Actualizando|Updating|Mise à jour|Wird aktualisiert
+Actualizada|Updated|Mise à jour|Aktualisiert
+Fallida|Failed|Échec|Fehlgeschlagen
+Cancelada|Cancelled|Annulée|Abgebrochen
+Excluida|Excluded|Exclue|Ausgeschlossen
+Disponible|Available|Disponible|Verfügbar
+El identificador de WinGet de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente.|This package's WinGet ID could not be read in full.\nFor safety it will not be updated automatically.|L'identifiant WinGet de ce paquet n'a pas pu être lu en entier.\nPar sécurité, il ne sera pas mis à jour automatiquement.|Die WinGet-ID dieses Pakets konnte nicht vollständig gelesen werden.\nAus Sicherheitsgründen wird es nicht automatisch aktualisiert.
+Excluida de las actualizaciones. Pulsa para permitirla.|Excluded from updates. Press to allow it.|Exclue des mises à jour. Appuyez pour l'autoriser.|Von Updates ausgeschlossen. Drücken, um sie zuzulassen.
+Excluir de futuras actualizaciones|Exclude from future updates|Exclure des prochaines mises à jour|Von künftigen Updates ausschließen
+Permitir actualizaciones de {0}|Allow updates for {0}|Autoriser les mises à jour de {0}|Updates für {0} zulassen
+Excluir de las actualizaciones: {0}|Exclude from updates: {0}|Exclure des mises à jour : {0}|Von Updates ausschließen: {0}
+Identificador {0}. Versión instalada {1}, disponible {2}.|ID {0}. Installed version {1}, available {2}.|Identifiant {0}. Version installée {1}, disponible {2}.|ID {0}. Installierte Version {1}, verfügbar {2}.
+Origen {0}.|Source {0}.|Source {0}.|Quelle {0}.
+Sin información suficiente: no se actualizará automáticamente.|Not enough information: it will not be updated automatically.|Informations insuffisantes : pas de mise à jour automatique.|Zu wenige Informationen: wird nicht automatisch aktualisiert.
+Excluida de las actualizaciones.|Excluded from updates.|Exclue des mises à jour.|Von Updates ausgeschlossen.
+En cola.|Queued.|En file d'attente.|In Warteschlange.
+Actualizando.|Updating.|Mise à jour en cours.|Wird aktualisiert.
+Actualizada.|Updated.|Mise à jour effectuée.|Aktualisiert.
+Fallida: {0}|Failed: {0}|Échec : {0}|Fehlgeschlagen: {0}
+Cancelada: {0}|Cancelled: {0}|Annulée : {0}|Abgebrochen: {0}
+No se pudo guardar la lista de exclusiones en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada.|The exclusion list could not be saved in %LOCALAPPDATA%\\LeafCore. Nothing was changed.|Impossible d'enregistrer la liste d'exclusions dans %LOCALAPPDATA%\\LeafCore. Rien n'a été modifié.|Die Ausschlussliste konnte nicht in %LOCALAPPDATA%\\LeafCore gespeichert werden. Es wurde nichts geändert.
+Búsqueda cancelada.|Search cancelled.|Recherche annulée.|Suche abgebrochen.
+WinGet no respondió en 5 minutos y se ha detenido. Prueba a buscar de nuevo.|WinGet did not respond within 5 minutes and was stopped. Try searching again.|WinGet n'a pas répondu en 5 minutes et a été arrêté. Relancez la recherche.|WinGet hat 5 Minuten lang nicht reagiert und wurde gestoppt. Versuche es erneut.
+No se pudo ejecutar winget.exe (error {0}).|winget.exe could not be run (error {0}).|Impossible d'exécuter winget.exe (erreur {0}).|winget.exe konnte nicht ausgeführt werden (Fehler {0}).
+No hay actualizaciones disponibles.|No updates available.|Aucune mise à jour disponible.|Keine Updates verfügbar.
+No hay actualizaciones permitidas: todas las aplicaciones con actualización están excluidas o sin información suficiente.|No allowed updates: every app with an update is excluded or lacks information.|Aucune mise à jour autorisée : toutes les applications concernées sont exclues ou sans informations suffisantes.|Keine erlaubten Updates: Alle Apps mit Update sind ausgeschlossen oder haben zu wenige Informationen.
+Cancelada: WinGet y el instalador se han detenido|Cancelled: WinGet and the installer were stopped|Annulée : WinGet et le programme d'installation ont été arrêtés|Abgebrochen: WinGet und der Installer wurden gestoppt
+Sin respuesta en 30 minutos: WinGet se ha detenido|No response in 30 minutes: WinGet was stopped|Aucune réponse en 30 minutes : WinGet a été arrêté|Keine Antwort in 30 Minuten: WinGet wurde gestoppt
+Actualizada correctamente|Updated successfully|Mise à jour réussie|Erfolgreich aktualisiert
+No se pudo ejecutar winget (error {0})|winget could not be run (error {0})|Impossible d'exécuter winget (erreur {0})|winget konnte nicht ausgeführt werden (Fehler {0})
+ aplicación actualizada| app updated| application mise à jour| App aktualisiert
+ aplicaciones actualizadas| apps updated| applications mises à jour| Apps aktualisiert
+ fallida| failed| en échec| fehlgeschlagen
+ fallidas| failed| en échec| fehlgeschlagen
+ cancelada| cancelled| annulée| abgebrochen
+ canceladas| cancelled| annulées| abgebrochen
+ sin procesar (cancelado)| not processed (cancelled)| non traitées (annulé)| nicht verarbeitet (abgebrochen)
+ sin procesar (detenido)| not processed (stopped)| non traitées (arrêté)| nicht verarbeitet (gestoppt)
+Actualización de aplicaciones con WinGet|App updates with WinGet|Mise à jour des applications avec WinGet|App-Updates mit WinGet
+Búsqueda de actualizaciones|Update search|Recherche de mises à jour|Suche nach Updates
+Página actual|Current page|Page actuelle|Aktuelle Seite
+Comando original del BAT|Original BAT command|Commande BAT d'origine|Ursprünglicher BAT-Befehl
+Información|Information|Information|Information
+COMANDO ORIGINAL DEL BAT|ORIGINAL BAT COMMAND|COMMANDE BAT D'ORIGINE|URSPRÜNGLICHER BAT-BEFEHL
+Primavera|Spring|Printemps|Frühling
+Rosa floral|Floral pink|Rose floral|Blütenrosa
+Verano|Summer|Été|Sommer
+Verde y menta|Green and mint|Vert et menthe|Grün und Minze
+Otoño|Autumn|Automne|Herbst
+Cobre y tonos tierra|Copper and earth tones|Cuivre et tons terre|Kupfer und Erdtöne
+Invierno|Winter|Hiver|Winter
+Azul hielo|Ice blue|Bleu glacier|Eisblau
+Claro|Light|Clair|Hell
+Oscuro|Dark|Sombre|Dunkel
+Español|Spanish|Espagnol|Spanisch
+Inglés|English|Anglais|Englisch
+Francés|French|Français|Französisch
+Alemán|German|Allemand|Deutsch
+Reparar|Repair|Réparer|Reparatur
+Updater|Updater|Mises à jour|Updates
+Comprobador de archivos del sistema|System File Checker|Vérificateur des fichiers système|Systemdatei-Überprüfung
+Examina los archivos protegidos de Windows y repara los dañados.|Scans protected Windows files and repairs damaged ones.|Analyse les fichiers protégés de Windows et répare ceux qui sont endommagés.|Prüft geschützte Windows-Dateien und repariert beschädigte.
+Comprobando archivos del sistema...|Checking system files...|Vérification des fichiers système...|Systemdateien werden geprüft...
+Comprueba si la imagen de Windows está marcada como dañada.|Checks whether the Windows image is flagged as damaged.|Vérifie si l'image de Windows est signalée comme endommagée.|Prüft, ob das Windows-Abbild als beschädigt markiert ist.
+Comprobando Windows...|Checking Windows...|Vérification de Windows...|Windows wird geprüft...
+Analiza a fondo el almacén de componentes en busca de daños.|Scans the component store thoroughly for damage.|Analyse en profondeur le magasin de composants à la recherche de dommages.|Durchsucht den Komponentenspeicher gründlich nach Schäden.
+Analizando la imagen del sistema...|Analyzing the system image...|Analyse de l'image système...|Systemabbild wird analysiert...
+Repara la imagen del sistema (puede usar Windows Update).|Repairs the system image (may use Windows Update).|Répare l'image système (peut utiliser Windows Update).|Repariert das Systemabbild (kann Windows Update verwenden).
+Reparando imagen del sistema...|Repairing system image...|Réparation de l'image système...|Systemabbild wird repariert...
+'''
+def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
+rows = [l.split('|') for l in R.strip('\n').split('\n')]
+out = ['// Generated by tools/lang_table.py: edit that file, not this one.',
+       '// Spanish key (as written in the source), English, French, German.',
+       'const Row kRows[] = {']
+for r in rows:
+    assert len(r) == 4, r
+    out.append('{ ' + ', '.join('L"%s"' % c for c in r) + ' },')
+p = pathlib.Path(__file__).resolve().parent.parent / 'src' / 'core' / 'LangTable.inc'
+out.append('};')
+p.write_text('\n'.join(out) + '\n', encoding='utf-8-sig', newline='\n')
+print(len(rows), 'rows')

@@ -33,7 +33,7 @@ struct App {
     bool darkTarget = true;
     Season season = Season::Summer, seasonFrom = Season::Summer;   // seasonFrom: palette being faded out
     bool active = true;
-    int page = PageCleaner;
+    int page = PageCleaner, prevPage = PageCleaner;
     std::unique_ptr<Page> pages[PageCount];
     LARGE_INTEGER qpcFreq{}, qpcLast{};
     bool needFrame = true;
@@ -127,8 +127,8 @@ void DrawCaption(const RectF& w) {
     ui.AccText(MakeId("cap-title"), { 46, 0, 70, 44 }, L"Leaf Core");
     if (g.admin) {
         float px = 46 + ui.g.MeasureText(L"Leaf Core", 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300) + 14;   // pill follows the title
-        ui.Pill({ px, 13, 112, 20 }, L"ADMINISTRADOR", ui.pal.warn);
-        ui.AccText(MakeId("cap-admin"), { px, 13, 112, 20 }, L"Ejecutándose como administrador");
+        ui.Pill({ px, 13, ui.g.MeasureText(T(L"ADMINISTRADOR"), 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22, 20 }, T(L"ADMINISTRADOR"), ui.pal.warn);
+        ui.AccText(MakeId("cap-admin"), { px, 13, 112, 20 }, T(L"Ejecutándose como administrador"));
     }
 
     float bw = 46, bh = 32;
@@ -145,42 +145,61 @@ void DrawCaption(const RectF& w) {
         ui.g.Icon(glyph, r, 10.f, isClose ? LerpColor(ui.pal.text, Rgba(0xFFFFFF), h) : ui.pal.text);
         return (hov && ui.released) || ui.FocusActivated(id);
     };
-    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false, L"Minimizar")) PostMessageW(g.hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+    if (cap(MakeId("capmin"), g.capMin, Glyph::Minimize, false, false, T(L"Minimizar"))) PostMessageW(g.hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
     bool zoomed = IsZoomed(g.hwnd);
     // Mouse clicks on maximize arrive as WM_NCLBUTTONUP (HTMAXBUTTON); this path is keyboard / Narrator.
-    if (cap(MakeId("capmax"), g.capMax, zoomed ? Glyph::Restore : Glyph::Maximize, g.maxHover, false, zoomed ? L"Restaurar" : L"Maximizar") && !ui.released)
+    if (cap(MakeId("capmax"), g.capMax, zoomed ? Glyph::Restore : Glyph::Maximize, g.maxHover, false, zoomed ? T(L"Restaurar") : T(L"Maximizar")) && !ui.released)
         ShowWindow(g.hwnd, zoomed ? SW_RESTORE : SW_MAXIMIZE);
-    if (cap(MakeId("capclose"), g.capClose, Glyph::Close, false, true, L"Cerrar")) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
+    if (cap(MakeId("capclose"), g.capClose, Glyph::Close, false, true, T(L"Cerrar"))) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
 }
 
+void ShowPage(int p) {
+    if (p == g.page) return;
+    if (p == PageSettings) g.prevPage = g.page;   // Ajustes returns to where it was opened from
+    g.page = p; g.pages[p]->OnShow(); g.ui.AnimSet(MakeId("pageT"), 0.f);
+    g.needFrame = true; g.ui.KeepAnimating();
+}
+
+// Rail: the three sections at the top, Ajustes alone in the bottom-left corner. One selection
+// highlight glides between them.
 void DrawNav(const RectF& rail) {
     Ui& ui = g.ui;
     struct Item { const wchar_t* label; wchar_t glyph; } items[PageCount] = {
         { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update }, { L"Ajustes", Glyph::Gear } };
     const float ih = 64, top = rail.y + 8;
-    float selY = ui.Anim(MakeId("navsel"), top + g.page * (ih + 6), 16.f);
+    auto itemRect = [&](int i) { return i == PageSettings ? RectF{ rail.x + 10, rail.b() - ih - 12, rail.w - 20, ih } : RectF{ rail.x + 10, top + i * (ih + 6), rail.w - 20, ih }; };
+    float selY = ui.Anim(MakeId("navsel"), itemRect(g.page).y, 16.f);
     RectF sel{ rail.x + 10, selY, rail.w - 20, ih };
     ui.g.FillRound(sel, 12, ui.pal.surfaceHi);
     ui.g.StrokeRound(sel, 12, ui.pal.stroke);
     ui.g.FillRoundGradient({ sel.x, sel.y + 18, 3, ih - 36 }, 1.5f, ui.pal.accent, ui.pal.accent2, false);
     for (int i = 0; i < PageCount; ++i) {
-        RectF r{ rail.x + 10, top + i * (ih + 6), rail.w - 20, ih };
+        RectF r = itemRect(i);
         Id id = MakeId("nav", i);
         bool hov = ui.Hover(r);
         if (hov) ui.wantHand = true;
-        AccNode& an = ui.AccAdd(id, AccRole::Tab, items[i].label, r);
+        const wchar_t* label = T(items[i].label);
+        AccNode& an = ui.AccAdd(id, i == PageSettings ? AccRole::Button : AccRole::Tab, label, r);
         an.selected = g.page == i;
-        if (g.pages[i]->Busy()) an.help = std::wstring(L"En curso: ") + g.pages[i]->BusyText();
+        if (i == PageSettings) an.help = T(L"Apariencia e idioma de Leaf Core");
+        else if (g.pages[i]->Busy()) an.help = Lang::Fmt(T(L"En curso: {0}"), { T(g.pages[i]->BusyText()) });
         bool focused = ui.Focusable(id, r);
-        if ((hov && ui.released) || ui.FocusActivated(id)) {
-            if (g.page != i) { g.page = i; g.pages[i]->OnShow(); ui.AnimSet(MakeId("pageT"), 0.f); }
-        }
+        if ((hov && ui.released) || ui.FocusActivated(id)) ShowPage(i);
         float h = ui.Anim(id, hov ? 1.f : 0.f, 16.f);
         float s = ui.Anim(id + 9, g.page == i ? 1.f : 0.f, 14.f);
         if (h > 0.01f && g.page != i) ui.g.FillRound(r, 12, WithAlpha(ui.pal.surface, h));
         D2D1_COLOR_F ic = LerpColor(ui.pal.textDim, ui.pal.accent, s);
-        ui.g.Icon(items[i].glyph, { r.x, r.y + 10, r.w, 26 }, 18.f + 1.f * s, ic);
-        ui.g.Text(items[i].label, { r.x, r.y + 38, r.w, 16 }, 11.f, LerpColor(ui.pal.textFaint, ui.pal.text, std::max(s, h * 0.6f)),
+        // The gear turns a little on hover and when Ajustes opens.
+        float spin = i == PageSettings ? 45.f * ui.Anim(id + 10, std::max(h, s), 10.f) : 0.f;
+        RectF ir{ r.x, r.y + 10, r.w, 26 };
+        D2D1_MATRIX_3X2_F old; ui.g.dc()->GetTransform(&old);
+        if (spin > 0.1f) ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Rotation(spin, { ir.x + ir.w / 2, ir.y + ir.h / 2 }) * old);
+        ui.g.Icon(items[i].glyph, ir, 18.f + 1.f * s, ic);
+        ui.g.dc()->SetTransform(old);
+        // Long translations shrink to fit the 64 DIP rail item.
+        float fs = 11.f, lw = ui.g.MeasureText(label, fs, g.page == i ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
+        if (lw > r.w - 6) fs = std::max(8.5f, fs * (r.w - 6) / lw);
+        ui.g.Text(label, { r.x - 2, r.y + 38, r.w + 4, 16 }, fs, LerpColor(ui.pal.textFaint, ui.pal.text, std::max(s, h * 0.6f)),
                   g.page == i ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center);
         // Busy dot when a page has work running in the background.
         if (g.pages[i]->Busy()) {
@@ -190,12 +209,6 @@ void DrawNav(const RectF& rail) {
         }
         if (focused) ui.FocusRing(r, 12);
     }
-    // Theme toggle at the bottom of the rail.
-    RectF tr{ rail.x + (rail.w - 40) / 2, rail.b() - 52, 40, 40 };
-    float d = ui.dark;
-    if (ui.IconButton(MakeId("theme"), tr, d > 0.5f ? Glyph::Moon : Glyph::Sun, ui.pal.textDim, true,
-                      g.darkTarget ? L"Cambiar a tema claro" : L"Cambiar a tema oscuro"))
-        SetTheme(!g.darkTarget, true);
 }
 
 void Frame() {
@@ -339,11 +352,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_TAB) { (GetKeyState(VK_SHIFT) < 0 ? g.ui.keyShiftTab : g.ui.keyTab) = true; g.needFrame = true; }
         else if (wp == VK_RETURN || wp == VK_SPACE) { g.ui.keyActivate = true; g.needFrame = true; }
-        else if (GetKeyState(VK_CONTROL) < 0 && wp >= '1' && wp <= '3') {
-            int p = (int)(wp - '1');
-            if (p != g.page) { g.page = p; g.pages[p]->OnShow(); g.ui.AnimSet(MakeId("pageT"), 0.f); }
-            g.needFrame = true;
-        }
+        else if (GetKeyState(VK_CONTROL) < 0 && wp >= '1' && wp <= '3') ShowPage((int)(wp - '1'));
+        else if (wp == VK_ESCAPE && g.page == PageSettings) ShowPage(g.prevPage);   // Esc leaves Ajustes
         return 0;
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT) { SetCursor(LoadCursorW(nullptr, g.ui.wantHand ? IDC_HAND : IDC_ARROW)); return TRUE; }
@@ -391,8 +401,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE:
         for (auto& p : g.pages) if (p->Busy()) {
-            std::wstring m = std::wstring(L"Hay una operación en curso:\n\n") + p->BusyText() +
-                L"\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?";
+            std::wstring m = Lang::Fmt(T(L"Hay una operación en curso:\n\n{0}\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?"),
+                                       { T(p->BusyText()) });
             if (MessageBoxW(hwnd, m.c_str(), L"Leaf Core", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return 0;
             break;
         }
@@ -429,6 +439,7 @@ void SetThemeMode(int mode) {
     Settings::SetTheme(mode == 1 ? L"light" : mode == 2 ? L"dark" : L"");
     SetTheme(mode == 0 ? SystemPrefersDark() : mode == 2, false);
 }
+void NavigateBack() { ShowPage(g.prevPage); }
 void RestartAsAdmin(int page) {
     std::wstring args = L"--page=" + std::to_wstring(page);
     if (Sys::RelaunchElevated(args)) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
@@ -450,6 +461,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 #endif
     LocalFree(argv);
 
+    Lang::Load();   // before the pages: language of the first frame
     std::wstring t = Settings::GetTheme();
     g.darkTarget = t.empty() ? SystemPrefersDark() : t == L"dark";
     g.season = g.seasonFrom = SeasonFromKey(Settings::Get(L"season"));
@@ -495,7 +507,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     Access::Init(g.hwnd, &g.ui, &g.dpi);
     ApplyBackdrop();
     if (!g.gfx.Init(g.hwnd)) {
-        MessageBoxW(g.hwnd, L"No se pudo inicializar Direct2D/DirectComposition en este equipo.", L"Leaf Core", MB_ICONERROR);
+        MessageBoxW(g.hwnd, T(L"No se pudo inicializar Direct2D/DirectComposition en este equipo."), L"Leaf Core", MB_ICONERROR);
         return 2;
     }
     QueryPerformanceFrequency(&g.qpcFreq);

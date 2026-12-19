@@ -1,4 +1,5 @@
 #include "Access.h"
+#include "../core/Lang.h"
 #include <uiautomation.h>
 #include <unordered_map>
 
@@ -76,7 +77,7 @@ public:
             break;
         case UIA_NamePropertyId: str(n->name); break;
         case UIA_HelpTextPropertyId: str(n->help); break;
-        case UIA_ItemStatusPropertyId: if (n->role == AccRole::Tab && n->selected) str(L"Página actual"); break;
+        case UIA_ItemStatusPropertyId: if (n->role == AccRole::Tab && n->selected) str(T(L"Página actual")); break;
         case UIA_AutomationIdPropertyId: { wchar_t b[24]; swprintf_s(b, L"wt%016llX", (unsigned long long)n->id); str(b); break; }
         case UIA_FrameworkIdPropertyId: str(L"LeafCore"); break;
         case UIA_IsEnabledPropertyId: boolean(n->enabled); break;
