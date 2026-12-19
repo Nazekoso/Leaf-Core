@@ -5,7 +5,7 @@
 
 namespace {
 
-enum class St { Idle, Waiting, Running, Done, Partial, Failed, NeedAdmin, Opened };
+enum class St { Idle, Waiting, Running, Done, Partial, Failed, NeedAdmin, Opened, Cancelled };
 
 struct Op {
     const wchar_t* title;
@@ -130,6 +130,13 @@ private:
     std::wstring phase_, summary_;
     D2D1_MATRIX_3X2_F base_ = D2D1::Matrix3x2F::Identity();
     bool baseValid_ = false;
+    // Leaf animation state (UI thread) and the stop request read by the worker.
+    enum class End { None, Ok, Issues, Cancelled };
+    std::atomic<bool> cancel_{ false };
+    End end_ = End::None;
+    bool endPending_ = false, motion_ = true;
+    double startT_ = 0, endT_ = -100;
+    Season season_ = Season::Summer;
 
     D2D1_MATRIX_3X2_F CurrentTransform(Ui& ui) {
         // The host applies a page-transition transform; nest our own on top of it.
@@ -166,8 +173,9 @@ private:
         float t = ui.Anim(MakeId("cl-sum"), 1.f, 6.f);
         float o = ui.g.Opacity();
         ui.g.SetOpacity(o * t);
-        D2D1_COLOR_F ic = summaryOk_ ? ui.pal.ok : ui.pal.warn;
-        wchar_t glyph = summaryOk_ ? Glyph::Check : Glyph::Warning;
+        bool stopped = end_ == End::Cancelled;
+        D2D1_COLOR_F ic = !summaryOk_ ? ui.pal.warn : stopped ? ui.pal.textDim : ui.pal.ok;
+        wchar_t glyph = !summaryOk_ ? Glyph::Warning : stopped ? Glyph::Info : Glyph::Check;
         float dy = 4 * (1 - t);
         float tw = ui.g.MeasureText(text, 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         if (!wrap && tw + 26 <= stat.w) {
@@ -181,27 +189,116 @@ private:
         ui.g.SetOpacity(o);
     }
 
+    // ---- Hero: the Leaf Core leaf --------------------------------------------------------
+    // Idle: the leaf rests on the disc. Start: it detaches and falls with a soft pendulum glide,
+    // one leaf after another for as long as the real work runs (no percentages: the dots below
+    // the label are the selected operations, filled as each one really ends). End: the leaf
+    // settles back; success adds a ripple and a check, problems a warning badge (no success
+    // effect), cancellation only a calm settle. All in DIPs relative to the disc radius.
+    struct Pose { float x, y, deg, a; };   // offsets from the disc center, in units of the radius
+
+    static float Hash(uint32_t k, uint32_t salt) {   // deterministic 0..1 per falling leaf
+        uint32_t h = k * 2654435761u ^ salt * 2246822519u;
+        h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        return (h & 0xFFFF) / 65535.f;
+    }
+    static float Ease(float t) { t = std::clamp(t, 0.f, 1.f); return t * t * (3 - 2 * t); }
+    static float EaseOut(float t) { t = std::clamp(t, 0.f, 1.f); return 1 - (1 - t) * (1 - t) * (1 - t); }
+    static Pose Rest() { return { 0.f, -0.33f, 35.f, 1.f }; }
+
+    static Pose Fall(float tau) {
+        const float D = 3.4f;                       // one leaf crossing the disc
+        int k = (int)(tau / D);
+        float u = tau - k * D;
+        float A = 0.16f + 0.08f * Hash(k, 1), T = 2.6f + 0.7f * Hash(k, 2);
+        float ph0 = 6.2832f * Hash(k, 3), dir = Hash(k, 4) < 0.5f ? -1.f : 1.f;
+        float x0 = k == 0 ? 0.f : (Hash(k, 5) - 0.5f) * 0.18f;
+        float yTop = k == 0 ? Rest().y : -0.74f, yBot = 0.20f, V = (yBot - yTop) / D, w = 6.2832f / T;
+        float ph = ph0 + w * u;
+        Pose p;
+        p.x = x0 + dir * A * (sinf(ph) - sinf(ph0));
+        p.y = yTop + V * u + V * 0.35f * (sinf(2 * ph) - sinf(2 * ph0)) / (2 * w);   // quicker mid-swing, hangs at the ends
+        p.deg = 35.f + dir * 30.f * (cosf(ph) - cosf(ph0)) + 7.f * sinf(1.7f * ph + ph0);
+        p.a = std::min(k == 0 ? 1.f : u / 0.35f, (D - u) / 0.6f);
+        p.a = std::clamp(p.a, 0.f, 1.f);
+        return p;
+    }
+    static Pose Mix(const Pose& a, const Pose& b, float t) { return { Lerp(a.x, b.x, t), Lerp(a.y, b.y, t), Lerp(a.deg, b.deg, t), Lerp(a.a, b.a, t) }; }
+
+    static bool SystemAnimations() {
+        BOOL on = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
+        return on != FALSE;
+    }
+
+    void DrawLeaf(Ui& ui, float cx, float cy, float r, const Pose& p, D2D1_COLOR_F tint, float tintK, float restK) {
+        if (p.a <= 0.01f) return;
+        float len = 0.42f * r, x = cx + p.x * r, y = cy + p.y * r;
+        float o = ui.g.Opacity();
+        ui.g.SetOpacity(o * p.a);
+        D2D1_COLOR_F body = LerpColor(ui.pal.leaf, tint, tintK), edge = LerpColor(ui.pal.leafEdge, tint, tintK);
+        ui.g.RadialGlow(x, y, len * 0.85f, len * 0.85f, Rgba(0xFFFFFF, 0.30f));                              // light halo lifts it off the disc
+        ui.g.Leaf(x + 0.025f * r, y + 0.035f * r, len, p.deg, Rgba(0x000000, 0.20f), Rgba(0x000000, 0.f));   // soft drop shadow
+        ui.g.Leaf(x, y, len, p.deg, body, WithAlpha(LerpColor(ui.pal.leafVein, edge, 0.35f), 0.95f), Rgba(0xFFFFFF, 0.92f), std::max(2.f, 0.07f * len));
+        ui.g.SetOpacity(o);
+        // Seasonal detail, only near the resting place so motion stays clean.
+        if (restK <= 0.01f) return;
+        ui.g.SetOpacity(o * restK);
+        float rad = p.deg * 3.14159f / 180.f, bx = x - sinf(rad) * -0.46f * len, by = y + cosf(rad) * 0.46f * len;   // leaf base
+        switch (season_) {
+        case Season::Spring:   // small blossom on the twig
+            for (int k = 0; k < 5; ++k) {
+                float a = k * 1.2566f + 0.3f;
+                ui.g.FillEllipse(bx + 0.045f * r * cosf(a), by + 0.045f * r * sinf(a), 0.032f * r, 0.032f * r, ui.pal.leafDetail);
+            }
+            ui.g.FillEllipse(bx, by, 0.022f * r, 0.022f * r, Rgba(0xFFE9A8));
+            break;
+        case Season::Winter:   // three frost glints
+            for (int k = 0; k < 3; ++k) {
+                float gx = x + (0.20f - 0.14f * k) * r, gy = y - (0.16f - 0.13f * k) * r, s = (0.018f - 0.004f * k) * r;
+                ui.g.Line(gx - s * 1.6f, gy, gx + s * 1.6f, gy, WithAlpha(ui.pal.leafDetail, 0.85f), 1.1f);
+                ui.g.Line(gx, gy - s * 1.6f, gx, gy + s * 1.6f, WithAlpha(ui.pal.leafDetail, 0.85f), 1.1f);
+            }
+            break;
+        default: break;
+        }
+        ui.g.SetOpacity(o);
+    }
+
     void DrawHero(Ui& ui, float cx, float cy, float R) {
         baseValid_ = false;
+        season_ = Host::CurrentSeason();
         Id id = MakeId("cl-hero");
-        bool enabled = !running_ && AnySelected();
+        bool canStart = !running_ && AnySelected();
+        bool canStop = running_ && !cancel_.load();
+        bool enabled = canStart || canStop;
         float dx = ui.mx - cx, dy = ui.my - cy;
-        bool hov = enabled && dx * dx + dy * dy <= R * R;
+        bool inside = dx * dx + dy * dy <= R * R;
+        bool hov = enabled && inside;
         if (hov) ui.wantHand = true;
         RectF disc{ cx - R, cy - R, 2 * R, 2 * R };
-        ui.AccAdd(id, AccRole::Button, running_ ? L"Limpiando" : L"Iniciar limpieza", disc, enabled);
-        ui.AccHelp(L"Ejecuta en orden las opciones marcadas.");
+        ui.AccAdd(id, AccRole::Button, running_ ? (cancel_.load() ? L"Deteniendo limpieza" : L"Detener limpieza") : L"Iniciar limpieza", disc, enabled);
+        ui.AccHelp(running_ ? L"Detiene la limpieza después del archivo actual. Lo ya eliminado no se recupera." : L"Ejecuta en orden las opciones marcadas.");
         bool focused = ui.Focusable(id, disc);
         static bool armed = false;
         if (hov && ui.pressed) armed = true;
         bool clicked = (hov && ui.released && armed) || (enabled && ui.FocusActivated(id));
         if (ui.released || !ui.mouseDown) { if (ui.released) armed = false; }
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 10.f);
+        float h = ui.Anim(id, hov && !running_ ? 1.f : 0.f, 10.f);
+        float hs = ui.Anim(id + 4, hov && running_ ? 1.f : 0.f, 10.f);   // hover while running: "stop" hint
         float p = ui.Anim(id + 1, (hov && ui.mouseDown && armed) ? 1.f : 0.f, 24.f);
         float run = ui.Anim(id + 2, running_ ? 1.f : 0.f, 6.f);
         float en = ui.Anim(id + 3, enabled || running_ ? 1.f : 0.f, 8.f);
         float breathe = 0.5f + 0.5f * sinf((float)ui.time * 2.2f);
         if (running_) ui.KeepAnimating();
+        if (endPending_) { endPending_ = false; endT_ = ui.time; }
+        // A very short cleanup still shows the leaf letting go: the settle waits until it has fallen
+        // for a moment. Only the motion waits; the result text and the label follow the real end.
+        double visEnd = std::max(endT_, startT_ + 1.3);
+        float sinceEnd = (float)(ui.time - visEnd), sinceRealEnd = (float)(ui.time - endT_);
+        bool falling = running_ || (end_ != End::None && sinceEnd < 0 && motion_);
+        bool ending = !running_ && end_ != End::None && sinceEnd < 3.1f;
+        if (ending && motion_) ui.KeepAnimating();
 
         float s = (1.f + 0.035f * h - 0.04f * p) * (1.f - 0.04f * run);
         float r = R * s;
@@ -211,7 +308,7 @@ private:
         ui.g.RadialGlow(cx, cy + R * 0.12f, r * 1.75f, r * 1.6f, WithAlpha(ui.pal.accent, (0.28f + 0.22f * h + 0.2f * run * breathe) * en));
         ui.g.RadialGlow(cx + r * 0.5f, cy + r * 0.4f, r * 1.2f, r * 1.1f, WithAlpha(ui.pal.accent2, (0.18f + 0.12f * h) * en));
 
-        // Outer track ring + activity arc.
+        // Outer track ring + activity arc (activity only: it never stands for a percentage).
         ui.g.StrokeEllipse(cx, cy, r + 12, r + 12, WithAlpha(ui.pal.text, 0.07f), 2.f);
         if (run > 0.01f) {
             ui.g.SetOpacity(o * run);
@@ -220,6 +317,11 @@ private:
             ui.g.Arc(cx, cy, r + 12, start, sweep, ui.pal.accent2, 3.f);
             ui.g.Arc(cx, cy, r + 12, start + 180.f, sweep * 0.6f, ui.pal.accent, 3.f);
             ui.g.SetOpacity(o);
+        }
+        // Success ripple.
+        if (ending && end_ == End::Ok) {
+            float e = std::clamp((sinceEnd - 0.55f) / 1.1f, 0.f, 1.f);
+            if (e > 0 && e < 1) ui.g.StrokeEllipse(cx, cy, r + 12 + 26 * EaseOut(e), r + 12 + 26 * EaseOut(e), WithAlpha(ui.pal.ok, 0.55f * (1 - e)), 2.5f);
         }
 
         // Disc.
@@ -232,19 +334,71 @@ private:
         ui.g.RadialGlow(cx - r * 0.18f, cy - r * 0.48f, r * 0.75f, r * 0.42f, Rgba(0xFFFFFF, 0.22f + 0.08f * h));
         ui.g.StrokeRound(d, r, Rgba(0xFFFFFF, 0.25f), 1.2f);
 
-        D2D1_COLOR_F fg = Rgba(0xFFFFFF);
+        // Leaf pose for the current state.
+        Pose pose = Rest();
+        float restK = 1.f;
+        if (falling) {
+            float tau = (float)(ui.time - startT_);
+            pose = motion_ ? Mix(Rest(), Fall(tau), Ease(tau / 0.55f)) : Rest();
+            restK = motion_ ? 1.f - Ease(tau / 0.35f) : 1.f;
+        } else if (ending && motion_) {
+            float settle = end_ == End::Cancelled ? 1.0f : 0.8f;
+            float t = EaseOut(sinceEnd / settle);
+            Pose from = Fall((float)(visEnd - startT_));
+            pose = Mix(from, Rest(), t);
+            pose.a = std::max(pose.a, t);
+            restK = Ease((sinceEnd - settle * 0.6f) / 0.4f);
+        }
+        float tintK = (end_ == End::Issues && !running_) ? 0.45f * (ending && motion_ ? Ease(sinceEnd / 0.8f) : 1.f) : 0.f;
         float ts = std::clamp(R / 88.f, 0.75f, 1.1f);
-        if (running_) {
-            ui.Spinner(cx, cy - 18 * ts, 13 * ts, fg, 2.5f);
-            ui.g.Text(L"LIMPIANDO", { cx - r, cy + 6 * ts, 2 * r, 22 * ts }, 15.f * ts, fg, DWRITE_FONT_WEIGHT_BOLD, Align::Center);
+        DrawLeaf(ui, cx, cy, r, pose, ui.pal.warn, tintK, restK);
+
+        // Labels.
+        D2D1_COLOR_F fg = Rgba(0xFFFFFF);
+        const wchar_t* l1 = L"INICIAR"; const wchar_t* l2 = L"LIMPIEZA";
+        if (running_) { l1 = cancel_.load() ? L"DETENIENDO" : hs > 0.5f ? L"DETENER" : L"LIMPIANDO"; l2 = nullptr; }
+        else if (ending && sinceRealEnd >= 0.f && sinceEnd < 2.8f) {
+            l1 = end_ == End::Ok ? L"LISTO" : end_ == End::Cancelled ? L"CANCELADA" : L"CON AVISOS"; l2 = nullptr;
+        }
+        if (l2) {
+            ui.g.Text(l1, { cx - r, cy - 4 * ts, 2 * r, 22 * ts }, 16.f * ts, fg, DWRITE_FONT_WEIGHT_BOLD, Align::Center);
+            ui.g.Text(l2, { cx - r, cy + 17 * ts, 2 * r, 22 * ts }, 16.f * ts, fg, DWRITE_FONT_WEIGHT_BOLD, Align::Center);
         } else {
-            ui.g.Icon(Glyph::Sparkle, { cx - 20, cy - 40 * ts, 40, 30 * ts }, 24.f * ts, fg);
-            ui.g.Text(L"INICIAR", { cx - r, cy - 4 * ts, 2 * r, 22 * ts }, 16.f * ts, fg, DWRITE_FONT_WEIGHT_BOLD, Align::Center);
-            ui.g.Text(L"LIMPIEZA", { cx - r, cy + 17 * ts, 2 * r, 22 * ts }, 16.f * ts, fg, DWRITE_FONT_WEIGHT_BOLD, Align::Center);
+            ui.g.Text(l1, { cx - r, cy + 0.30f * r, 2 * r, 22 * ts }, 15.f * ts, fg, DWRITE_FONT_WEIGHT_BOLD, Align::Center);
+        }
+        // Real progress: one dot per selected operation, filled when it has really ended.
+        if (running_) {
+            int n = 0; for (auto& op : ops_) if (op.st != St::Idle) ++n;
+            float dotY = cy + 0.30f * r + 26 * ts, gap = 12 * ts, x0 = cx - gap * (n - 1) / 2;
+            int k = 0;
+            for (auto& op : ops_) {
+                if (op.st == St::Idle) continue;
+                float x = x0 + gap * k++;
+                bool doneOp = op.st != St::Waiting && op.st != St::Running;
+                if (doneOp) ui.g.FillEllipse(x, dotY, 3.2f * ts, 3.2f * ts, WithAlpha(fg, 0.95f));
+                else ui.g.StrokeEllipse(x, dotY, 3.f * ts, 3.f * ts, WithAlpha(fg, op.st == St::Running ? 0.6f + 0.4f * breathe : 0.55f), 1.2f);
+            }
+        }
+        // End badges: success check (fades), warning (stays while the result is shown).
+        float bx = cx + 0.27f * r, by = cy - 0.12f * r, br = 0.13f * r;
+        if (end_ == End::Ok && !running_ && motion_ && ending) {
+            float e = Ease((sinceEnd - 0.7f) / 0.35f) * (1 - Ease((sinceEnd - 2.6f) / 0.4f));
+            if (e > 0.01f) {
+                ui.g.FillEllipse(bx, by, br * (0.7f + 0.3f * e), br * (0.7f + 0.3f * e), WithAlpha(ui.pal.ok, e));
+                ui.g.Icon(Glyph::Check, { bx - br, by - br, 2 * br, 2 * br }, br * 1.05f, WithAlpha(fg, e));
+            }
+        }
+        if (end_ == End::Issues && !running_ && finished_) {
+            float e = motion_ ? Ease((sinceEnd - 0.6f) / 0.35f) : 1.f;
+            if (e > 0.01f) {
+                ui.g.FillEllipse(bx, by, br, br, WithAlpha(ui.pal.warn, e));
+                ui.g.Icon(Glyph::Warning, { bx - br, by - br, 2 * br, 2 * br }, br * 0.95f, WithAlpha(fg, e));
+            }
         }
         ui.g.SetOpacity(o);
         if (focused) ui.FocusRing(d, r);
-        if (clicked && enabled) Start();
+        if (clicked && canStart) Start(ui.time);
+        else if (clicked && canStop) { cancel_ = true; phase_ = L"Deteniendo la limpieza..."; Host::Announce(L"Deteniendo la limpieza"); }
     }
 
     void DrawCard(Ui& ui, int i, const RectF& r) {
@@ -290,6 +444,7 @@ private:
         case St::Partial: pill = L"Con omisiones"; pc = ui.pal.warn; break;
         case St::Failed: pill = L"Error"; pc = ui.pal.err; break;
         case St::Opened: pill = L"Abierto"; pc = ui.pal.ok; break;
+        case St::Cancelled: pill = L"Cancelado"; pc = ui.pal.textDim; break;
         default: if (op.needsAdmin && !Host::IsAdmin() && !needAdminAction) pill = L"Requiere admin"; break;
         }
 
@@ -299,7 +454,7 @@ private:
         if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats, compact) : std::wstring(L"Analizando contenido...");
         else if (needAdminAction) { l3 = op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."; c3 = ui.pal.warn; }
         else if (!op.detail.empty()) {
-            l3 = folder && (op.st == St::Done || op.st == St::Partial) ? StatsLine(op.stats, compact) : op.detail;
+            l3 = folder && (op.st == St::Done || op.st == St::Partial || (op.st == St::Cancelled && op.stats.deleted)) ? StatsLine(op.stats, compact) : op.detail;
             l4 = op.detail2;
             if (op.st == St::Failed) c4 = ui.pal.err;
         }
@@ -353,8 +508,10 @@ private:
         ui.acc[accIdx].help = help;
     }
 
-    void Start() {
+    void Start(double now) {
         running_ = true; finished_ = false;
+        cancel_ = false; end_ = End::None; startT_ = now;
+        motion_ = SystemAnimations();   // "Animation effects" off in Windows: the leaf stays still
         phase_ = L"Preparando limpieza...";
         bool sel[4];
         for (int i = 0; i < 4; ++i) {
@@ -366,13 +523,12 @@ private:
         bool admin = Host::IsAdmin();
         std::thread([this, sel0 = sel[0], sel1 = sel[1], sel2 = sel[2], sel3 = sel[3], p0 = paths[0], p1 = paths[1], admin] {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            std::atomic<bool> cancel{ false };
             uint64_t totalBytes = 0, totalFiles = 0, pendingBytes = 0;
             bool binCountUnknown = false;
             bool allOk = true;
             auto folder = [&](int i, const std::wstring& path, const wchar_t* phase) {
                 Host::Post([this, i, phase] { ops_[i].st = St::Running; phase_ = phase; });
-                Cleaner::Stats st = Cleaner::CleanFolderContents(path, cancel, [this, i](const Cleaner::Stats& s) {
+                Cleaner::Stats st = Cleaner::CleanFolderContents(path, cancel_, [this, i](const Cleaner::Stats& s) {
                     Host::Post([this, i, s] { ops_[i].stats = s; });
                 });
                 totalBytes += st.bytes; totalFiles += st.deleted; pendingBytes += st.pendingBytes;
@@ -383,20 +539,20 @@ private:
                     d = st.rootError == ERROR_ACCESS_DENIED ? L"Acceso denegado a la carpeta." : L"No se pudo abrir la carpeta.";
                     if (st.rootError == ERROR_PATH_NOT_FOUND || st.rootError == ERROR_FILE_NOT_FOUND) d = L"La carpeta no existe o no es una carpeta Temp válida.";
                 } else {
-                    res = st.failed() ? St::Partial : St::Done;
+                    res = cancel_ ? St::Cancelled : st.failed() ? St::Partial : St::Done;
                     d = StatsLine(st);
                     d2 = FailLine(st);
                     if (st.otherFailed && !st.errors.empty()) d2 += L"  (" + st.errors.front() + L")";
                 }
-                if (res != St::Done) allOk = false;
+                if (res != St::Done && res != St::Cancelled) allOk = false;
                 Host::Post([this, i, st, res, d, d2, note] { ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; ops_[i].note = note; });
             };
-            if (sel0) folder(0, p0, L"Eliminando archivos temporales del usuario...");
-            if (sel1) {
+            if (sel0 && !cancel_) folder(0, p0, L"Eliminando archivos temporales del usuario...");
+            if (sel1 && !cancel_) {
                 if (!admin) { allOk = false; Host::Post([this] { ops_[1].st = St::NeedAdmin; }); }
                 else folder(1, p1, L"Eliminando archivos temporales de Windows...");
             }
-            if (sel2) {
+            if (sel2 && !cancel_) {
                 Host::Post([this] { ops_[2].st = St::Running; phase_ = L"Vaciando la papelera de reciclaje..."; });
                 Cleaner::BinResult b = Cleaner::EmptyRecycleBin();
                 St res = St::Done; std::wstring d, d2;
@@ -427,7 +583,7 @@ private:
                 }
                 Host::Post([this, res, d, d2] { ops_[2].st = res; ops_[2].detail = d; ops_[2].detail2 = d2; });
             }
-            if (sel3) {
+            if (sel3 && !cancel_) {
                 Host::Post([this] { ops_[3].st = St::Running; phase_ = L"Abriendo el Liberador de espacio..."; });
                 DWORD err = 0;
                 bool ok = Cleaner::LaunchCleanmgr(&err);
@@ -438,12 +594,17 @@ private:
                     if (!ok) { wchar_t b[40]; swprintf_s(b, L"Código de error %lu", err); ops_[3].detail2 = b; }
                 });
             }
-            Host::Post([this, totalBytes, totalFiles, pendingBytes, binCountUnknown, allOk] {
+            bool cancelled = cancel_.load();
+            Host::Post([this, totalBytes, totalFiles, pendingBytes, binCountUnknown, allOk, cancelled] {
+                for (auto& op : ops_) if (op.st == St::Waiting) { op.st = St::Cancelled; op.detail = L"No se ejecutó: limpieza detenida."; }
                 running_ = false; finished_ = true; summaryOk_ = allOk;
+                end_ = cancelled ? End::Cancelled : allOk ? End::Ok : End::Issues;
+                endPending_ = true;
                 bool approx = pendingBytes || binCountUnknown;
                 uint64_t b = totalBytes + pendingBytes;
                 summary_ = b ? (approx ? L"Se liberaron aprox. " : L"Se liberaron ") + FormatBytes(b) + L"  \x00B7  " + FormatCount(totalFiles) + L" elementos eliminados"
                              : (totalFiles ? FormatCount(totalFiles) + L" elementos eliminados" : (binCountUnknown ? L"Limpieza terminada" : L"No había nada que eliminar"));
+                if (cancelled) summary_ = L"Limpieza detenida" + (b ? L"  \x00B7  se liberaron " + std::wstring(approx ? L"aprox. " : L"") + FormatBytes(b) : std::wstring());
                 if (!allOk) summary_ += L"  \x00B7  revisa los detalles";
                 Host::Announce(summary_);
             });

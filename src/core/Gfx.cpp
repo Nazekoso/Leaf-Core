@@ -147,7 +147,7 @@ void Gfx::RadialGlow(float cx, float cy, float rx, float ry, D2D1_COLOR_F c) {
     dc_->FillEllipse(D2D1::Ellipse({ cx, cy }, rx, ry), br.Get());
 }
 
-void Gfx::Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein) {
+void Gfx::Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein, D2D1_COLOR_F rim, float rimW) {
     if (!leaf_) {   // unit leaf: tip at (0,-0.5), base at (0,0.42), slightly asymmetric for a natural look
         ComPtr<ID2D1GeometrySink> s;
         if (FAILED(d2dFactory_->CreatePathGeometry(&leaf_)) || FAILED(leaf_->Open(&s))) { leaf_.Reset(); return; }
@@ -159,6 +159,7 @@ void Gfx::Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1
     }
     D2D1_MATRIX_3X2_F old; dc_->GetTransform(&old);
     dc_->SetTransform(D2D1::Matrix3x2F::Scale(len, len) * D2D1::Matrix3x2F::Rotation(deg) * D2D1::Matrix3x2F::Translation(cx, cy) * old);
+    if (rimW > 0 && rim.a > 0) dc_->DrawGeometry(leaf_.Get(), Brush(rim), rimW / len);
     dc_->FillGeometry(leaf_.Get(), Brush(fill));
     float w = std::max(0.035f, 1.1f / len);   // vein and stem stay about 1px wide at small sizes
     dc_->DrawLine({ 0.f, -0.36f }, { 0.f, 0.42f }, Brush(vein), w);

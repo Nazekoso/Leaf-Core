@@ -40,6 +40,8 @@ struct App {
     bool admin = false;
 #ifdef WT_TEST_HOOKS
     bool testInput = false;
+    bool testNoBackdrop = false;   // --test-no-backdrop: the Windows 10 path (solid background) on Windows 11
+    float testDpi = 0;             // --test-dpi=120: render at another scale (120 = 125 %) without touching Windows settings
 #endif
 
     // Caption buttons (DIPs) recorded each frame for hit-testing.
@@ -56,6 +58,9 @@ void ApplyBackdrop() {
     BOOL dark = g.darkTarget;
     DwmSetWindowAttribute(g.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     DWORD build = Sys::WindowsBuild();
+#ifdef WT_TEST_HOOKS
+    if (g.testNoBackdrop) build = 19045;   // behave as Windows 10 22H2
+#endif
     if (build >= 22000) {
         int corner = 2;   // round
         DwmSetWindowAttribute(g.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &corner, sizeof(corner));
@@ -361,6 +366,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DPICHANGED: {
         g.dpi = (float)HIWORD(wp);
+#ifdef WT_TEST_HOOKS
+        if (g.testDpi > 0) g.dpi = g.testDpi;
+#endif
         RECT* r = (RECT*)lp;
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         return 0;
@@ -436,6 +444,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);   // used by RestartAsAdmin
 #ifdef WT_TEST_HOOKS
         else if (wcscmp(argv[i], L"--test-input") == 0) g.testInput = true;
+        else if (wcscmp(argv[i], L"--test-no-backdrop") == 0) g.testNoBackdrop = true;
+        else if (wcsncmp(argv[i], L"--test-dpi=", 11) == 0) g.testDpi = (float)_wtoi(argv[i] + 11);
         else if (wcscmp(argv[i], L"--test-as-user") == 0) g.admin = false;   // UI preview of the non-elevated state
 #endif
     LocalFree(argv);
@@ -474,12 +484,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int X = wa.left + (wa.right - wa.left - W) / 2, Y = wa.top + (wa.bottom - wa.top - H) / 2;
 
     g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Leaf Core",
-                             // No WS_CAPTION: with the frame extended for the backdrop, DWM paints its own caption buttons
-                             // under ours for captioned windows. WS_SYSMENU stays (Alt+Space, taskbar menu and minimize),
-                             // WS_THICKFRAME gives resizing and Snap, the min/max boxes enable the system commands.
+                             // Native style keeps the system animations, Snap and Alt+Space; the caption strip stays out of
+                             // the DWM glass (ApplyBackdrop) so DWM draws no caption buttons under ours.
                              WS_OVERLAPPEDWINDOW, X, Y, W, H, nullptr, nullptr, inst, nullptr);
     if (!g.hwnd) return 1;
     g.dpi = (float)GetDpiForWindow(g.hwnd);
+#ifdef WT_TEST_HOOKS
+    if (g.testDpi > 0) g.dpi = g.testDpi;
+#endif
     Access::Init(g.hwnd, &g.ui, &g.dpi);
     ApplyBackdrop();
     if (!g.gfx.Init(g.hwnd)) {
