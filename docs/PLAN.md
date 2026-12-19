@@ -1,4 +1,4 @@
-# Windows Toolkit (nueva versión): arquitectura y plan
+﻿# Windows Toolkit (nueva versión): arquitectura y plan
 
 Proyecto nuevo e independiente. No reutiliza código ni arquitectura de la versión anterior; esta solo sirve de referencia visual. Los tres BAT son la referencia funcional.
 
@@ -89,37 +89,29 @@ Reglas: la UI nunca bloquea; todo trabajo pesado corre en `Worker` y comunica re
 - SFC/DISM reales solo con tu permiso (tardan y requieren admin).
 - WinGet: el análisis es de solo lectura; actualizar un paquete real solo con tu permiso y del paquete que elijas.
 
-## 9. Ampliaciones planificadas (20/12/2026, sin implementar)
+## 9. Planificación actual (decisión definitiva de Sergio, 20/12/2026)
 
-Pedidas por Sergio: Analizador de almacenamiento en Cleaner, sección Monitor (Sistema e Inicio de Windows) y sección Aplicaciones. Solo planificadas: no se toca código hasta su aprobación por fases. Cleaner, Repair, Updater, Ajustes e idiomas no cambian salvo lo indicado en "Conflictos".
+Solo planificación: no hay autorización para desarrollar nada de esta sección hasta que Sergio apruebe cada fase.
 
-### 9.1 Organización prevista
+### 9.1 Secciones del desarrollo actual
 
 ```
-Mantenimiento   Cleaner (Limpieza | Almacenamiento) · Repair · Updater · Drivers
-Sistema         Monitor (Sistema | Inicio de Windows)
+Mantenimiento   Cleaner · Repair · Updater
+Sistema         Monitor (Monitor del sistema | Inicio de Windows)
 Administración  Aplicaciones
 Ajustes (abajo, igual que ahora)
 ```
 
-Encaje en la arquitectura actual: cada sección es un `Page` nuevo (`Host.h`), con su motor en `src/modules/*Engine` y trabajo pesado en hilos, como Updater. Las subsecciones son vistas internas de la página con el mismo selector segmentado que ya usa Updater ("Con actualización | Todas las apps"), así Cleaner y Monitor no se convierten en secciones aparte.
+- **Cleaner**: se mantiene exactamente como está. Sin analizador ni cambios de funcionamiento.
+- **Repair**: se mantiene como está.
+- **Updater**: se mantiene la gestión de actualizaciones actual.
+- **Ajustes** e **idiomas**: se mantienen como están.
+- **Monitor** (nueva): dos apartados independientes con la misma identidad visual, elegidos con el selector segmentado que ya usa Updater.
+- **Aplicaciones** (nueva): sección independiente para consultar y gestionar el software instalado.
 
-### 9.2 Analizador de almacenamiento (dentro de Cleaner)
+Encaje en la arquitectura: cada sección nueva es un `Page` (`Host.h`) con su motor en `src/modules/*Engine` y el trabajo pesado en hilos, como Updater.
 
-| Necesidad | API de Windows |
-|---|---|
-| Unidades, total/ocupado/libre | `GetLogicalDriveStringsW`, `GetDriveTypeW`, `GetDiskFreeSpaceExW`, `GetVolumeInformationW` |
-| Recorrer carpetas rápido | `FindFirstFileExW` (`FindExInfoBasic`, `FIND_FIRST_EX_LARGE_FETCH`); opcional con admin en NTFS: lectura de la MFT con `FSCTL_ENUM_USN_DATA` (método de WizTree, mucho más rápido) |
-| Tamaño real en disco | tamaño asignado de cada entrada; no seguir puntos de reanálisis (junctions/symlinks) para no contar dos veces ni entrar en bucles |
-| Categorías | por extensión (vídeo, imagen, audio, documentos, comprimidos, ejecutables, sistema, otros) |
-| Duplicados (opcional) | agrupar por tamaño → hash del primer bloque → SHA-256 completo con `BCrypt` (CNG, incluido en Windows) |
-| Eliminar | `IFileOperation` con envío a la Papelera por defecto y confirmación previa; nunca automático |
-
-Seguridad: lista protegida (Windows, Program Files, ProgramData, WinSxS, raíz de perfiles, archivos con atributo de sistema, pagefile/hiberfil/swapfile); los archivos personales solo se eliminan si el usuario los selecciona y confirma. El análisis se lanza a mano, por unidad o carpeta, se puede cancelar, corre en segundo plano y guarda en memoria solo el árbol de carpetas y los N archivos más grandes.
-
-Complejidad: **alta** (rendimiento del escaneo, memoria, navegación por árbol y visual tipo mapa). Duplicados: **media**, fase aparte.
-
-### 9.3 Monitor: Sistema
+### 9.2 Monitor: Sistema
 
 | Dato | API |
 |---|---|
@@ -135,7 +127,7 @@ Rendimiento: muestreo a 1 Hz en un hilo solo mientras Monitor está visible; los
 
 Complejidad: **media-alta** (gráficos nuevos, lista de procesos ordenable y PDH).
 
-### 9.4 Monitor: Inicio de Windows
+### 9.3 Monitor: Inicio de Windows
 
 | Necesidad | API / mecanismo |
 |---|---|
@@ -149,7 +141,7 @@ Las entradas de `HKLM` y las tareas de todos los usuarios requieren admin (se pi
 
 Complejidad: **media**.
 
-### 9.5 Aplicaciones
+### 9.4 Aplicaciones
 
 Reutiliza el motor de la fase A del Updater (`ListInstalled`, `IsEssential`, `Uninstall`, asistente siempre visible, confirmación). Se añade:
 
@@ -161,22 +153,25 @@ Reutiliza el motor de la fase A del Updater (`ListInstalled`, `IsEssential`, `Un
 
 Complejidad: **media** (la mitad ya existe).
 
-### 9.6 Conflictos y decisiones
+### 9.5 Conflictos y decisiones
 
-- **Navegación**: hoy son 3 secciones + Ajustes y atajos Ctrl+1..3. Pasan a 6 + Ajustes con separadores de grupo (Mantenimiento / Sistema / Administración) en la barra lateral de 84 px y Ctrl+1..6. Es el único cambio visual en lo existente; se hará en la fase de infraestructura, sin rediseñar.
-- **Updater "Todas las apps" y Aplicaciones** se solapan. Se mantienen ambos (Updater no se toca) usando el mismo motor; una sola desinstalación a la vez en toda la app (bloqueo compartido) para que no haya dos asistentes a la vez.
-- **Cleaner**: la limpieza actual queda igual; el analizador es otra vista dentro de la misma página.
+- **Navegación**: hoy son 3 secciones + Ajustes y atajos Ctrl+1..3. Pasan a 5 + Ajustes, con separadores de grupo (Mantenimiento / Sistema / Administración) en la barra lateral de 84 px y Ctrl+1..5. Es el único cambio visual en lo existente; se hará en la fase de infraestructura, sin rediseñar.
+- **Updater "Todas las apps" y Aplicaciones** se solapan. Se mantienen ambos (Updater no se toca) usando el mismo motor; una sola desinstalación a la vez en toda la app (bloqueo compartido).
 - **Idiomas**: los textos nuevos se añaden a la tabla en es/en/fr/de; el sistema de idiomas no cambia.
-- **Tamaño del exe**: hoy ~0,8 MB; estimación final 1,1-1,3 MB. Sin dependencias nuevas.
-- **Elevación**: se sigue arrancando sin admin. Piden admin solo: lectura rápida de la MFT, cambiar entradas de inicio de `HKLM`/tareas comunes, y detalles de procesos protegidos (si no hay admin se muestra lo accesible).
+- **Tamaño del exe**: hoy ~0,8 MB; estimación final ~1,1 MB. Sin dependencias nuevas.
+- **Elevación**: se sigue arrancando sin admin. Piden admin solo: cambiar entradas de inicio de `HKLM`/tareas comunes y los detalles de procesos protegidos (sin admin se muestra lo accesible).
 
-### 9.7 Orden de implementación propuesto
+### 9.6 Orden de implementación
 
 1. **Infraestructura común** (pequeña): grupos en la barra lateral, selector segmentado compartido, primitivas de gráfico (línea/área animada), extraer el motor de apps a un módulo común.
-2. **Aplicaciones** (media): reaprovecha la fase A; entrega rápida y de bajo riesgo.
-3. **Monitor: Inicio de Windows** (media): API claras y cambios reversibles.
-4. **Monitor: Sistema** (media-alta): gráficos y muestreo.
-5. **Cleaner: Analizador de almacenamiento** (alta), y después **Duplicados** (media).
-6. **Drivers** (fases B y C): en pausa hasta que Sergio lo decida; ver la arquitectura de Drivers.
+2. **Aplicaciones** (media).
+3. **Monitor: Inicio de Windows** (media).
+4. **Monitor: Monitor del sistema** (media-alta).
 
-Cada fase: compilar, pruebas automáticas, pruebas de interfaz sin acciones reales, respaldo del exe y commit; las acciones reales (eliminar, desactivar inicio, desinstalar) solo con autorización de Sergio.
+Cada fase: compilar, pruebas automáticas, pruebas de interfaz sin acciones reales, respaldo del exe y commit; las acciones reales (desactivar inicio, desinstalar) solo con autorización de Sergio.
+
+### 9.7 Descartado o pospuesto
+
+- **Drivers: descartado** del desarrollo actual. No se crea la sección ni se añade a la barra lateral ni a la interfaz; no se implementa detección, descarga ni instalación de controladores. La investigación previa de fuentes de drivers queda solo como referencia histórica.
+- **Analizador de almacenamiento: pospuesto** a una versión futura. No se integra en Cleaner; nada de análisis de unidades, carpetas o archivos grandes.
+- **Detección de duplicados: pospuesta** junto con el Analizador.
