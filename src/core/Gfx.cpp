@@ -29,6 +29,7 @@ bool Gfx::Init(HWND hwnd) {
 
 bool Gfx::CreateDevice() {
     for (auto& la : leafArt_) la = {};
+    for (auto& fs : foliage_) for (auto& f : fs) f = {};
     target_.Reset(); dc_.Reset(); d2dDevice_.Reset(); swap_.Reset(); visual_.Reset(); dcompTarget_.Reset(); dcomp_.Reset(); d3d_.Reset(); brush_.Reset();
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
@@ -362,5 +363,172 @@ void Gfx::FillParticle(int kind, float x, float y, float s, float rotDeg, float 
     D2D1_MATRIX_3X2_F old; dc_->GetTransform(&old);
     dc_->SetTransform(D2D1::Matrix3x2F::Scale(s * flipX, s) * D2D1::Matrix3x2F::Rotation(rotDeg) * D2D1::Matrix3x2F::Translation(x, y) * old);
     dc_->FillGeometry(particleGeo_[kind].Get(), Brush(c));
+    dc_->SetTransform(old);
+}
+
+// ---- Background foliage ----------------------------------------------------
+// Procedural branches inspired by Sergio's references (soft grey sprays in a corner), drawn as
+// translucent white into a mask: overlapping leaves add up like layered shadows.
+namespace {
+constexpr float kFol = 640.f;   // mask size in pixels; compositions grow from (0, 0)
+struct Rng { uint32_t s; float f() { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.f; } float r(float a, float b) { return a + (b - a) * f(); } };
+struct Bez {
+    D2D1_POINT_2F p[4];
+    D2D1_POINT_2F At(float t) const { float u = 1 - t; float a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+        return { a * p[0].x + b * p[1].x + c * p[2].x + d * p[3].x, a * p[0].y + b * p[1].y + c * p[2].y + d * p[3].y }; }
+    float Angle(float t) const { D2D1_POINT_2F a = At(std::max(0.f, t - 0.01f)), b = At(std::min(1.f, t + 0.01f)); return std::atan2(b.y - a.y, b.x - a.x) * 57.29578f; }
+};
+// Stem from `o` heading `deg` (0 = +x, clockwise), `len` long, bending `bend` degrees along the way.
+Bez Stem(D2D1_POINT_2F o, float deg, float len, float bend) {
+    auto dir = [](float d, float l) { float r = d / 57.29578f; return D2D1_POINT_2F{ std::cos(r) * l, std::sin(r) * l }; };
+    D2D1_POINT_2F a = dir(deg, len * 0.36f), b = dir(deg + bend * 0.6f, len * 0.36f), c = dir(deg + bend, len * 0.33f);
+    D2D1_POINT_2F p1{ o.x + a.x, o.y + a.y }, p2{ p1.x + b.x, p1.y + b.y };
+    return { o, p1, p2, { p2.x + c.x, p2.y + c.y } };
+}
+// Leaf of length 1 along +x from its base, half-width w; `round` > 0.5 gives an ovate blade.
+ComPtr<ID2D1PathGeometry> Blade(ID2D1Factory1* f, float w, float round) {
+    ComPtr<ID2D1PathGeometry> g; ComPtr<ID2D1GeometrySink> k;
+    if (FAILED(f->CreatePathGeometry(&g)) || FAILED(g->Open(&k))) return nullptr;
+    k->BeginFigure({ 0, 0 }, D2D1_FIGURE_BEGIN_FILLED);
+    k->AddBezier({ { 0.18f, -w * (0.6f + round) }, { 0.62f, -w * 1.05f }, { 1, 0 } });
+    k->AddBezier({ { 0.66f, w * 0.85f }, { 0.2f, w * (0.5f + round) }, { 0, 0 } });
+    k->EndFigure(D2D1_FIGURE_END_CLOSED); k->Close();
+    return g;
+}
+}
+
+bool Gfx::BakeFoliage(int season, int variant) {
+    ComPtr<ID2D1DeviceContext> b;
+    if (FAILED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &b))) return false;
+    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    ComPtr<ID2D1Bitmap1> mask; FoliageArt a;
+    for (ID2D1Bitmap1** bm : { mask.ReleaseAndGetAddressOf(), a.crisp.ReleaseAndGetAddressOf(), a.soft.ReleaseAndGetAddressOf() })
+        if (FAILED(b->CreateBitmap({ (UINT32)kFol, (UINT32)kFol }, nullptr, 0, bp, bm))) return false;
+    ID2D1Factory1* f = d2dFactory_.Get();
+    ComPtr<ID2D1SolidColorBrush> br; b->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &br);
+    ComPtr<ID2D1StrokeStyle> round;
+    f->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
+    if (!br || !round) return false;
+    Rng rng{ 977u * (uint32_t)(season + 1) + 131u * (uint32_t)variant };
+    const float S = kFol;
+
+    b->SetTarget(mask.Get()); b->BeginDraw(); b->Clear(D2D1::ColorF(0, 0, 0, 0));
+    auto stem = [&](const Bez& z, float w, float alpha) {
+        ComPtr<ID2D1PathGeometry> g; ComPtr<ID2D1GeometrySink> k;
+        if (FAILED(f->CreatePathGeometry(&g)) || FAILED(g->Open(&k))) return;
+        k->BeginFigure(z.p[0], D2D1_FIGURE_BEGIN_HOLLOW); k->AddBezier({ z.p[1], z.p[2], z.p[3] }); k->EndFigure(D2D1_FIGURE_END_OPEN); k->Close();
+        br->SetColor(D2D1::ColorF(1, 1, 1, alpha)); b->DrawGeometry(g.Get(), br.Get(), w, round.Get());
+    };
+    auto blade = [&](ID2D1Geometry* g, D2D1_POINT_2F at, float deg, float len, float wScale, float alpha) {
+        b->SetTransform(D2D1::Matrix3x2F::Scale(len, len * wScale) * D2D1::Matrix3x2F::Rotation(deg) * D2D1::Matrix3x2F::Translation(at.x, at.y));
+        br->SetColor(D2D1::ColorF(1, 1, 1, alpha)); b->FillGeometry(g, br.Get());
+        b->SetTransform(D2D1::Matrix3x2F::Identity());
+    };
+    // Main stems fan out from just outside the corner; variant 1 is sparser and turns the other way.
+    const float fan0 = variant ? 18.f : 8.f, fan1 = variant ? 72.f : 80.f;
+    switch (season) {
+    case 0: {   // spring: ovate leaves, thin twigs ending in buds
+        auto g = Blade(f, 0.34f, 0.55f);
+        for (int i = 0; i < 3; ++i) {
+            Bez z = Stem({ -S * 0.03f, -S * 0.03f }, fan0 + (fan1 - fan0) * (i + rng.r(0.1f, 0.4f)) / 3.f, S * rng.r(0.62f, 0.86f), rng.r(-22.f, 22.f));
+            stem(z, S * 0.006f, 0.55f);
+            for (float t = 0.16f; t < 0.96f; t += rng.r(0.09f, 0.13f)) {
+                float side = (int)(t * 40) % 2 ? 1.f : -1.f, len = S * rng.r(0.08f, 0.13f) * (1.15f - t * 0.45f);
+                blade(g.Get(), z.At(t), z.Angle(t) + side * rng.r(35.f, 60.f), len, 1.f, rng.r(0.42f, 0.62f));
+            }
+            for (int k = 0; k < 2; ++k) {   // bud twig
+                float t = rng.r(0.35f, 0.8f); D2D1_POINT_2F o = z.At(t);
+                Bez tw = Stem(o, z.Angle(t) + (k ? 1 : -1) * rng.r(30.f, 50.f), S * rng.r(0.09f, 0.14f), rng.r(-15.f, 15.f));
+                stem(tw, S * 0.0028f, 0.6f);
+                D2D1_POINT_2F e = tw.At(1.f); br->SetColor(D2D1::ColorF(1, 1, 1, 0.75f));
+                b->FillEllipse(D2D1::Ellipse(e, S * 0.009f, S * 0.009f), br.Get());
+            }
+        }
+        break; }
+    case 1: {   // summer: long fern / palm fronds of slender paired leaflets
+        auto g = Blade(f, 0.11f, 0.2f);
+        int n = variant ? 2 : 3;
+        for (int i = 0; i < n; ++i) {
+            Bez z = Stem({ -S * 0.04f, -S * 0.04f }, fan0 + (fan1 - fan0) * (i + rng.r(0.2f, 0.5f)) / n, S * rng.r(0.9f, 1.08f), rng.r(-28.f, 28.f));
+            stem(z, S * 0.005f, 0.5f);
+            for (float t = 0.08f; t < 0.97f; t += 0.055f) {
+                float len = S * 0.2f * (1.05f - t * 0.6f);
+                for (float side : { -1.f, 1.f }) blade(g.Get(), z.At(t), z.Angle(t) + side * rng.r(38.f, 50.f), len, 1.f, rng.r(0.36f, 0.5f));
+            }
+        }
+        break; }
+    case 2: {   // autumn: olive-like sprays and a few falling season leaves
+        auto g = Blade(f, 0.2f, 0.3f);
+        for (int i = 0; i < 3; ++i) {
+            Bez z = Stem({ -S * 0.03f, -S * 0.03f }, fan0 + (fan1 - fan0) * (i + rng.r(0.1f, 0.6f)) / 3.f, S * rng.r(0.6f, 0.82f), rng.r(-30.f, 30.f));
+            stem(z, S * 0.005f, 0.55f);
+            for (float t = 0.12f; t < 0.97f; t += rng.r(0.07f, 0.1f)) {
+                float side = rng.f() < 0.5f ? -1.f : 1.f;
+                blade(g.Get(), z.At(t), z.Angle(t) + side * rng.r(25.f, 65.f), S * rng.r(0.09f, 0.13f), 1.f, rng.r(0.4f, 0.6f));
+            }
+        }
+        if (seasonGeo_[2] || BuildPath(f, kLeafShapes[2], seasonGeo_[2]))
+            for (int k = 0; k < 4; ++k) {   // falling leaves, away from the stems
+                float r = S * rng.r(0.55f, 0.85f), ang = rng.r(15.f, 75.f) / 57.29578f, sz = S * rng.r(0.07f, 0.1f);
+                b->SetTransform(D2D1::Matrix3x2F::Scale(sz, sz) * D2D1::Matrix3x2F::Rotation(rng.r(0.f, 360.f)) *
+                                D2D1::Matrix3x2F::Translation(std::cos(ang) * r, std::sin(ang) * r));
+                br->SetColor(D2D1::ColorF(1, 1, 1, rng.r(0.4f, 0.55f))); b->FillGeometry(seasonGeo_[2].Get(), br.Get());
+                b->SetTransform(D2D1::Matrix3x2F::Identity());
+            }
+        break; }
+    default: {  // winter: evergreen sprigs of needles and a bare twig
+        for (int i = 0; i < 2; ++i) {
+            Bez z = Stem({ -S * 0.03f, -S * 0.03f }, fan0 + (fan1 - fan0) * (i * 0.55f + rng.r(0.1f, 0.3f)), S * rng.r(0.7f, 0.9f), rng.r(-18.f, 18.f));
+            stem(z, S * 0.006f, 0.6f);
+            for (float t = 0.1f; t < 0.98f; t += 0.016f) {
+                D2D1_POINT_2F o = z.At(t); float len = S * 0.065f * (1.1f - t * 0.5f);
+                for (float side : { -1.f, 1.f }) {
+                    float r = (z.Angle(t) + side * rng.r(48.f, 62.f)) / 57.29578f;
+                    br->SetColor(D2D1::ColorF(1, 1, 1, 0.45f));
+                    b->DrawLine(o, { o.x + std::cos(r) * len, o.y + std::sin(r) * len }, br.Get(), S * 0.0032f, round.Get());
+                }
+            }
+        }
+        std::function<void(D2D1_POINT_2F, float, float, int)> twig = [&](D2D1_POINT_2F o, float deg, float len, int depth) {
+            Bez z = Stem(o, deg, len, rng.r(-20.f, 20.f));
+            stem(z, S * 0.0022f * (depth + 1), 0.55f);
+            if (depth == 0) return;
+            for (int k = 0; k < 2; ++k) { float t = rng.r(0.4f, 0.85f); twig(z.At(t), z.Angle(t) + (k ? 1 : -1) * rng.r(22.f, 40.f), len * rng.r(0.45f, 0.6f), depth - 1); }
+        };
+        twig({ -S * 0.02f, -S * 0.02f }, (fan0 + fan1) * 0.5f + rng.r(-6.f, 6.f), S * 0.75f, 3);
+        break; }
+    }
+    if (FAILED(b->EndDraw())) return false;
+
+    // Crisp: a touch of blur so it reads as a shadow; soft: the wide, offset cast shadow.
+    auto blurInto = [&](ID2D1Bitmap1* t, float sigma) {
+        ComPtr<ID2D1Effect> e;
+        if (FAILED(b->CreateEffect(CLSID_D2D1GaussianBlur, &e))) return false;
+        e->SetInput(0, mask.Get());
+        e->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, sigma);
+        b->SetTarget(t); b->BeginDraw(); b->Clear(D2D1::ColorF(0, 0, 0, 0)); b->DrawImage(e.Get());
+        return SUCCEEDED(b->EndDraw());
+    };
+    if (!blurInto(a.crisp.Get(), 1.1f) || !blurInto(a.soft.Get(), 9.f)) return false;
+    b->SetTarget(nullptr);
+    foliage_[season][variant] = a;
+    return true;
+}
+
+void Gfx::Foliage(int season, int variant, float ox, float oy, float size, bool flipX, bool flipY, D2D1_COLOR_F c, float sdx, float sdy) {
+    season = std::clamp(season, 0, 3); variant = variant ? 1 : 0;
+    if (c.a * opacity_ <= 0.002f || size < 8.f) return;
+    FoliageArt& a = foliage_[season][variant];
+    if (!a.crisp && !BakeFoliage(season, variant)) return;
+    D2D1_MATRIX_3X2_F old; dc_->GetTransform(&old);
+    const float k = size / kFol;
+    const D2D1_RECT_F src{ 0, 0, kFol, kFol };
+    D2D1_MATRIX_3X2_F local = D2D1::Matrix3x2F::Scale(flipX ? -k : k, flipY ? -k : k);
+    dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);   // required by FillOpacityMask
+    dc_->SetTransform(local * D2D1::Matrix3x2F::Translation(ox + sdx, oy + sdy) * old);
+    dc_->FillOpacityMask(a.soft.Get(), Brush(WithAlpha(c, 0.55f)), &src, &src);
+    dc_->SetTransform(local * D2D1::Matrix3x2F::Translation(ox, oy) * old);
+    dc_->FillOpacityMask(a.crisp.Get(), Brush(c), &src, &src);
+    dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     dc_->SetTransform(old);
 }

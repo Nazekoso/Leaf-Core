@@ -100,7 +100,7 @@ void SetSeason(Season s) {
 
 // ---- Drawing ---------------------------------------------------------------
 
-void DrawBackground(const RectF& w, float pageShift) {
+void DrawBackground(const RectF& w, float pageShift, float seasonT) {
     Ui& ui = g.ui;
     if (g.backdrop == Backdrop::None) ui.g.Clear(ui.pal.baseOpaque);
     else {
@@ -115,6 +115,22 @@ void DrawBackground(const RectF& w, float pageShift) {
     ui.g.RadialGlow(w.x + w.w * (0.12f + 0.05f * pageShift), w.y + w.h * 0.10f, w.w * 0.42f, w.h * 0.55f, WithAlpha(ui.pal.aurora[0], a));
     ui.g.RadialGlow(w.x + w.w * (0.95f - 0.04f * pageShift), w.y + w.h * (0.35f + 0.06f * pageShift), w.w * 0.38f, w.h * 0.6f, WithAlpha(ui.pal.aurora[1], a * 0.9f));
     ui.g.RadialGlow(w.x + w.w * (0.45f + 0.08f * pageShift), w.y + w.h * 1.05f, w.w * 0.5f, w.h * 0.45f, WithAlpha(ui.pal.aurora[2], a * 0.8f));
+    // Botanical shadows of the season in two corners; they cross-fade with the season palette
+    // and drift a few DIPs with the page, like the aurora.
+    // Light theme: the text tone tinted by the season; dark theme: a deeper shade, so they stay shadows.
+    D2D1_COLOR_F onLight = LerpColor(ui.pal.text, ui.pal.accent, 0.3f), onDark = LerpColor(D2D1::ColorF(0, 0, 0), ui.pal.accent, 0.12f);
+    onLight.a = 0.11f; onDark.a = 0.30f;
+    D2D1_COLOR_F leaf = LerpColor(onLight, onDark, ui.dark);
+    leaf.a *= g.active ? 1.f : 0.75f;
+    float s = std::min(w.w, w.h), dx = 6.f * pageShift;
+    auto sprays = [&](Season se, float k) {
+        if (k <= 0.01f) return;
+        D2D1_COLOR_F c = WithAlpha(leaf, k);
+        ui.g.Foliage((int)se, 0, w.r() + dx, w.y, s * 0.78f, true, false, c, 10.f, 16.f);
+        ui.g.Foliage((int)se, 1, w.x - dx, w.b(), s * 0.62f, false, true, c, 10.f, 16.f);
+    };
+    if (g.seasonFrom != g.season) sprays(g.seasonFrom, 1.f - seasonT);
+    sprays(g.season, g.seasonFrom != g.season ? seasonT : 1.f);
 }
 
 void DrawCaption(const RectF& w) {
@@ -229,7 +245,7 @@ void Frame() {
     D2D1_SIZE_F sz = g.gfx.dc()->GetSize();
     RectF w{ 0, 0, sz.width, sz.height };
     float shift = ui.Anim(MakeId("aurora"), (float)g.page, 3.f);
-    DrawBackground(w, shift);
+    DrawBackground(w, shift, st);
 
     const float capH = 44, railW = 84;
     RectF rail{ 0, capH, railW, w.h - capH };

@@ -36,6 +36,10 @@ public:
     // (sx < 0 shows the back), `back` darkens it as it turns over.
     struct LeafXf { float cx, cy, len, psiDeg, sx, sy, skew, alpha, back, shadowR; };
     void SeasonLeaf(int season, const LeafXf& x);
+    // Botanical shadow of the window background, one theme per season (0 spring .. 3 winter),
+    // two compositions (variant 0/1) growing from the corner (ox, oy) towards +x/+y, `size` DIPs;
+    // flipX/flipY mirror it into the other corners. Baked once per device as two alpha masks.
+    void Foliage(int season, int variant, float ox, float oy, float size, bool flipX, bool flipY, D2D1_COLOR_F c, float shadowDx, float shadowDy);
     // Small particle shapes, unit size `s`: 0 petal, 1 four-point star, 2 leaflet.
     void FillParticle(int kind, float x, float y, float s, float rotDeg, float flipX, D2D1_COLOR_F c);
 
@@ -68,6 +72,9 @@ private:
     struct LeafArt { ComPtr<ID2D1Bitmap1> lit, back, shadowWide, shadowContact; };
     LeafArt leafArt_[4];               // device-dependent, rebuilt after device loss
     bool BakeLeaf(int season);
+    struct FoliageArt { ComPtr<ID2D1Bitmap1> crisp, soft; };
+    FoliageArt foliage_[4][2];         // device-dependent, baked on first use
+    bool BakeFoliage(int season, int variant);
     ComPtr<ID2D1Device> d2dDevice_;
     ComPtr<ID2D1DeviceContext> dc_;
     ComPtr<ID2D1Bitmap1> target_;
