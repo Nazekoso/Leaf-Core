@@ -119,6 +119,7 @@ bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, b
     }
     g.SetOpacity(o);
     if (focused) FocusRing(q, rad);
+    if (clicked) animating_ = true;   // the click changes state after this frame was built: draw once more
     return clicked;
 }
 
@@ -138,6 +139,7 @@ bool Ui::IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, boo
     g.Icon(icon, r, 14.f * s, WithAlpha(color, enabled ? 1.f : 0.4f));
     if (focused) FocusRing(r, rad);
     if (!tip.empty() && (hov || focused)) tips_.push_back({ id ^ 0x55, r, tip, false });
+    if (clicked) animating_ = true;
     return clicked;
 }
 
@@ -173,6 +175,7 @@ bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const Rect
     }
     g.SetOpacity(o);
     if (focused) FocusRing(box, rad);
+    if (clicked) animating_ = true;
     return clicked;
 }
 

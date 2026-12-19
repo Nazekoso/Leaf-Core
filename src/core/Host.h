@@ -31,6 +31,7 @@ public:
     virtual void OnShow() {}
     virtual bool Busy() const { return false; }      // an operation is running
     virtual const wchar_t* BusyText() const { return L""; }
+    virtual bool OnEscape() { return false; }        // true if the page used Esc (e.g. closed a dialog)
 };
 
 std::unique_ptr<Page> MakeCleanerPage();

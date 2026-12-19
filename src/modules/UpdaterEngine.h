@@ -42,4 +42,41 @@ UpgradeResult Upgrade(const Package& p, const std::function<void(const std::wstr
 
 std::wstring DescribeExit(DWORD code);
 
+// ---- Installed applications (Windows "Apps & features" list, read from the Registry) ----
+
+struct InstalledApp {
+    std::wstring name, publisher, version;
+    std::wstring uninstall;        // the app's own UninstallString (never the quiet one)
+    HKEY root = nullptr;           // where the entry lives, to check afterwards that it is gone
+    REGSAM view = 0;               // KEY_WOW64_64KEY / KEY_WOW64_32KEY
+    std::wstring subkey;           // under ...\CurrentVersion\Uninstall
+    bool essential = false;        // part of Windows: never offered for uninstall
+    std::wstring Key() const;      // stable identity, used to remember a block when there is no WinGet id
+};
+
+// Visible entries only (no system components, updates or child entries), sorted by name.
+std::vector<InstalledApp> ListInstalled();
+bool IsEssential(const std::wstring& name, const std::wstring& publisher);
+bool StillInstalled(const InstalledApp& a);
+
+// The installed entry an update belongs to: same name (WinGet may cut long names with "…"),
+// preferring the same version. -1 if none.
+int MatchApp(const Package& p, const std::vector<InstalledApp>& apps);
+
+// The command that opens the app's uninstaller with its own window: MSI entries are turned from
+// "/I{code}" (change/repair) into "/X{code}" (remove), which still shows Windows Installer's dialog.
+std::wstring UninstallCommand(const InstalledApp& a);
+// Splits a command line into program and arguments; accepts unquoted paths with spaces.
+bool SplitCommand(const std::wstring& cmd, std::wstring& file, std::wstring& args);
+
+struct UninstallResult {
+    bool started = false;
+    DWORD startError = 0;
+    DWORD exitCode = 0;
+    bool removed = false;          // the entry is gone from the Registry afterwards
+};
+// Runs the app's uninstaller visibly (it shows its own wizard and asks for elevation itself) and
+// waits for it. Never deletes files or Registry keys on its own.
+UninstallResult Uninstall(const InstalledApp& a);
+
 }

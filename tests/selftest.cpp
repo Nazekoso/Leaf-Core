@@ -210,6 +210,39 @@ static void TestKill() {
     CHECK(r.started && !r.timedOut && r.exitCode == 7);
 }
 
+static void TestUninstallHelpers() {
+    using namespace Updater;
+    std::wstring f, a;
+    CHECK(SplitCommand(L"\"C:\\Program Files\\7-Zip\\Uninstall.exe\"", f, a) && f == L"C:\\Program Files\\7-Zip\\Uninstall.exe" && a.empty());
+    CHECK(SplitCommand(L"C:\\Program Files (x86)\\App\\unins000.exe /LOG", f, a) && f == L"C:\\Program Files (x86)\\App\\unins000.exe" && a == L"/LOG");
+    CHECK(SplitCommand(L"MsiExec.exe /I{AAAA-BBBB}", f, a) && f == L"MsiExec.exe" && a == L"/I{AAAA-BBBB}");
+    CHECK(SplitCommand(L"\"C:\\a b\\setup.exe\" --uninstall --channel=stable", f, a) && f == L"C:\\a b\\setup.exe" && a == L"--uninstall --channel=stable");
+    CHECK(!SplitCommand(L"   ", f, a));
+    InstalledApp msi; msi.uninstall = L"MsiExec.exe /I{AAAA-BBBB}";
+    CHECK(UninstallCommand(msi) == L"MsiExec.exe /X{AAAA-BBBB}");   // remove, not change/repair
+    InstalledApp exe; exe.uninstall = L"\"C:\\Tools\\Install\\uninst.exe\" /I";
+    CHECK(UninstallCommand(exe) == exe.uninstall);                    // only msiexec is touched
+    CHECK(IsEssential(L"Microsoft Edge", L"Microsoft Corporation"));
+    CHECK(IsEssential(L"Microsoft Visual C++ 2022 X64 Minimum Runtime", L"Microsoft Corporation"));
+    CHECK(!IsEssential(L"Microsoft Teams", L"Microsoft Corporation"));
+    CHECK(!IsEssential(L"Windows Terminal Preview", L"Some Vendor"));
+    std::vector<InstalledApp> apps(3);
+    apps[0].name = L"AIDA64 Extreme v7.70"; apps[0].version = L"7.70";
+    apps[1].name = L"Eclipse Temurin JRE con Hotspot 21.0.12.1+1 (x64)"; apps[1].version = L"21.0.12.101";
+    apps[2].name = L"AIDA64 Extreme v7.70"; apps[2].version = L"7.71";
+    Package p; p.name = L"Eclipse Temurin JRE con Hotspot\x2026"; p.installed = L"21.0.12.101";
+    CHECK(MatchApp(p, apps) == 1);                                    // name cut by WinGet
+    p.name = L"AIDA64 Extreme v7.70"; p.installed = L"7.71";
+    CHECK(MatchApp(p, apps) == 2);                                    // same name: the version decides
+    p.name = L"Otra"; CHECK(MatchApp(p, apps) == -1);
+    // Read-only look at this PC's installed-apps list: nothing is run or removed.
+    std::vector<InstalledApp> real = ListInstalled();
+    CHECK(!real.empty());
+    CHECK(real.empty() || StillInstalled(real.front()));
+    bool keys = true; for (auto& x : real) keys = keys && !x.subkey.empty() && !x.name.empty();
+    CHECK(keys);
+}
+
 static void TestLang() {
     using namespace Lang;
     for (Id id : { En, Fr, De }) CHECK(MissingRows(id) == 0);   // empty text or placeholders that differ from Spanish
@@ -258,6 +291,7 @@ int wmain() {
     TestPercent();
     TestWingetParse();
     TestLang();
+    TestUninstallHelpers();
     TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

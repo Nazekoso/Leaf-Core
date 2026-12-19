@@ -1,6 +1,8 @@
 ﻿#include "UpdaterEngine.h"
 #include "../core/Lang.h"
 #include "../core/Sys.h"
+#include <shellapi.h>
+#include <algorithm>
 
 namespace Updater {
 
@@ -141,6 +143,164 @@ std::wstring DescribeExit(DWORD code) {   // text only: in the interface languag
     }
     wchar_t b[32]; swprintf_s(b, L"0x%08X", code);
     return Lang::Fmt(T(L"Error {0}"), { b });
+}
+
+// ---- Installed applications ----
+
+namespace {
+const wchar_t kUninstallKey[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+
+std::wstring ReadStr(HKEY k, const wchar_t* name) {
+    wchar_t buf[2048]; DWORD type = 0, size = sizeof(buf) - sizeof(wchar_t);
+    if (RegQueryValueExW(k, name, nullptr, &type, (BYTE*)buf, &size) != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) return L"";
+    buf[size / sizeof(wchar_t)] = 0;
+    return Trim(buf);
+}
+DWORD ReadDword(HKEY k, const wchar_t* name) {
+    DWORD v = 0, type = 0, size = sizeof(v);
+    return RegQueryValueExW(k, name, nullptr, &type, (BYTE*)&v, &size) == ERROR_SUCCESS && type == REG_DWORD ? v : 0;
+}
+std::wstring Lower(std::wstring s) { for (auto& c : s) c = (wchar_t)towlower(c); return s; }
+bool StartsWith(const std::wstring& s, const std::wstring& p) { return s.compare(0, p.size(), p) == 0; }
+}
+
+std::wstring InstalledApp::Key() const {
+    return std::wstring(root == HKEY_CURRENT_USER ? L"arp:user\\" : view == KEY_WOW64_32KEY ? L"arp:x86\\" : L"arp:x64\\") + subkey;
+}
+
+bool IsEssential(const std::wstring& name, const std::wstring& publisher) {
+    std::wstring n = Lower(name), p = Lower(publisher);
+    if (p.find(L"microsoft") == std::wstring::npos) return false;
+    for (const wchar_t* e : { L"microsoft edge", L"windows ", L"microsoft update health", L"microsoft .net", L"microsoft visual c++",
+                              L"microsoft windows desktop runtime", L"microsoft asp.net core", L"microsoft gameinput", L"update for " })
+        if (StartsWith(n, e)) return true;
+    return false;
+}
+
+std::vector<InstalledApp> ListInstalled() {
+    std::vector<InstalledApp> out;
+    struct Src { HKEY root; REGSAM view; } srcs[] = { { HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY }, { HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY }, { HKEY_CURRENT_USER, 0 } };
+    for (auto& src : srcs) {
+        HKEY base;
+        if (RegOpenKeyExW(src.root, kUninstallKey, 0, KEY_READ | src.view, &base) != ERROR_SUCCESS) continue;
+        wchar_t sub[256];
+        for (DWORD i = 0;; ++i) {
+            DWORD len = 256;
+            LONG e = RegEnumKeyExW(base, i, sub, &len, nullptr, nullptr, nullptr, nullptr);
+            if (e == ERROR_NO_MORE_ITEMS) break;
+            if (e != ERROR_SUCCESS) continue;
+            HKEY k;
+            if (RegOpenKeyExW(base, sub, 0, KEY_READ | src.view, &k) != ERROR_SUCCESS) continue;
+            InstalledApp a;
+            a.name = ReadStr(k, L"DisplayName");
+            a.publisher = ReadStr(k, L"Publisher");
+            a.version = ReadStr(k, L"DisplayVersion");
+            a.uninstall = ReadStr(k, L"UninstallString");
+            // Same rules as Windows' own list: hidden components, patches and child entries stay out.
+            bool hidden = ReadDword(k, L"SystemComponent") == 1 || !ReadStr(k, L"ParentKeyName").empty() ||
+                          ReadStr(k, L"ReleaseType") == L"Update" || ReadStr(k, L"ReleaseType") == L"Hotfix" || ReadStr(k, L"ReleaseType") == L"Security Update";
+            RegCloseKey(k);
+            if (a.name.empty() || hidden) continue;
+            a.root = src.root; a.view = src.view; a.subkey = sub;
+            a.essential = IsEssential(a.name, a.publisher);
+            bool dup = false;
+            for (auto& o : out) if (o.name == a.name && o.version == a.version) { dup = true; break; }
+            if (!dup) out.push_back(std::move(a));
+        }
+        RegCloseKey(base);
+    }
+    std::sort(out.begin(), out.end(), [](const InstalledApp& x, const InstalledApp& y) { return _wcsicmp(x.name.c_str(), y.name.c_str()) < 0; });
+    return out;
+}
+
+bool StillInstalled(const InstalledApp& a) {
+    HKEY k;
+    std::wstring path = std::wstring(kUninstallKey) + L"\\" + a.subkey;
+    if (RegOpenKeyExW(a.root, path.c_str(), 0, KEY_READ | a.view, &k) != ERROR_SUCCESS) return false;
+    RegCloseKey(k);
+    return true;
+}
+
+int MatchApp(const Package& p, const std::vector<InstalledApp>& apps) {
+    std::wstring n = Trim(p.name);
+    bool cut = !n.empty() && n.back() == L'\x2026';
+    if (cut) n = Trim(n.substr(0, n.size() - 1));
+    if (n.empty()) return -1;
+    int best = -1;
+    for (size_t i = 0; i < apps.size(); ++i) {
+        const std::wstring& a = apps[i].name;
+        if (!(cut ? StartsWith(Lower(a), Lower(n)) : _wcsicmp(a.c_str(), n.c_str()) == 0)) continue;
+        if (apps[i].version == p.installed) return (int)i;
+        if (best < 0) best = (int)i;
+    }
+    return best;
+}
+
+std::wstring UninstallCommand(const InstalledApp& a) {
+    std::wstring c = a.uninstall, l = Lower(c);
+    size_t m = l.find(L"msiexec");
+    if (m != std::wstring::npos) {
+        size_t i = l.find(L"/i", m);
+        if (i != std::wstring::npos && i + 2 < l.size() && (l[i + 2] == L'{' || l[i + 2] == L' ')) c[i + 1] = L'X';
+    }
+    return c;
+}
+
+bool SplitCommand(const std::wstring& cmd0, std::wstring& file, std::wstring& args) {
+    std::wstring cmd = Trim(cmd0);
+    file.clear(); args.clear();
+    if (cmd.empty()) return false;
+    if (cmd[0] == L'"') {
+        size_t q = cmd.find(L'"', 1);
+        if (q == std::wstring::npos) return false;
+        file = cmd.substr(1, q - 1);
+        args = Trim(cmd.substr(q + 1));
+    } else {
+        // Unquoted: the program ends at the first ".exe" followed by a space or the end.
+        std::wstring l = Lower(cmd);
+        size_t e = l.find(L".exe");
+        while (e != std::wstring::npos && e + 4 < l.size() && l[e + 4] != L' ') e = l.find(L".exe", e + 4);
+        if (e == std::wstring::npos) {
+            size_t sp = cmd.find(L' ');
+            file = cmd.substr(0, sp);
+            if (sp != std::wstring::npos) args = Trim(cmd.substr(sp + 1));
+        } else {
+            file = cmd.substr(0, e + 4);
+            args = Trim(cmd.substr(e + 4));
+        }
+    }
+    return !file.empty();
+}
+
+UninstallResult Uninstall(const InstalledApp& a) {
+    UninstallResult r;
+    std::wstring file, args;
+    if (a.essential || !SplitCommand(UninstallCommand(a), file, args)) { r.startError = ERROR_INVALID_PARAMETER; return r; }
+#ifdef WT_TEST_HOOKS
+    // UI tests: walk the whole flow without running any uninstaller.
+    wchar_t dry[8];
+    if (GetEnvironmentVariableW(L"WT_TEST_UNINSTALL_DRYRUN", dry, 8)) { Sleep(1500); r.started = true; r.exitCode = 1602; r.removed = false; return r; }
+#endif
+    wchar_t expanded[2048];
+    if (ExpandEnvironmentStringsW(file.c_str(), expanded, 2048)) file = expanded;
+    SHELLEXECUTEINFOW sei{ sizeof(sei) };
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    sei.lpFile = file.c_str();
+    sei.lpParameters = args.empty() ? nullptr : args.c_str();
+    sei.nShow = SW_SHOWNORMAL;   // the uninstaller shows its own window: never a silent removal
+    if (!ShellExecuteExW(&sei)) { r.startError = GetLastError(); return r; }
+    r.started = true;
+    if (sei.hProcess) {
+        WaitForSingleObject(sei.hProcess, INFINITE);
+        GetExitCodeProcess(sei.hProcess, &r.exitCode);
+        CloseHandle(sei.hProcess);
+    }
+    // Many uninstallers hand over to a copy of themselves and exit at once: give the real one time
+    // to finish before deciding.
+    // A non-zero exit (cancelled, failed) ends the wait at once.
+    for (int i = 0; r.exitCode == 0 && i < 60 && StillInstalled(a); ++i) Sleep(1000);
+    r.removed = !StillInstalled(a);
+    return r;
 }
 
 }

@@ -134,20 +134,11 @@ Deteniendo...|Stopping...|Arrêt...|Wird gestoppt...
 Detener tras la actual|Stop after current|Arrêter après l'actuelle|Nach dem aktuellen stoppen
 Cancelando...|Cancelling...|Annulation...|Wird abgebrochen...
 Cancelar|Cancel|Annuler|Abbrechen
-Detiene WinGet y el instalador en curso inmediatamente y no procesa el resto de la cola.|Stops WinGet and the running installer immediately and skips the rest of the queue.|Arrête immédiatement WinGet et le programme d'installation en cours, sans traiter le reste de la file.|Stoppt WinGet und den laufenden Installer sofort und verarbeitet den Rest der Warteschlange nicht.
-Vuelve a buscar y actualiza una a una todas las aplicaciones no excluidas.|Searches again and updates every non-excluded app one by one.|Relance la recherche et met à jour une par une toutes les applications non exclues.|Sucht erneut und aktualisiert alle nicht ausgeschlossenen Apps nacheinander.
 Cerrar aviso|Dismiss notice|Fermer l'avis|Hinweis schließen
-WinGet no está disponible en este equipo|WinGet is not available on this PC|WinGet n'est pas disponible sur cet ordinateur|WinGet ist auf diesem PC nicht verfügbar
-Instala \"Instalador de aplicaciones\" desde Microsoft Store para usar el Updater. Limpieza y Reparar siguen funcionando con normalidad.|Install \"App Installer\" from the Microsoft Store to use the Updater. Cleanup and Repair keep working normally.|Installez \"Programme d'installation d'application\" depuis le Microsoft Store pour utiliser les mises à jour. Nettoyage et Réparer fonctionnent normalement.|Installiere \"App-Installer\" aus dem Microsoft Store, um Updates zu nutzen. Bereinigung und Reparatur funktionieren weiterhin normal.
-WinGet no pudo consultar las actualizaciones|WinGet could not check for updates|WinGet n'a pas pu rechercher les mises à jour|WinGet konnte keine Updates abfragen
 Todo está al día|Everything is up to date|Tout est à jour|Alles ist aktuell
-WinGet no ha encontrado actualizaciones disponibles.|WinGet found no available updates.|WinGet n'a trouvé aucune mise à jour disponible.|WinGet hat keine verfügbaren Updates gefunden.
 Buscando actualizaciones...|Searching for updates...|Recherche de mises à jour...|Suche nach Updates...
-Gestiona las actualizaciones de tus aplicaciones con WinGet.|Manage your app updates with WinGet.|Gérez les mises à jour de vos applications avec WinGet.|Verwalte die Updates deiner Apps mit WinGet.
  actualización disponible| update available| mise à jour disponible| Update verfügbar
  actualizaciones disponibles| updates available| mises à jour disponibles| Updates verfügbar
- excluida| excluded| exclue| ausgeschlossen
- excluidas| excluded| exclues| ausgeschlossen
 Actualizando aplicación...|Updating app...|Mise à jour de l'application...|App wird aktualisiert...
 Seleccionar {0}|Select {0}|Sélectionner {0}|{0} auswählen
 Sin información suficiente|Not enough information|Informations insuffisantes|Zu wenige Informationen
@@ -155,32 +146,16 @@ Actualizando|Updating|Mise à jour|Wird aktualisiert
 Actualizada|Updated|Mise à jour|Aktualisiert
 Fallida|Failed|Échec|Fehlgeschlagen
 Cancelada|Cancelled|Annulée|Abgebrochen
-Excluida|Excluded|Exclue|Ausgeschlossen
 Disponible|Available|Disponible|Verfügbar
-El identificador de WinGet de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente.|This package's WinGet ID could not be read in full.\nFor safety it will not be updated automatically.|L'identifiant WinGet de ce paquet n'a pas pu être lu en entier.\nPar sécurité, il ne sera pas mis à jour automatiquement.|Die WinGet-ID dieses Pakets konnte nicht vollständig gelesen werden.\nAus Sicherheitsgründen wird es nicht automatisch aktualisiert.
-Excluida de las actualizaciones. Pulsa para permitirla.|Excluded from updates. Press to allow it.|Exclue des mises à jour. Appuyez pour l'autoriser.|Von Updates ausgeschlossen. Drücken, um sie zuzulassen.
-Excluir de futuras actualizaciones|Exclude from future updates|Exclure des prochaines mises à jour|Von künftigen Updates ausschließen
-Permitir actualizaciones de {0}|Allow updates for {0}|Autoriser les mises à jour de {0}|Updates für {0} zulassen
-Excluir de las actualizaciones: {0}|Exclude from updates: {0}|Exclure des mises à jour : {0}|Von Updates ausschließen: {0}
-Identificador {0}. Versión instalada {1}, disponible {2}.|ID {0}. Installed version {1}, available {2}.|Identifiant {0}. Version installée {1}, disponible {2}.|ID {0}. Installierte Version {1}, verfügbar {2}.
-Origen {0}.|Source {0}.|Source {0}.|Quelle {0}.
 Sin información suficiente: no se actualizará automáticamente.|Not enough information: it will not be updated automatically.|Informations insuffisantes : pas de mise à jour automatique.|Zu wenige Informationen: wird nicht automatisch aktualisiert.
-Excluida de las actualizaciones.|Excluded from updates.|Exclue des mises à jour.|Von Updates ausgeschlossen.
 En cola.|Queued.|En file d'attente.|In Warteschlange.
 Actualizando.|Updating.|Mise à jour en cours.|Wird aktualisiert.
 Actualizada.|Updated.|Mise à jour effectuée.|Aktualisiert.
 Fallida: {0}|Failed: {0}|Échec : {0}|Fehlgeschlagen: {0}
 Cancelada: {0}|Cancelled: {0}|Annulée : {0}|Abgebrochen: {0}
-No se pudo guardar la lista de exclusiones en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada.|The exclusion list could not be saved in %LOCALAPPDATA%\\LeafCore. Nothing was changed.|Impossible d'enregistrer la liste d'exclusions dans %LOCALAPPDATA%\\LeafCore. Rien n'a été modifié.|Die Ausschlussliste konnte nicht in %LOCALAPPDATA%\\LeafCore gespeichert werden. Es wurde nichts geändert.
 Búsqueda cancelada.|Search cancelled.|Recherche annulée.|Suche abgebrochen.
-WinGet no respondió en 5 minutos y se ha detenido. Prueba a buscar de nuevo.|WinGet did not respond within 5 minutes and was stopped. Try searching again.|WinGet n'a pas répondu en 5 minutes et a été arrêté. Relancez la recherche.|WinGet hat 5 Minuten lang nicht reagiert und wurde gestoppt. Versuche es erneut.
-No se pudo ejecutar winget.exe (error {0}).|winget.exe could not be run (error {0}).|Impossible d'exécuter winget.exe (erreur {0}).|winget.exe konnte nicht ausgeführt werden (Fehler {0}).
 No hay actualizaciones disponibles.|No updates available.|Aucune mise à jour disponible.|Keine Updates verfügbar.
-No hay actualizaciones permitidas: todas las aplicaciones con actualización están excluidas o sin información suficiente.|No allowed updates: every app with an update is excluded or lacks information.|Aucune mise à jour autorisée : toutes les applications concernées sont exclues ou sans informations suffisantes.|Keine erlaubten Updates: Alle Apps mit Update sind ausgeschlossen oder haben zu wenige Informationen.
-Cancelada: WinGet y el instalador se han detenido|Cancelled: WinGet and the installer were stopped|Annulée : WinGet et le programme d'installation ont été arrêtés|Abgebrochen: WinGet und der Installer wurden gestoppt
-Sin respuesta en 30 minutos: WinGet se ha detenido|No response in 30 minutes: WinGet was stopped|Aucune réponse en 30 minutes : WinGet a été arrêté|Keine Antwort in 30 Minuten: WinGet wurde gestoppt
 Actualizada correctamente|Updated successfully|Mise à jour réussie|Erfolgreich aktualisiert
-No se pudo ejecutar winget (error {0})|winget could not be run (error {0})|Impossible d'exécuter winget (erreur {0})|winget konnte nicht ausgeführt werden (Fehler {0})
  aplicación actualizada| app updated| application mise à jour| App aktualisiert
  aplicaciones actualizadas| apps updated| applications mises à jour| Apps aktualisiert
  fallida| failed| en échec| fehlgeschlagen
@@ -189,7 +164,6 @@ No se pudo ejecutar winget (error {0})|winget could not be run (error {0})|Impos
  canceladas| cancelled| annulées| abgebrochen
  sin procesar (cancelado)| not processed (cancelled)| non traitées (annulé)| nicht verarbeitet (abgebrochen)
  sin procesar (detenido)| not processed (stopped)| non traitées (arrêté)| nicht verarbeitet (gestoppt)
-Actualización de aplicaciones con WinGet|App updates with WinGet|Mise à jour des applications avec WinGet|App-Updates mit WinGet
 Búsqueda de actualizaciones|Update search|Recherche de mises à jour|Suche nach Updates
 Página actual|Current page|Page actuelle|Aktuelle Seite
 Comando original del BAT|Original BAT command|Commande BAT d'origine|Ursprünglicher BAT-Befehl
@@ -220,6 +194,57 @@ Analiza a fondo el almacén de componentes en busca de daños.|Scans the compone
 Analizando la imagen del sistema...|Analyzing the system image...|Analyse de l'image système...|Systemabbild wird analysiert...
 Repara la imagen del sistema (puede usar Windows Update).|Repairs the system image (may use Windows Update).|Répare l'image système (peut utiliser Windows Update).|Repariert das Systemabbild (kann Windows Update verwenden).
 Reparando imagen del sistema...|Repairing system image...|Réparation de l'image système...|Systemabbild wird repariert...
+Detiene la actualización en curso inmediatamente y no procesa el resto de la cola.|Stops the running update immediately and skips the rest of the queue.|Arrête immédiatement la mise à jour en cours, sans traiter le reste de la file.|Stoppt das laufende Update sofort und verarbeitet den Rest der Warteschlange nicht.
+Vuelve a buscar y actualiza una a una todas las aplicaciones no bloqueadas.|Searches again and updates every unblocked app one by one.|Relance la recherche et met à jour une par une toutes les applications non bloquées.|Sucht erneut und aktualisiert alle nicht gesperrten Apps nacheinander.
+No se pueden buscar actualizaciones|Updates cannot be searched|Impossible de rechercher les mises à jour|Updates können nicht gesucht werden
+Instala \"Instalador de aplicaciones\" desde Microsoft Store. Todas las apps, Limpieza y Reparar siguen funcionando con normalidad.|Install \"App Installer\" from the Microsoft Store. All apps, Cleanup and Repair keep working normally.|Installez \"Programme d'installation d'application\" depuis le Microsoft Store. Toutes les applis, Nettoyage et Réparer fonctionnent normalement.|Installiere \"App-Installer\" aus dem Microsoft Store. Alle Apps, Bereinigung und Reparatur funktionieren weiterhin normal.
+No se pudieron consultar las actualizaciones|Updates could not be checked|Impossible de vérifier les mises à jour|Updates konnten nicht abgefragt werden
+ aplicación instalada| app installed| application installée| App installiert
+ aplicaciones instaladas| apps installed| applications installées| Apps installiert
+ con actualización| with an update| avec mise à jour| mit Update
+ con actualizaciones| with updates| avec mises à jour| mit Updates
+ bloqueada| blocked| bloquée| gesperrt
+ bloqueadas| blocked| bloquées| gesperrt
+Gestiona las actualizaciones de tus aplicaciones.|Manage your app updates.|Gérez les mises à jour de vos applications.|Verwalte die Updates deiner Apps.
+Con actualización|With update|Avec mise à jour|Mit Update
+Todas las apps|All apps|Toutes les applis|Alle Apps
+Actualizar|Update|Mettre à jour|Aktualisieren
+Desbloquear|Unblock|Débloquer|Entsperren
+Bloquear|Block|Bloquer|Sperren
+Desinstalar|Uninstall|Désinstaller|Deinstallieren
+Actualizar {0}|Update {0}|Mettre à jour {0}|{0} aktualisieren
+Desinstalar {0}|Uninstall {0}|Désinstaller {0}|{0} deinstallieren
+Desbloquear {0}|Unblock {0}|Débloquer {0}|{0} entsperren
+Bloquear {0}|Block {0}|Bloquer {0}|{0} sperren
+Leaf Core volverá a proponer sus actualizaciones.|Leaf Core will offer its updates again.|Leaf Core proposera à nouveau ses mises à jour.|Leaf Core schlägt seine Updates wieder vor.
+La aplicación sigue en la lista, pero Leaf Core deja de proponer sus actualizaciones.|The app stays in the list, but Leaf Core stops offering its updates.|L'application reste dans la liste, mais Leaf Core ne propose plus ses mises à jour.|Die App bleibt in der Liste, aber Leaf Core schlägt keine Updates mehr dafür vor.
+El identificador de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente.|This package's ID could not be read in full.\nFor safety it will not be updated automatically.|L'identifiant de ce paquet n'a pas pu être lu en entier.\nPar sécurité, il ne sera pas mis à jour automatiquement.|Die ID dieses Pakets konnte nicht vollständig gelesen werden.\nAus Sicherheitsgründen wird es nicht automatisch aktualisiert.
+Desinstalando|Uninstalling|Désinstallation|Wird deinstalliert
+Bloqueada|Blocked|Bloquée|Gesperrt
+Al día|Up to date|À jour|Aktuell
+Versión instalada {0}, disponible {1}.|Installed version {0}, available {1}.|Version installée {0}, disponible {1}.|Installierte Version {0}, verfügbar {1}.
+Versión instalada {0}.|Installed version {0}.|Version installée {0}.|Installierte Version {0}.
+Fabricante {0}.|Publisher {0}.|Éditeur {0}.|Herausgeber {0}.
+Bloqueada: Leaf Core no propone sus actualizaciones.|Blocked: Leaf Core does not offer its updates.|Bloquée : Leaf Core ne propose pas ses mises à jour.|Gesperrt: Leaf Core schlägt keine Updates dafür vor.
+Desinstalando.|Uninstalling.|Désinstallation en cours.|Wird deinstalliert.
+¿Desinstalar {0}?|Uninstall {0}?|Désinstaller {0} ?|{0} deinstallieren?
+Se abrirá el desinstalador de la aplicación con su propio asistente. Sigue sus pasos para terminar. Leaf Core no borra archivos ni claves del Registro por su cuenta.|The app's uninstaller will open with its own wizard. Follow its steps to finish. Leaf Core does not delete files or Registry keys on its own.|Le programme de désinstallation de l'application s'ouvrira avec son propre assistant. Suivez ses étapes pour terminer. Leaf Core ne supprime ni fichiers ni clés du Registre de lui-même.|Das Deinstallationsprogramm der App öffnet sich mit seinem eigenen Assistenten. Folge seinen Schritten. Leaf Core löscht selbst keine Dateien oder Registrierungsschlüssel.
+Desinstalador abierto: sigue sus pasos para terminar.|Uninstaller open: follow its steps to finish.|Programme de désinstallation ouvert : suivez ses étapes.|Deinstallationsprogramm geöffnet: Folge seinen Schritten.
+Abriendo el desinstalador de {0}|Opening the uninstaller for {0}|Ouverture du programme de désinstallation de {0}|Deinstallationsprogramm von {0} wird geöffnet
+{0} se ha desinstalado.|{0} was uninstalled.|{0} a été désinstallé.|{0} wurde deinstalliert.
+No se pudo abrir el desinstalador de {0} (error {1}).|The uninstaller for {0} could not be opened (error {1}).|Impossible d'ouvrir le programme de désinstallation de {0} (erreur {1}).|Das Deinstallationsprogramm von {0} konnte nicht geöffnet werden (Fehler {1}).
+Desinstalación de {0} cancelada: la aplicación sigue instalada.|Uninstall of {0} cancelled: the app is still installed.|Désinstallation de {0} annulée : l'application est toujours installée.|Deinstallation von {0} abgebrochen: Die App ist weiterhin installiert.
+El desinstalador de {0} terminó con el código {1}: la aplicación sigue instalada.|The uninstaller for {0} ended with code {1}: the app is still installed.|Le programme de désinstallation de {0} s'est terminé avec le code {1} : l'application est toujours installée.|Das Deinstallationsprogramm von {0} endete mit Code {1}: Die App ist weiterhin installiert.
+{0} sigue instalada. Si el desinstalador sigue abierto, termina sus pasos y pulsa Buscar de nuevo.|{0} is still installed. If the uninstaller is still open, finish its steps and press Search again.|{0} est toujours installé. Si le programme de désinstallation est encore ouvert, terminez ses étapes et appuyez sur Rechercher à nouveau.|{0} ist weiterhin installiert. Ist das Deinstallationsprogramm noch offen, schließe es ab und drücke Erneut suchen.
+No se pudo guardar la lista de bloqueos en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada.|The block list could not be saved in %LOCALAPPDATA%\\LeafCore. Nothing was changed.|Impossible d'enregistrer la liste de blocage dans %LOCALAPPDATA%\\LeafCore. Rien n'a été modifié.|Die Sperrliste konnte nicht in %LOCALAPPDATA%\\LeafCore gespeichert werden. Es wurde nichts geändert.
+La búsqueda no respondió en 5 minutos y se ha detenido. Prueba a buscar de nuevo.|The search did not respond within 5 minutes and was stopped. Try searching again.|La recherche n'a pas répondu en 5 minutes et a été arrêtée. Relancez la recherche.|Die Suche hat 5 Minuten lang nicht reagiert und wurde gestoppt. Versuche es erneut.
+No se pudo iniciar la búsqueda (error {0}).|The search could not start (error {0}).|Impossible de lancer la recherche (erreur {0}).|Die Suche konnte nicht starten (Fehler {0}).
+No hay actualizaciones permitidas: todas las aplicaciones con actualización están bloqueadas o sin información suficiente.|No allowed updates: every app with an update is blocked or lacks information.|Aucune mise à jour autorisée : toutes les applications concernées sont bloquées ou sans informations suffisantes.|Keine erlaubten Updates: Alle Apps mit Update sind gesperrt oder haben zu wenige Informationen.
+Cancelada: la actualización y su instalador se han detenido|Cancelled: the update and its installer were stopped|Annulée : la mise à jour et son programme d'installation ont été arrêtés|Abgebrochen: Update und Installer wurden gestoppt
+Sin respuesta en 30 minutos: la actualización se ha detenido|No response in 30 minutes: the update was stopped|Aucune réponse en 30 minutes : la mise à jour a été arrêtée|Keine Antwort in 30 Minuten: Das Update wurde gestoppt
+No se pudo iniciar la actualización (error {0})|The update could not start (error {0})|Impossible de lancer la mise à jour (erreur {0})|Das Update konnte nicht starten (Fehler {0})
+Desinstalación de una aplicación|App uninstall|Désinstallation d'une application|Deinstallation einer App
+Actualización de aplicaciones|App updates|Mise à jour des applications|App-Updates
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

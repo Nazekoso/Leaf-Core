@@ -353,6 +353,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_TAB) { (GetKeyState(VK_SHIFT) < 0 ? g.ui.keyShiftTab : g.ui.keyTab) = true; g.needFrame = true; }
         else if (wp == VK_RETURN || wp == VK_SPACE) { g.ui.keyActivate = true; g.needFrame = true; }
         else if (GetKeyState(VK_CONTROL) < 0 && wp >= '1' && wp <= '3') ShowPage((int)(wp - '1'));
+        else if (wp == VK_ESCAPE && g.pages[g.page]->OnEscape()) g.needFrame = true;   // a page dialog closes first
         else if (wp == VK_ESCAPE && g.page == PageSettings) ShowPage(g.prevPage);   // Esc leaves Ajustes
         return 0;
     case WM_SETCURSOR:

@@ -112,7 +112,7 @@ IdSet LoadExclusions() {
 bool SaveExclusions(const IdSet& ids) {
     std::wstring d = Dir();
     if (d.empty()) return false;
-    std::wstring text = L"# Leaf Core: WinGet package IDs excluded from updates\n";
+    std::wstring text = L"# Leaf Core: apps blocked from updates (WinGet ids, or arp:... for apps without one)\n";
     for (auto& id : ids) text += id + L"\n";
     return WriteFileAtomic(d + L"\\exclusions.txt", text);
 }
