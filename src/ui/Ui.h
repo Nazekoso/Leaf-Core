@@ -28,7 +28,7 @@ enum class BtnStyle { Primary, Secondary, Subtle, Danger };
 
 // Accessibility description of one widget, rebuilt every frame and exposed to
 // UI Automation (Narrator) by Access.cpp.
-enum class AccRole { Button, CheckBox, Text, Tab };
+enum class AccRole { Button, CheckBox, Text, Tab, Radio };   // Radio: one choice of a group, `selected` marks it
 struct AccNode {
     Id id = 0;
     AccRole role = AccRole::Text;

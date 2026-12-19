@@ -30,7 +30,7 @@ UiaRect ToScreen(const RectF& r) {
 class Root;
 Root* g_root = nullptr;
 
-class Elem : public IRawElementProviderSimple, public IRawElementProviderFragment, public IInvokeProvider, public IToggleProvider {
+class Elem : public IRawElementProviderSimple, public IRawElementProviderFragment, public IInvokeProvider, public IToggleProvider, public ISelectionItemProvider {
 public:
     explicit Elem(Id id) : id_(id) {}
     Id id() const { return id_; }
@@ -44,6 +44,7 @@ public:
         else if (riid == __uuidof(IRawElementProviderFragment)) *ppv = static_cast<IRawElementProviderFragment*>(this);
         else if (riid == __uuidof(IInvokeProvider)) *ppv = static_cast<IInvokeProvider*>(this);
         else if (riid == __uuidof(IToggleProvider)) *ppv = static_cast<IToggleProvider*>(this);
+        else if (riid == __uuidof(ISelectionItemProvider)) *ppv = static_cast<ISelectionItemProvider*>(this);
         else { *ppv = nullptr; return E_NOINTERFACE; }
         AddRef();
         return S_OK;
@@ -57,6 +58,7 @@ public:
         if (!n) return UIA_E_ELEMENTNOTAVAILABLE;
         if (pid == UIA_InvokePatternId && (n->role == AccRole::Button || n->role == AccRole::Tab)) *r = static_cast<IInvokeProvider*>(this);
         else if (pid == UIA_TogglePatternId && n->role == AccRole::CheckBox) *r = static_cast<IToggleProvider*>(this);
+        else if (pid == UIA_SelectionItemPatternId && n->role == AccRole::Radio) *r = static_cast<ISelectionItemProvider*>(this);
         if (*r) AddRef();
         return S_OK;
     }
@@ -70,7 +72,7 @@ public:
         case UIA_ControlTypePropertyId:
             v->vt = VT_I4;
             v->lVal = n->role == AccRole::Button ? UIA_ButtonControlTypeId : n->role == AccRole::CheckBox ? UIA_CheckBoxControlTypeId
-                    : n->role == AccRole::Tab ? UIA_TabItemControlTypeId : UIA_TextControlTypeId;
+                    : n->role == AccRole::Tab ? UIA_TabItemControlTypeId : n->role == AccRole::Radio ? UIA_RadioButtonControlTypeId : UIA_TextControlTypeId;
             break;
         case UIA_NamePropertyId: str(n->name); break;
         case UIA_HelpTextPropertyId: str(n->help); break;
@@ -120,6 +122,17 @@ public:
         *r = n->toggled ? ToggleState_On : ToggleState_Off;
         return S_OK;
     }
+    // ISelectionItemProvider (radio choices): selecting activates the widget like a click.
+    IFACEMETHODIMP Select() override { return Activate(); }
+    IFACEMETHODIMP AddToSelection() override { return Activate(); }
+    IFACEMETHODIMP RemoveFromSelection() override { return UIA_E_INVALIDOPERATION; }
+    IFACEMETHODIMP get_IsSelected(BOOL* r) override {
+        const AccNode* n = FindNode(id_);
+        if (!n) return UIA_E_ELEMENTNOTAVAILABLE;
+        *r = n->selected;
+        return S_OK;
+    }
+    IFACEMETHODIMP get_SelectionContainer(IRawElementProviderSimple** r) override { *r = nullptr; return S_OK; }
 
 private:
     LONG ref_ = 1;
@@ -259,6 +272,13 @@ void AfterFrame() {
     g_lastFocus = f;
 
     for (auto& n : g_ui->acc) {
+        if (n.role == AccRole::Radio) {
+            auto it = g_lastToggle.find(n.id);
+            if (it != g_lastToggle.end() && !it->second && n.selected)
+                UiaRaiseAutomationEvent(g_root->Get(n.id), UIA_SelectionItem_ElementSelectedEventId);
+            g_lastToggle[n.id] = n.selected;
+            continue;
+        }
         if (n.role != AccRole::CheckBox) continue;
         auto it = g_lastToggle.find(n.id);
         if (it != g_lastToggle.end() && it->second != n.toggled) {

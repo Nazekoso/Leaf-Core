@@ -64,24 +64,38 @@ std::wstring Dir() {
     return dir;
 }
 
-std::wstring GetTheme() {
+std::wstring Get(const std::wstring& key) {
     std::wstring d = Dir();
     if (d.empty()) return {};
     std::wistringstream in(ReadFileUtf8(d + L"\\settings.ini"));
     for (std::wstring line; std::getline(in, line);) {
         line = Trim(line);
-        if (line.rfind(L"theme=", 0) == 0) {
-            std::wstring v = Trim(line.substr(6));
-            if (v == L"light" || v == L"dark") return v;
-        }
+        if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == L'=') return Trim(line.substr(key.size() + 1));
     }
     return {};
 }
 
-void SetTheme(const std::wstring& v) {
+bool Set(const std::wstring& key, const std::wstring& value) {
     std::wstring d = Dir();
-    if (!d.empty()) WriteFileAtomic(d + L"\\settings.ini", L"theme=" + v + L"\n");
+    if (d.empty()) return false;
+    // Rewrite settings.ini keeping every other line; an empty value removes the key.
+    std::wistringstream in(ReadFileUtf8(d + L"\\settings.ini"));
+    std::wstring out;
+    for (std::wstring line; std::getline(in, line);) {
+        std::wstring t = Trim(line);
+        if (t.empty() || (t.size() > key.size() && t.compare(0, key.size(), key) == 0 && t[key.size()] == L'=')) continue;
+        out += t + L"\n";
+    }
+    if (!value.empty()) out += key + L"=" + value + L"\n";
+    return WriteFileAtomic(d + L"\\settings.ini", out);
 }
+
+std::wstring GetTheme() {
+    std::wstring v = Get(L"theme");
+    return v == L"light" || v == L"dark" ? v : L"";
+}
+
+void SetTheme(const std::wstring& v) { Set(L"theme", v); }
 
 IdSet LoadExclusions() {
     IdSet ids;

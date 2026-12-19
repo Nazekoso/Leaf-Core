@@ -31,6 +31,7 @@ struct App {
     float dpi = 96.f;
     Backdrop backdrop = Backdrop::None;
     bool darkTarget = true;
+    Season season = Season::Summer, seasonFrom = Season::Summer;   // seasonFrom: palette being faded out
     bool active = true;
     int page = PageCleaner;
     std::unique_ptr<Page> pages[PageCount];
@@ -80,6 +81,16 @@ void SetTheme(bool dark, bool persist) {
     ApplyBackdrop();
     if (persist) Settings::SetTheme(dark ? L"dark" : L"light");
     g.needFrame = true;
+    g.ui.KeepAnimating();   // also when called mid-frame from the Ajustes page
+}
+
+void SetSeason(Season s) {
+    if (s == g.season) return;
+    g.seasonFrom = g.season;
+    g.season = s;
+    g.ui.AnimSet(MakeId("season-t"), 0.f);
+    Settings::Set(L"season", SeasonKey(s));
+    g.ui.KeepAnimating();   // may run mid-frame (keyboard / Narrator): make sure the cross-fade gets its next frame
 }
 
 // ---- Drawing ---------------------------------------------------------------
@@ -140,7 +151,7 @@ void DrawCaption(const RectF& w) {
 void DrawNav(const RectF& rail) {
     Ui& ui = g.ui;
     struct Item { const wchar_t* label; wchar_t glyph; } items[PageCount] = {
-        { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update } };
+        { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update }, { L"Ajustes", Glyph::Gear } };
     const float ih = 64, top = rail.y + 8;
     float selY = ui.Anim(MakeId("navsel"), top + g.page * (ih + 6), 16.f);
     RectF sel{ rail.x + 10, selY, rail.w - 20, ih };
@@ -192,7 +203,10 @@ void Frame() {
     if (!g.gfx.Begin(g.dpi)) return;
     ui.BeginFrame();
     ui.dark = ui.Anim(MakeId("theme-t"), g.darkTarget ? 1.f : 0.f, 6.f);
-    ui.pal = LerpPalette(LightPalette(), DarkPalette(), ui.dark);
+    float st = ui.Anim(MakeId("season-t"), 1.f, 6.f);   // season cross-fade
+    Palette light = LerpPalette(SeasonPalette(g.seasonFrom, false), SeasonPalette(g.season, false), st);
+    Palette dark = LerpPalette(SeasonPalette(g.seasonFrom, true), SeasonPalette(g.season, true), st);
+    ui.pal = LerpPalette(light, dark, ui.dark);
 
     D2D1_SIZE_F sz = g.gfx.dc()->GetSize();
     RectF w{ 0, 0, sz.width, sz.height };
@@ -400,6 +414,13 @@ void Invalidate() { g.needFrame = true; }
 void Announce(const std::wstring& text) { Access::Announce(text); }
 bool IsAdmin() { return g.admin; }
 HWND Window() { return g.hwnd; }
+Season CurrentSeason() { return g.season; }
+void SetSeason(Season s) { ::SetSeason(s); }
+int ThemeMode() { std::wstring t = Settings::GetTheme(); return t.empty() ? 0 : t == L"light" ? 1 : 2; }
+void SetThemeMode(int mode) {
+    Settings::SetTheme(mode == 1 ? L"light" : mode == 2 ? L"dark" : L"");
+    SetTheme(mode == 0 ? SystemPrefersDark() : mode == 2, false);
+}
 void RestartAsAdmin(int page) {
     std::wstring args = L"--page=" + std::to_wstring(page);
     if (Sys::RelaunchElevated(args)) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
@@ -421,10 +442,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 
     std::wstring t = Settings::GetTheme();
     g.darkTarget = t.empty() ? SystemPrefersDark() : t == L"dark";
+    g.season = g.seasonFrom = SeasonFromKey(Settings::Get(L"season"));
 
     g.pages[PageCleaner] = MakeCleanerPage();
     g.pages[PageRepair] = MakeRepairPage();
     g.pages[PageUpdater] = MakeUpdaterPage();
+    g.pages[PageSettings] = MakeSettingsPage();
 
     WNDCLASSEXW wc{ sizeof(wc) };
     wc.style = CS_HREDRAW | CS_VREDRAW;

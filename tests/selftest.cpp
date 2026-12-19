@@ -97,6 +97,12 @@ static void TestSettings(const std::wstring& box) {
     CHECK(Settings::GetTheme().empty());
     Settings::SetTheme(L"dark");
     CHECK(Settings::GetTheme() == L"dark");
+    CHECK(Settings::Set(L"season", L"autumn"));
+    CHECK(Settings::Get(L"season") == L"autumn" && Settings::GetTheme() == L"dark");   // keys coexist
+    Settings::SetTheme(L"");
+    CHECK(Settings::GetTheme().empty() && Settings::Get(L"season") == L"autumn");
+    CHECK(Settings::Get(L"seasonx").empty());
+    Settings::SetTheme(L"dark");
     Settings::IdSet ids{ L"Google.Chrome.EXE", L"7zip.7zip" };
     CHECK(Settings::SaveExclusions(ids));
     auto back = Settings::LoadExclusions();

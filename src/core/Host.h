@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Common.h"
+#include "Theme.h"
 
 // Services the window offers to pages and background workers.
 namespace Host {
@@ -11,9 +12,14 @@ namespace Host {
     // Restart elevated on the given page; the current instance closes if UAC is accepted.
     void RestartAsAdmin(int page);
     HWND Window();
+    // Appearance (Ajustes page). Both are saved in settings.ini at once.
+    Season CurrentSeason();
+    void SetSeason(Season s);
+    int ThemeMode();                   // 0 follow Windows, 1 light, 2 dark
+    void SetThemeMode(int mode);
 }
 
-enum PageId { PageCleaner = 0, PageRepair = 1, PageUpdater = 2, PageCount };
+enum PageId { PageCleaner = 0, PageRepair = 1, PageUpdater = 2, PageSettings = 3, PageCount };
 
 class Ui;
 struct RectF;
@@ -29,3 +35,4 @@ public:
 std::unique_ptr<Page> MakeCleanerPage();
 std::unique_ptr<Page> MakeRepairPage();
 std::unique_ptr<Page> MakeUpdaterPage();
+std::unique_ptr<Page> MakeSettingsPage();
