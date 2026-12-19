@@ -15,7 +15,6 @@ struct Palette {
     D2D1_COLOR_F accent2;     // secondary: gradient partner, activity, progress
     D2D1_COLOR_F accent3;     // detail accent
     D2D1_COLOR_F onAccent;
-    D2D1_COLOR_F leaf, leafEdge, leafVein, leafDetail;   // the Leaf Core leaf: body, outer tone, vein, seasonal detail
     D2D1_COLOR_F ok, warn, err;
     D2D1_COLOR_F shadow;
     D2D1_COLOR_F aurora[3];
@@ -73,16 +72,7 @@ inline Palette SeasonPalette(Season s, bool dark) {
         { { 0xF3F7FC, 0xEEF3FA, 0xFFFFFF, 0x132238, 0x0F1B2D, 0x37475E, 0x5C6A7F, 0x1F5FD1, 0x1C9CD0, 0x6A7BE0, 0x0F7F4E, 0x976300, 0xC42B41, 0x13223C, { 0x6E9CFF, 0x7FD6F7, 0xC3CCFF }, 0.28f },
           { 0x10151D, 0x121822, 0xEAF4FF, 0xD8ECFF, 0xF2F7FD, 0xC3D1E0, 0x8796A8, 0x3D7BF0, 0x7CD3F5, 0xB7C7FF, 0x4ADE9A, 0xF5B84B, 0xFF6B7A, 0x000000, { 0x2F6FE8, 0x69C9F2, 0x9AAAF5 }, 0.20f } },
     };
-    Palette p = MakePalette(spec[(int)s][dark ? 1 : 0], dark);
-    // The leaf keeps its own seasonal colors (drawn over the accent disc with a light rim).
-    static const uint32_t leaf[4][4] = {
-        { 0xA6DC84, 0x6FB85A, 0xF4FFEA, 0xFFB7D0 },   // spring: light green, blossom detail
-        { 0x8FE05A, 0x4FA83A, 0xF4FFE8, 0xFFE27A },   // summer: vivid lime green (reads against the green disc), sun detail
-        { 0x7E3F1C, 0x5A2A12, 0xFFD08A, 0xE08A3C },   // autumn: deep copper-brown with an amber vein (reads against the copper disc)
-        { 0xBFE6FA, 0x7FC3EA, 0xFFFFFF, 0xFFFFFF },   // winter: ice blue, frost detail
-    };
-    p.leaf = Rgba(leaf[(int)s][0]); p.leafEdge = Rgba(leaf[(int)s][1]); p.leafVein = Rgba(leaf[(int)s][2]); p.leafDetail = Rgba(leaf[(int)s][3]);
-    return p;
+    return MakePalette(spec[(int)s][dark ? 1 : 0], dark);
 }
 
 inline Palette LerpPalette(const Palette& a, const Palette& b, float t) {

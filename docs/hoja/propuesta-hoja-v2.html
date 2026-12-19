@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leaf Core: propuesta de hoja animada</title>
+<meta name="claude:search" content="Propuesta de diseño de la hoja animada del botón de limpieza de Leaf Core, con un prototipo interactivo. Se puede iniciar una limpieza simulada, terminarla con éxito, con error o cancelarla, y cambiar de estación y de modo claro u oscuro. Incluye la silueta vectorial con sus curvas Bézier, la secuencia de movimiento por fases y el plan técnico en Direct2D.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f8f6,#0e1311);--ink:light-dark(#0f1a15,#e9f1ec);--dim:light-dark(#4a5a51,#a9b8af);--line:light-dark(#dbe4de,#24302a);--card:light-dark(#ffffff,#151c18);--acc:light-dark(#15885a,#3dd9a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
+h1{font:600 40px/1.08 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0 0 10px;letter-spacing:-.01em}
+h2{font:600 26px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:48px 0 12px}
+h3{font-size:17px;margin:18px 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{color:var(--dim);font-size:17px;max-width:70ch}
+.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;margin-top:22px}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;border-radius:18px;overflow:hidden;aspect-ratio:4/3.1;border:1px solid var(--line)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer}
+.status{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-size:14px;pointer-events:none}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:16px}
+.lbl{font-size:13px;color:var(--dim);margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#08231a)}
+button.go{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.steps div{font-size:12.5px;line-height:1.25;padding:8px 8px;border-radius:10px;border:1px solid var(--line);color:var(--dim);transition:background .2s,color .2s}
+.steps div.on{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#08231a)}
+.steps b{display:block;font-size:13.5px}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+ul{padding-left:20px;margin:0 0 12px}li{margin:4px 0;max-width:70ch}
+.leafbox{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px}
+.leafbox svg{width:100%;height:auto;display:block}
+.tl{display:flex;flex-direction:column;gap:8px;margin:12px 0 6px}
+.tl .r{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:center;font-size:14px}
+.tl .bar{height:28px;position:relative;background:color-mix(in srgb,var(--line) 55%,transparent);border-radius:8px}
+.tl .bar i{position:absolute;top:0;bottom:0;border-radius:8px;background:var(--acc);opacity:.85}
+.tl .bar span{position:absolute;left:8px;top:4px;font-size:12.5px;color:var(--ink);white-space:nowrap}
+.note{font-size:13px;color:var(--dim)}
+code{font-family:"Cascadia Code",Consolas,monospace;font-size:.92em}
+.ask{border:2px solid var(--acc);border-radius:18px;padding:18px 20px;margin-top:40px}
+@media(prefers-reduced-motion:reduce){.steps div{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Hoja animada de Leaf Core: propuesta</h1>
+<p class="lead">Prototipo interactivo de la nueva hoja. Usa la misma silueta, las mismas curvas y los mismos tiempos que se programarán en Direct2D. Pulsa el botón y termina la limpieza simulada como quieras. Aquí no se borra nada.</p>
+
+<section class="hero">
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="Botón de limpieza con la hoja animada. Púlsalo para iniciar la simulación." role="img"></canvas>
+    <div class="status" id="status"></div>
+  </div>
+  <div class="panel">
+    <div>
+      <div class="lbl">Simulación de la limpieza</div>
+      <div class="row">
+        <button class="go" id="bStart">Iniciar limpieza</button>
+        <button id="bOk" disabled>Termina bien</button>
+        <button id="bErr" disabled>Termina con error</button>
+        <button id="bCancel" disabled>Cancelar</button>
+      </div>
+    </div>
+    <div class="steps" id="steps" aria-label="Fase actual">
+      <div data-p="antic"><b>A</b>Anticipación</div>
+      <div data-p="detach"><b>B</b>Desprendimiento</div>
+      <div data-p="fall"><b>C</b>Caída</div>
+      <div data-p="wait"><b>C·</b>Espera</div>
+      <div data-p="exit"><b>D</b>Final</div>
+      <div data-p="return"><b>·</b>Vuelta al reposo</div>
+    </div>
+    <div>
+      <div class="lbl">Estación</div>
+      <div class="row" id="seasons"></div>
+    </div>
+    <div>
+      <div class="lbl">Modo</div>
+      <div class="row" id="modes"></div>
+    </div>
+    <div>
+      <label class="chk"><input type="checkbox" id="slow"> Cámara lenta (×0,35)</label>
+      <label class="chk"><input type="checkbox" id="amb" checked> Detalles de estación</label>
+    </div>
+  </div>
+</section>
+
+<h2>Por qué la animación actual no llega al nivel buscado</h2>
+<div class="cols">
+  <ul>
+    <li><b>La silueta es genérica.</b> Son dos curvas simétricas, casi una almendra. Quieta no se reconoce como una hoja propia.</li>
+    <li><b>Es plana.</b> Un solo color, sin volumen ni luz, por lo que el giro se lee como un icono que rota.</li>
+    <li><b>Solo hay rotación en el plano.</b> Una hoja real se inclina hacia el aire y se ve más estrecha al girar sobre su eje. Aquí eso no existe.</li>
+  </ul>
+  <ul>
+    <li><b>El movimiento es una suma de senos con el mismo ritmo.</b> Se nota periódico y mecánico, y sin intención: no hay preparación, ni impulso, ni frenada.</li>
+    <li><b>Las transiciones son mezclas lineales entre estados.</b> La velocidad cambia de golpe al empezar y al terminar.</li>
+    <li><b>Los estados finales no cuentan nada.</b> El éxito y el error solo se distinguen por el texto.</li>
+  </ul>
+</div>
+
+<h2>La silueta</h2>
+<div class="cols">
+  <div class="leafbox"><svg id="construct" viewBox="-0.62 -0.66 1.24 1.32" role="img" aria-label="Construcción de la hoja: contorno, nervadura y puntos de control Bézier"></svg></div>
+  <div>
+    <p>Una hoja de laurel estilizada, dibujada solo con curvas Bézier cúbicas y pensada para leerse bien de 40 a 300 píxeles.</p>
+    <ul>
+      <li><b>Asimétrica:</b> el lado derecho es más lleno y alcanza su anchura máxima algo más abajo que el izquierdo. La punta se desplaza un poco a la derecha.</li>
+      <li><b>Nervadura integrada:</b> no es una línea dibujada encima. Es la frontera entre las dos mitades de la hoja, una con luz y otra en una sombra muy leve, con un surco finísimo que se apaga antes de llegar a la punta.</li>
+      <li><b>Nervaduras secundarias:</b> cinco pares finísimos que salen de la nervadura central y se curvan hacia la punta sin llegar al borde.</li>
+      <li><b>Pecíolo:</b> un tallo corto y curvo, del mismo blanco, que da carácter a la silueta.</li>
+      <li><b>Borde nítido y volumen cóncavo:</b> cada mitad se oscurece apenas hacia su borde, como una hoja ligeramente curvada.</li>
+      <li><b>Volumen discreto:</b> luz fija desde arriba a la izquierda. Al girar sobre su eje, la mitad iluminada pasa a ser la sombreada, y ese cambio da la sensación de perspectiva.</li>
+      <li><b>Blanca en todas las estaciones.</b> Solo cambian el fondo del botón (las paletas aprobadas) y los detalles de ambiente.</li>
+    </ul>
+    <p class="note">En el gráfico, los puntos huecos son los puntos de control de cada curva.</p>
+  </div>
+</div>
+
+<h2>La secuencia</h2>
+<p>Duraciones a velocidad normal. Cada fase tiene su propio ritmo y su propia curva. Nada se mueve a velocidad constante.</p>
+<div class="tl" id="tl"></div>
+<div class="cols">
+  <div>
+    <h3>A · Anticipación (0,45 s)</h3>
+    <p>La hoja se eleva un poco, crece un 3 % y gira unos grados en sentido contrario, como si cogiera impulso. Curva de entrada y salida suave.</p>
+    <h3>B · Desprendimiento (0,45 a 1,6 s)</h3>
+    <p>Se suelta sin moverse del centro. El giro empieza lento y acelera, como con gravedad. El balanceo y el giro sobre su eje entran poco a poco, sin salto.</p>
+    <h3>C · Caída (1,6 a 3,4 s)</h3>
+    <p>Siempre centrada, la hoja se mece como si cayera: se inclina a un lado y a otro, gira sobre su eje y se acerca y aleja un poco. Va más rápido en el centro de cada vaivén y se frena en los extremos. Amplitud, ritmo y giro varían con un ruido suave, sembrado al azar en cada limpieza, así que nunca se repite igual.</p>
+  </div>
+  <div>
+    <h3>Espera (mientras dure la limpieza)</h3>
+    <p>Si la limpieza sigue, el vaivén se calma y la hoja queda suspendida en el centro, meciéndose despacio como sostenida por el aire, sin un ciclo que se note.</p>
+    <h3>D · Final correcto</h3>
+    <p>Empieza cuando la limpieza termina de verdad. Si termina en menos de 1,5 s, la hoja acaba antes de soltarse. Completa el movimiento con un giro completo sobre su eje, en el sitio, y se desvanece mientras se encoge. Una onda suave rodea el botón y una hoja nueva aparece en su sitio.</p>
+    <h3>Error y cancelación</h3>
+    <p><b>Error:</b> vuelve a su posición inicial sin onda ni salida. <b>Cancelar:</b> el movimiento se frena hasta detenerse en el aire y después la hoja vuelve a su sitio. Ninguno de los dos muestra la animación de éxito.</p>
+  </div>
+</div>
+
+<h2>Curvas y perspectiva</h2>
+<div class="cols">
+  <ul>
+    <li><b>Todo depende del tiempo real</b>, medido con el reloj de alta precisión de Windows, nunca de incrementos por fotograma. A 60, 120 o 144 Hz la trayectoria es la misma.</li>
+    <li><b>Cada pose es una función continua del tiempo.</b> Los cambios de estado se mezclan con curvas de grado 5 (smootherstep), con velocidad cero al principio y al final. No hay saltos de posición ni de velocidad, aunque se cancele en cualquier momento.</li>
+    <li><b>Curvas Bézier cúbicas</b> (como las de CSS) para cada fase: anticipación (.45,0,.2,1), gravedad (.55,0,.9,.55) y salida (.5,0,.85,.4).</li>
+  </ul>
+  <ul>
+    <li><b>Perspectiva simulada</b> con una sola matriz 2D por fotograma. El giro sobre el eje largo de la hoja estrecha su anchura con el coseno del ángulo y cambia qué mitad recibe la luz. La inclinación hacia delante acorta un poco la altura, y un cizallamiento mínimo completa la ilusión.</li>
+    <li><b>Siempre centrada:</b> la hoja gira alrededor de su centro visual (hoja más tallo). Todo el movimiento es giro, inclinación y profundidad. La fase del vaivén se integra con una frecuencia que varía lentamente.</li>
+  </ul>
+</div>
+
+<h2>Cómo se programará</h2>
+<div class="cols">
+  <ul>
+    <li><b>LeafArt</b>, en Gfx: crea una vez las geometrías Direct2D (dos mitades, surco, tallo) y una sombra difuminada que se guarda como mapa de bits. Solo se rehacen si se pierde el dispositivo gráfico. Ningún objeto se crea en cada fotograma.</li>
+    <li><b>LeafMotion</b>, C++20 puro y sin Direct2D: la máquina de estados y las curvas. Recibe el tiempo y los estados reales (empezar, terminar bien, terminar con error, cancelar) y devuelve la pose. Se puede probar en el selftest.</li>
+    <li><b>CleanerPage</b> solo le pasa los estados reales del Cleaner y dibuja. No se toca la lógica de limpieza, ni Reparar Windows, ni Updater.</li>
+  </ul>
+  <ul>
+    <li><b>Coste por fotograma:</b> una transformación, cuatro rellenos y como mucho cinco partículas. En reposo no se redibuja nada (0 % de CPU).</li>
+    <li><b>Escala:</b> todo se mide en proporción al radio del botón, así que respeta los PPP y el tamaño de la ventana.</li>
+    <li><b>Accesibilidad:</b> si Windows tiene desactivados los efectos de animación, la hoja se queda quieta y el estado se comunica por el texto y por Narrador.</li>
+    <li>El texto bajo el botón sigue indicando el estado real y el resumen, igual que ahora.</li>
+  </ul>
+</div>
+
+<div class="ask">
+  <h3 style="margin-top:0">Qué necesito que apruebes</h3>
+  <ul>
+    <li>La silueta y su acabado (blanco, con luz y sombra muy leves).</li>
+    <li>La secuencia A, B, C, espera y D, y cómo reaccionan el error y la cancelación.</li>
+    <li>Los detalles de estación: pétalos en primavera, reflejos verdes en verano, ascuas cálidas en otoño y destellos azulados en invierno. Solo aparecen durante la animación y se pueden quitar.</li>
+  </ul>
+  <p class="note" style="margin:0">Con tu visto bueno, lo programo en la rama leafcore, respaldo antes la versión actual y te enseño vídeos grabados de la aplicación real.</p>
+</div>
+</main>
+
+<script>
+{
+// ---------- Leaf geometry (unit leaf, y grows downward, base at bottom) ----------
+const G = {
+  B: [0, 0.40], T: [0.035, -0.50], R: [0.285, -0.04], L: [-0.245, -0.07],
+  right: [[[0.16, 0.36], [0.31, 0.17], [0.285, -0.04]], [[0.26, -0.25], [0.15, -0.41], [0.035, -0.50]]],
+  left:  [[[-0.075, -0.43], [-0.235, -0.28], [-0.245, -0.07]], [[-0.255, 0.13], [-0.13, 0.33], [0, 0.40]]],
+  rib:   [[0.018, 0.12], [0.004, -0.22], [0.035, -0.50]],
+  stem:  [[0, 0.40], [-0.004, 0.47], [-0.03, 0.53], [-0.062, 0.575]]
+};
+const P = (a) => a[0] + ' ' + a[1];
+function halfPath(side) {
+  const p = new Path2D();
+  p.moveTo(...G.B);
+  if (side === 'R') {
+    for (const s of G.right) p.bezierCurveTo(...s[0], ...s[1], ...s[2]);
+    p.bezierCurveTo(...G.rib[1], ...G.rib[0], ...G.B);            // back down the midrib
+  } else {
+    p.bezierCurveTo(...G.rib[0], ...G.rib[1], ...G.rib[2]);        // up the midrib
+    for (const s of G.left) p.bezierCurveTo(...s[0], ...s[1], ...s[2]);
+  }
+  p.closePath();
+  return p;
+}
+const pathR = halfPath('R'), pathL = halfPath('L');
+const pathAll = new Path2D(); pathAll.addPath(pathR); pathAll.addPath(pathL);
+const pathRib = new Path2D(); pathRib.moveTo(...G.B); pathRib.bezierCurveTo(0.017, 0.10, 0.006, -0.16, 0.024, -0.36);
+const pathStem = new Path2D(); pathStem.moveTo(...G.stem[0]); pathStem.bezierCurveTo(...G.stem[1], ...G.stem[2], ...G.stem[3]);
+// Lateral veins: pairs leaving the midrib and curving toward the tip, stopping short of the edge.
+G.veins = [];
+for (const [y, wr, wl] of [[0.25, 0.20, 0.17], [0.11, 0.25, 0.21], [-0.03, 0.25, 0.21], [-0.17, 0.21, 0.17], [-0.30, 0.14, 0.11]]) {
+  const rx = 0.012 + 0.03 * (0.25 - y);   // the midrib leans right toward the tip
+  G.veins.push([[rx, y], [rx + wr * 0.35, y - 0.05], [rx + wr * 0.72, y - 0.12], [rx + wr * 0.86, y - 0.20]]);
+  G.veins.push([[rx, y + 0.02], [rx - wl * 0.35, y - 0.03], [rx - wl * 0.72, y - 0.10], [rx - wl * 0.86, y - 0.18]]);
+}
+const pathVeins = new Path2D();
+for (const v of G.veins) { pathVeins.moveTo(...v[0]); pathVeins.bezierCurveTo(...v[1], ...v[2], ...v[3]); }
+const CENTER = [0.017, 0.04];   // middle of the leaf with its stem: the point it turns around
+
+// ---------- Palettes (approved Leaf Core values) ----------
+const PAL = {
+  spring: { name: 'Primavera', light: { bg: '#FAF1F4', a: '#C63E7E', b: '#E0709E', ink: '#2A1520' }, dark: { bg: '#201719', a: '#E0609A', b: '#F5A3C0', ink: '#FFF4F7' }, amb: 'petal', ambC: '#FFC9DB' },
+  summer: { name: 'Verano', light: { bg: '#EFF7F2', a: '#15885A', b: '#23A98A', ink: '#10261A' }, dark: { bg: '#131C17', a: '#1F9E62', b: '#3DD9A0', ink: '#F2FBF5' }, amb: 'glint', ambC: '#B8FFD9' },
+  autumn: { name: 'Otoño', light: { bg: '#F6EFE7', a: '#A9532A', b: '#C98236', ink: '#2B1A0F' }, dark: { bg: '#1E1813', a: '#C26A3A', b: '#E0A15A', ink: '#FAF3EC' }, amb: 'ember', ambC: '#FFC27A' },
+  winter: { name: 'Invierno', light: { bg: '#EEF3FA', a: '#1F5FD1', b: '#1C9CD0', ink: '#0F1B2D' }, dark: { bg: '#121822', a: '#3D7BF0', b: '#7CD3F5', ink: '#F2F7FD' }, amb: 'spark', ambC: '#CFEFFF' }
+};
+const OK = { light: '#0B7A5B', dark: '#58E0A8' };
+let season = 'summer', mode = 'dark';
+
+// ---------- Easing ----------
+function bezier(x1, y1, x2, y2) {   // CSS-style cubic-bezier easing
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const X = (t) => ((ax * t + bx) * t + cx) * t, Y = (t) => ((ay * t + by) * t + cy) * t, dX = (t) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    let t = x; for (let i = 0; i < 6; i++) { const d = dX(t); if (Math.abs(d) < 1e-6) break; t -= (X(t) - x) / d; }
+    return Y(Math.min(1, Math.max(0, t)));
+  };
+}
+const easeAntic = bezier(.45, 0, .2, 1), easeGrav = bezier(.55, 0, .9, .55), easeExit = bezier(.5, 0, .85, .4), easeOut = bezier(.2, .8, .2, 1);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smoother = (t) => { t = clamp(t); return t * t * t * (t * (6 * t - 15) + 10); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---------- Motion ----------
+const REST = { x: 0, y: 0, psi: 30, roll: 0, pitch: 0, s: 1, a: 1 };
+function noiseFn(rnd) {   // smooth, non-repeating: three sines at unrelated rates
+  const f = [0.31, 0.53, 0.97].map((v) => v * (0.85 + 0.3 * rnd())), p = [0, 1, 2].map(() => rnd() * 6.283);
+  return (t) => 0.5 * Math.sin(f[0] * t + p[0]) + 0.3 * Math.sin(f[1] * t + p[1]) + 0.2 * Math.sin(f[2] * t + p[2]);
+}
+let M = null;   // current run
+function newRun(now) {
+  let seed = (Math.random() * 2 ** 31) | 0;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  return { t0: now, end: null, kind: null, nA: noiseFn(rnd), nB: noiseFn(rnd), nC: noiseFn(rnd), nD: noiseFn(rnd),
+           dir: rnd() < 0.5 ? -1 : 1, theta: 0, clock: 0, lastT: 0, parts: makeParticles(rnd) };
+}
+// Motion clock: advances with real time, slows to rest when cancelled.
+function stepClock(run, t) {
+  const dt = Math.min(0.05, t - run.lastT); run.lastT = t;
+  let rate = 1;
+  if (run.kind === 'cancel') rate = 1 - smoother((t - run.end) / 0.9);
+  run.clock += dt * rate;
+  const c = run.clock;
+  const g = smoother((c - 0.45) / 1.15);                       // glide weight: 0 before release, 1 once falling
+  const w = 2 * Math.PI / 2.1 * (1 + 0.18 * run.nA(c));        // swing rate varies slowly
+  run.theta += dt * rate * w * (0.25 + 0.75 * g) * g;
+}
+function glidePose(run) {   // the leaf never leaves the centre: all motion is turn, tilt and depth
+  const c = run.clock, th = run.theta, d = run.dir;
+  const g = smoother((c - 0.45) / 1.15);
+  const lift = easeAntic(clamp(c / 0.45)) * (1 - smoother((c - 0.45) / 0.5));
+  const settle = smoother((c - 2.6) / 1.5);                         // calmer once it is waiting
+  const A = 1 + 0.25 * run.nB(c * 0.8);
+  return {
+    x: 0, y: 0,
+    psi: REST.psi - 8 * lift + g * (-12 + d * 26 * A * Math.cos(th) * (1 - 0.3 * settle) + 6 * run.nD(c)),
+    roll: g * (52 * Math.sin(th + 0.4) + 14 * run.nB(c * 1.3)) * (1 - 0.25 * settle),
+    pitch: g * 24 * Math.cos(2 * th),
+    s: 1 + 0.04 * lift + g * (-0.03 + 0.025 * Math.cos(2 * th) + 0.015 * run.nC(c * 0.6)), a: 1
+  };
+}
+function mixPose(a, b, k) { const o = {}; for (const key in a) o[key] = lerp(a[key], b[key], k); return o; }
+function phaseName(run, t) {
+  if (!run) return 'rest';
+  if (run.kind === 'ok') return (t - run.end) < 2.2 ? 'exit' : 'rest';
+  if (run.kind) return (t - run.end) < 2 ? 'return' : 'rest';
+  const c = run.clock; return c < 0.45 ? 'antic' : c < 1.6 ? 'detach' : c < 3.4 ? 'fall' : 'wait';
+}
+function pose(run, t) {
+  if (!run) return { ...REST };
+  stepClock(run, t);
+  const p = glidePose(run);
+  if (!run.kind) return p;
+  const u = t - run.end;
+  if (run.kind === 'ok') {
+    const e = clamp(u / 1.25), k = easeExit(e);
+    p.roll += 360 * smoother(e); p.psi += run.dir * 40 * k; p.s *= 1 - 0.22 * k;   // one full turn in place, then gone
+    p.a = 1 - smoother((e - 0.5) / 0.5);
+    if (u > 1.25) {   // a fresh leaf forms in place
+      const f = clamp((u - 1.35) / 0.75);
+      return { ...REST, s: 0.94 + 0.06 * easeOut(f), a: easeOut(f) };
+    }
+    return p;
+  }
+  const r = run.kind === 'cancel' ? smoother((u - 0.45) / 1.25) : smoother(u / 1.4);
+  return mixPose(p, REST, r);
+}
+function busy(run, t) { return run && (!run.kind || t - run.end < 2.4); }
+
+// ---------- Seasonal particles (at most 5, only while the leaf moves) ----------
+function makeParticles(rnd) {
+  return Array.from({ length: 5 }, (_, i) => ({ x: rnd() * 1.6 - 0.8, y: rnd() * 1.6 - 0.8, ph: rnd() * 6.28, sp: 0.6 + 0.6 * rnd(), sz: 0.6 + 0.8 * rnd(), i }));
+}
+function drawAmbient(ctx, run, t, R, cx, cy, k) {
+  if (!document.getElementById('amb').checked || k <= 0.01) return;
+  const pal = PAL[season], c = run.clock;
+  ctx.save(); ctx.fillStyle = pal.ambC; ctx.strokeStyle = pal.ambC;
+  for (const q of run.parts) {
+    let x = q.x, y = q.y, al = 0;
+    if (pal.amb === 'petal') { x += 0.10 * Math.sin(c * 0.5 * q.sp + q.ph); y = ((q.y + 1 + c * 0.07 * q.sp) % 2) - 1; al = 0.40; }
+    else if (pal.amb === 'ember') { x += 0.06 * Math.sin(c * 0.7 + q.ph); y = ((q.y + 1 - c * 0.06 * q.sp + 20) % 2) - 1; al = 0.45; }
+    else { al = Math.max(0, Math.sin(c * 0.9 * q.sp + q.ph)) ** 3 * (pal.amb === 'spark' ? 0.75 : 0.45); }
+    const edge = 1 - smoother((Math.hypot(x, y) - 0.65) / 0.3);
+    ctx.globalAlpha = al * k * edge; if (ctx.globalAlpha < 0.01) continue;
+    const px = cx + x * R, py = cy + y * R, s = R * 0.022 * q.sz;
+    if (pal.amb === 'petal') { ctx.beginPath(); ctx.ellipse(px, py, s * 1.5, s * 0.9, q.ph + c * 0.3, 0, 7); ctx.fill(); }
+    else if (pal.amb === 'spark') { ctx.lineWidth = Math.max(1, s * 0.35); ctx.beginPath(); ctx.moveTo(px - s * 1.8, py); ctx.lineTo(px + s * 1.8, py); ctx.moveTo(px, py - s * 1.8); ctx.lineTo(px, py + s * 1.8); ctx.stroke(); }
+    else { const gr = ctx.createRadialGradient(px, py, 0, px, py, s * 2.4); gr.addColorStop(0, pal.ambC); gr.addColorStop(1, 'transparent'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(px, py, s * 2.4, 0, 7); ctx.fill(); ctx.fillStyle = pal.ambC; }
+  }
+  ctx.restore();
+}
+
+// ---------- Leaf rendering: one 2D matrix for the simulated 3D turn ----------
+function drawLeaf(ctx, p, cx, cy, R, shade) {
+  if (p.a <= 0.003) return;
+  const len = 1.12 * R * p.s;
+  const cr = Math.cos(p.roll * Math.PI / 180), cp = Math.cos(p.pitch * Math.PI / 180);
+  const sx = Math.sign(cr || 1) * Math.max(0.10, Math.abs(cr)), sy = 0.90 + 0.10 * cp;
+  const skew = 0.10 * Math.sin(p.roll * Math.PI / 180) * Math.sin(p.pitch * Math.PI / 180);
+  const lit = 0.5 + 0.5 * cr;   // 1: left half faces the light, 0: right half does
+  const place = () => {
+    ctx.translate(cx + p.x * R, cy + p.y * R); ctx.rotate(p.psi * Math.PI / 180);
+    ctx.transform(1, 0, skew, 1, 0, 0); ctx.scale(len * sx, len * sy); ctx.translate(-CENTER[0], -CENTER[1]);
+  };
+  ctx.save(); ctx.globalAlpha = p.a;
+  // soft shadow (in the app: a blurred bitmap made once)
+  ctx.save(); ctx.translate(R * 0.025, R * 0.05); place();
+  ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = R * 0.09; ctx.fillStyle = 'rgba(0,0,0,0.10)'; ctx.fill(pathAll); ctx.restore();
+  ctx.save(); place();
+  ctx.fillStyle = '#ffffff'; ctx.fill(pathAll);
+  ctx.lineWidth = 0.022; ctx.lineCap = 'round'; ctx.strokeStyle = '#ffffff'; ctx.stroke(pathStem);
+  ctx.fillStyle = shade; ctx.globalAlpha = p.a * (0.012 + 0.055 * (1 - lit)); ctx.fill(pathL);
+  ctx.globalAlpha = p.a * (0.012 + 0.055 * lit); ctx.fill(pathR);
+  const rg = ctx.createLinearGradient(0, 0.40, 0.02, -0.36); rg.addColorStop(0, shade); rg.addColorStop(1, 'transparent');
+  ctx.globalAlpha = p.a * 0.22; ctx.strokeStyle = rg; ctx.lineWidth = 0.012; ctx.stroke(pathRib);
+  // cupped volume: each half a touch darker toward its edge
+  ctx.globalAlpha = p.a;
+  const cupR = ctx.createLinearGradient(0.02, 0, 0.29, 0), cupL = ctx.createLinearGradient(0.0, 0, -0.25, 0);
+  for (const g2 of [cupR, cupL]) { g2.addColorStop(0, 'rgba(11,32,48,0)'); g2.addColorStop(1, 'rgba(11,32,48,0.06)'); }
+  ctx.fillStyle = cupR; ctx.fill(pathR); ctx.fillStyle = cupL; ctx.fill(pathL);
+  // lateral veins, very fine
+  ctx.globalAlpha = p.a * 0.16; ctx.strokeStyle = shade; ctx.lineWidth = 0.0065; ctx.lineCap = 'round'; ctx.stroke(pathVeins);
+  // crisp edge
+  ctx.globalAlpha = p.a * 0.10; ctx.lineWidth = 0.005; ctx.stroke(pathAll);
+  ctx.restore(); ctx.restore();
+}
+
+// ---------- Stage ----------
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), statusEl = document.getElementById('status');
+let W = 0, H = 0, dpr = 1, hover = 0, hoverT = 0, pulse = null, statusText = 'Pulsa la hoja para iniciar la limpieza';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+function resize() { dpr = window.devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; }
+const ro = new ResizeObserver(() => { resize(); kick(); }); ro.observe(cv);
+let raf = 0, last = performance.now() / 1000, slowT = 0;
+function now() { const n = performance.now() / 1000, d = Math.min(0.05, n - last); last = n; slowT += d * (document.getElementById('slow').checked ? 0.35 : 1); return slowT; }
+function frame() {
+  raf = 0; const t = now();
+  const pal = PAL[season][mode], R = Math.min(W, H) * 0.30, cx = W / 2, cy = H * 0.45;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(cx, cy + R * 0.12, R * 0.4, cx, cy + R * 0.12, R * 1.8);
+  glow.addColorStop(0, pal.a + '55'); glow.addColorStop(1, pal.a + '00'); ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  hover += ((hoverT ? 1 : 0) - hover) * 0.2;
+  const r = R * (1 + 0.025 * hover);
+  ctx.strokeStyle = pal.ink + '14'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r + 12, 0, 7); ctx.stroke();
+  if (pulse !== null) { const e = clamp((t - pulse) / 1.3); if (e < 1) { ctx.strokeStyle = OK[mode]; ctx.globalAlpha = 0.55 * (1 - e); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r + 12 + 26 * smoother(e), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; } }
+  const dg = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r); dg.addColorStop(0, pal.a); dg.addColorStop(1, pal.b);
+  ctx.save(); ctx.shadowColor = pal.a + '66'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 6; ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill(); ctx.restore();
+  const hl = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.5, 0, cx - r * 0.2, cy - r * 0.5, r * 0.8); hl.addColorStop(0, 'rgba(255,255,255,0.18)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hl; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, r - 0.6, 0, 7); ctx.stroke();
+  const animated = !reduce.matches;
+  const p = animated ? pose(M, t) : { ...REST };
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r - 1, 0, 7); ctx.clip();
+  if (M && animated) drawAmbient(ctx, M, t, r, cx, cy, smoother((M.clock - 0.6) / 1) * (M.kind ? 1 - smoother((t - M.end) / 1) : 1));
+  drawLeaf(ctx, p, cx, cy, r, '#0b2030');
+  ctx.restore();
+  if (M && M.kind === 'ok' && pulse === null && t - M.end > 0.75) pulse = t;
+  const ph = phaseName(M, t);
+  document.querySelectorAll('#steps div').forEach((d) => d.classList.toggle('on', d.dataset.p === ph));
+  statusEl.textContent = statusText; statusEl.style.color = pal.ink;
+  if ((animated && busy(M, t)) || Math.abs(hover - (hoverT ? 1 : 0)) > 0.002 || (pulse !== null && t - pulse < 1.4)) kick();
+}
+function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+reduce.addEventListener('change', kick);
+
+// ---------- Controls ----------
+const bStart = document.getElementById('bStart'), bOk = document.getElementById('bOk'), bErr = document.getElementById('bErr'), bCancel = document.getElementById('bCancel');
+function running() { return M && !M.kind; }
+function sync() { bStart.disabled = !!running(); bOk.disabled = bErr.disabled = bCancel.disabled = !running(); cv.style.cursor = running() ? 'default' : 'pointer'; }
+function start() { if (running()) return; now(); M = newRun(slowT); M.lastT = slowT; pulse = null; statusText = 'Eliminando archivos temporales del usuario…'; sync(); kick(); }
+function finish(kind) {
+  if (!running()) return; const t = now();
+  M.end = kind === 'ok' && M.clock < 1.5 ? t + (1.5 - M.clock) : t;   // very short runs let the leaf release first
+  M.kind = kind;
+  statusText = kind === 'ok' ? 'Se liberaron 1,2 GB · 8.412 elementos eliminados' : kind === 'err' ? 'Se liberaron 640 MB · revisa los detalles' : 'Limpieza detenida · se liberaron 310 MB';
+  sync(); kick();
+}
+bStart.onclick = start; bOk.onclick = () => finish('ok'); bErr.onclick = () => finish('err'); bCancel.onclick = () => finish('cancel');
+cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(), R = Math.min(W, H) * 0.30; if (Math.hypot(e.clientX - b.left - W / 2, e.clientY - b.top - H * 0.45) <= R) start(); });
+cv.addEventListener('pointermove', (e) => { const b = cv.getBoundingClientRect(), R = Math.min(W, H) * 0.30; const h = !running() && Math.hypot(e.clientX - b.left - W / 2, e.clientY - b.top - H * 0.45) <= R; if (h !== !!hoverT) { hoverT = h ? 1 : 0; kick(); } });
+cv.addEventListener('pointerleave', () => { hoverT = 0; kick(); });
+function chips(el, items, get, set) {
+  el.innerHTML = items.map(([k, n]) => `<button aria-pressed="${get() === k}" data-k="${k}">${n}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; set(b.dataset.k); el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x.dataset.k === b.dataset.k)); kick(); };
+}
+chips(document.getElementById('seasons'), Object.entries(PAL).map(([k, v]) => [k, v.name]), () => season, (k) => (season = k));
+chips(document.getElementById('modes'), [['light', 'Claro'], ['dark', 'Oscuro']], () => mode, (k) => (mode = k));
+document.getElementById('amb').onchange = kick;
+sync(); resize(); kick();
+
+// ---------- Construction drawing ----------
+const svg = document.getElementById('construct');
+const segs = [[G.B, ...G.right[0]], [G.right[0][2], ...G.right[1]], [G.T, ...G.left[0]], [G.left[0][2], ...G.left[1]]];
+const outline = `M${P(G.B)} C${G.right.map((s) => s.map(P).join(' ')).join(' C')} C${G.left.map((s) => s.map(P).join(' ')).join(' C')} Z`;
+const ribD = `M${P(G.B)} C${G.rib.map(P).join(' ')}`;
+let s = `<rect x="-0.62" y="-0.66" width="1.24" height="1.32" fill="var(--card)"/>`;
+s += `<path d="${outline}" fill="light-dark(#eef3f0,#1d2722)" stroke="var(--ink)" stroke-width="0.006"/>`;
+s += `<path d="M${P(G.stem[0])} C${G.stem.slice(1).map(P).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="0.012" stroke-linecap="round"/>`;
+s += G.veins.map((v) => `<path d="M${P(v[0])} C${v.slice(1).map(P).join(' ')}" fill="none" stroke="var(--ink)" stroke-opacity="0.45" stroke-width="0.004"/>`).join('');
+s += `<path d="${ribD}" fill="none" stroke="var(--acc)" stroke-width="0.005" stroke-dasharray="0.02 0.012"/>`;
+for (const [a, c1, c2, b] of segs) {
+  s += `<line x1="${a[0]}" y1="${a[1]}" x2="${c1[0]}" y2="${c1[1]}" stroke="var(--acc)" stroke-width="0.003"/><line x1="${b[0]}" y1="${b[1]}" x2="${c2[0]}" y2="${c2[1]}" stroke="var(--acc)" stroke-width="0.003"/>`;
+  s += `<circle cx="${c1[0]}" cy="${c1[1]}" r="0.011" fill="var(--card)" stroke="var(--acc)" stroke-width="0.004"/><circle cx="${c2[0]}" cy="${c2[1]}" r="0.011" fill="var(--card)" stroke="var(--acc)" stroke-width="0.004"/>`;
+}
+for (const q of [G.B, G.T, G.R, G.L]) s += `<circle cx="${q[0]}" cy="${q[1]}" r="0.013" fill="var(--acc)"/>`;
+svg.innerHTML = s;
+
+// ---------- Timeline ----------
+const tl = [['A · Anticipación', 0, 0.45, 'curva .45,0,.2,1'], ['B · Desprendimiento', 0.45, 1.6, 'gravedad .55,0,.9,.55'], ['C · Caída', 1.6, 3.4, 'vaivén centrado con ruido suave'], ['Espera', 3.4, 6, 'planeo lento, sin ciclo visible'], ['D · Final correcto', 6, 7.25, 'giro completo .5,0,.85,.4 + hoja nueva']];
+document.getElementById('tl').innerHTML = tl.map(([n, a, b, c]) => `<div class="r"><div>${n}</div><div class="bar"><i style="left:${a / 7.6 * 100}%;width:${(b - a) / 7.6 * 100}%"></i><span style="left:calc(${a / 7.6 * 100}% + 8px)">${c}</span></div></div>`).join('') +
+  '<p class="note">La espera dura lo que tarde la limpieza real. Aquí se muestra a modo de ejemplo.</p>';
+}
+</script>
+</body>
+</html>

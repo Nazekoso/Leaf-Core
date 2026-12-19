@@ -30,8 +30,7 @@ public:
     void Line(float x0, float y0, float x1, float y1, D2D1_COLOR_F c, float w = 1.f);
     void SoftShadow(const RectF& r, float rad, D2D1_COLOR_F c, float spread = 10.f);
     // Leaf mark (Leaf Core identity): centred on (cx, cy), `len` long, tip rotated `deg` clockwise from up.
-    // Optional `rim`: outline drawn first (keeps a colored leaf readable over a colored background).
-    void Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein, D2D1_COLOR_F rim = {}, float rimW = 0.f);
+    void Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein);
 
     // Text
     void Text(const std::wstring& s, const RectF& r, float size, D2D1_COLOR_F c, DWRITE_FONT_WEIGHT wt = DWRITE_FONT_WEIGHT_NORMAL,

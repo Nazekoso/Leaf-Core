@@ -5,7 +5,7 @@
 #   -Case error   Windows Temp sandbox folder missing                -> error (no success effect)
 #   -Case cancel  many files, "Detener limpieza" pressed mid-run     -> cancelled
 param([string]$Exe, [string]$Sandbox, [string]$Out, [string]$Case = 'ok', [string]$Season = 'summer', [string]$Mode = 'dark',
-      [string]$Extra = '', [int]$W = 1100, [int]$H = 700, [int]$Frames = 70, [int]$CancelAt = 1600, [int]$Files = 0)
+      [string]$Extra = '', [int]$W = 1100, [int]$H = 700, [int]$Frames = 70, [int]$CancelAt = 1600, [int]$Files = 0, [string]$Video = '', [int]$Seconds = 8)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @"
@@ -41,10 +41,16 @@ try {
   $shot = { param($f) $b = New-Object Drawing.Bitmap $rw, $rh; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($rx, $ry, 0, 0, $b.Size); $b.Save($f); $g.Dispose(); $b.Dispose() }
   & $shot "$Out\f000.png"
   $b = New-Object Drawing.Bitmap $W, $H; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(80, 60, 0, 0, $b.Size); $b.Save("$Out\window_before.png")
+  $ff = $null
+  if ($Video) {   # 60 fps screen recording of the button area instead of still frames
+    $vw = $rw - $rw % 2; $vh = $rh - $rh % 2
+    $ff = Start-Process ffmpeg -ArgumentList "-y -loglevel error -f gdigrab -framerate 60 -offset_x $rx -offset_y $ry -video_size ${vw}x${vh} -t $Seconds -i desktop -c:v libx264 -crf 18 -pix_fmt yuv420p `"$Video`"" -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 700
+  }
   $hero.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   $sw = [Diagnostics.Stopwatch]::StartNew(); $k = 1; $cancelled = $false; $log = @()
-  while ($k -le $Frames) {
-    & $shot ("$Out\f{0:D3}.png" -f $k); $k++
+  while (($Video -and -not $ff.HasExited) -or (-not $Video -and $k -le $Frames)) {
+    if (-not $Video) { & $shot ("$Out\f{0:D3}.png" -f $k) }; $k++
     if ($Case -eq 'cancel' -and -not $cancelled -and $sw.ElapsedMilliseconds -gt $CancelAt) {
       $stop = Find 'Detener limpieza'
       if ($stop) { $stop.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); $cancelled = $true; $log += "stop pressed at $($sw.ElapsedMilliseconds) ms" }
