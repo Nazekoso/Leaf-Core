@@ -55,14 +55,14 @@ public:
             lCancel = T(cancel_ ? L"Cancelando..." : L"Cancelar");
         float segW = DrawViewSelector(ui, a.x, ty, bh, idle);
         float wAll = bw(lAll, false), wNone = bw(lNone, false);
-        float leftW = segW + 12 + wAll + 8 + wNone;
+        // Selection buttons sit under the view selector; the update actions stay on the first row
+        // when they fit beside the selector, else beside the selection, else on a row of their own.
         float rightW = updating_ ? bw(lStop, true) + 8 + bw(lCancel, true)
                      : scan_ == ScanState::Scanning ? bw(lCancel, true) : bw(lSel, false) + 8 + bw(lAllUp, true);
-        bool wrap = leftW + 16 + rightW > a.w;
-        float ry = wrap ? ty + bh + 8 : ty;
-        float sx = a.x + segW + 12;
-        if (ui.Button(MakeId("up-all"), { sx, ty, wAll, bh }, lAll, BtnStyle::Secondary, haveRows && idle, 0)) SelectAll(true);
-        if (ui.Button(MakeId("up-none"), { sx + wAll + 8, ty, wNone, bh }, lNone, BtnStyle::Secondary, haveRows && idle, 0)) SelectAll(false);
+        const float sy = ty + bh + 8;
+        float ry = segW + 16 + rightW <= a.w ? ty : wAll + 8 + wNone + 16 + rightW <= a.w ? sy : sy + bh + 8;
+        if (ui.Button(MakeId("up-all"), { a.x, sy, wAll, bh }, lAll, BtnStyle::Secondary, haveRows && idle, 0)) SelectAll(true);
+        if (ui.Button(MakeId("up-none"), { a.x + wAll + 8, sy, wNone, bh }, lNone, BtnStyle::Secondary, haveRows && idle, 0)) SelectAll(false);
         float rx = a.r();
         auto right = [&](const char* key, const std::wstring& label, BtnStyle st, bool en, wchar_t ic) {
             float w = bw(label, ic != 0);
@@ -84,7 +84,7 @@ public:
             if (right("up-go-sel", lSel, BtnStyle::Secondary, idle && CountSelected() > 0, 0)) UpdateSelected();
         }
 
-        float listTop = (wrap ? ry : ty) + bh + 14;
+        float listTop = std::max(sy, ry) + bh + 14;
         std::wstring info = Show(info_);
         if (!info.empty()) {
             float t = ui.Anim(MakeId("up-info", infoSeq_), 1.f, 8.f);
