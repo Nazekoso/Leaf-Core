@@ -76,7 +76,7 @@ public:
         case UIA_HelpTextPropertyId: str(n->help); break;
         case UIA_ItemStatusPropertyId: if (n->role == AccRole::Tab && n->selected) str(L"Página actual"); break;
         case UIA_AutomationIdPropertyId: { wchar_t b[24]; swprintf_s(b, L"wt%016llX", (unsigned long long)n->id); str(b); break; }
-        case UIA_FrameworkIdPropertyId: str(L"WindowsToolkit"); break;
+        case UIA_FrameworkIdPropertyId: str(L"LeafCore"); break;
         case UIA_IsEnabledPropertyId: boolean(n->enabled); break;
         case UIA_IsKeyboardFocusablePropertyId: boolean(n->focusable); break;
         case UIA_HasKeyboardFocusPropertyId: boolean(g_ui && g_ui->Focused() == n->id && GetFocus() == g_hwnd); break;
@@ -168,7 +168,7 @@ public:
     IFACEMETHODIMP GetPatternProvider(PATTERNID, IUnknown** r) override { *r = nullptr; return S_OK; }
     IFACEMETHODIMP GetPropertyValue(PROPERTYID pid, VARIANT* v) override {
         v->vt = VT_EMPTY;
-        if (pid == UIA_NamePropertyId) { v->vt = VT_BSTR; v->bstrVal = SysAllocString(L"Windows Toolkit"); }
+        if (pid == UIA_NamePropertyId) { v->vt = VT_BSTR; v->bstrVal = SysAllocString(L"Leaf Core"); }
         return S_OK;
     }
     IFACEMETHODIMP get_HostRawElementProvider(IRawElementProviderSimple** r) override { return UiaHostProviderFromHwnd(g_hwnd, r); }
@@ -278,7 +278,7 @@ void Announce(const std::wstring& text) {
     using Fn = HRESULT(WINAPI*)(IRawElementProviderSimple*, NotificationKind, NotificationProcessing, BSTR, BSTR);
     static Fn fn = (Fn)GetProcAddress(GetModuleHandleW(L"uiautomationcore.dll"), "UiaRaiseNotificationEvent");
     if (!fn) return;
-    BSTR t = SysAllocString(text.c_str()), a = SysAllocString(L"WindowsToolkitStatus");
+    BSTR t = SysAllocString(text.c_str()), a = SysAllocString(L"LeafCoreStatus");
     fn(g_root, NotificationKind_ActionCompleted, NotificationProcessing_ImportantMostRecent, t, a);
     SysFreeString(t); SysFreeString(a);
 }

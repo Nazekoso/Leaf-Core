@@ -70,11 +70,11 @@ public:
             ui.g.FillRound(b, 12, WithAlpha(ui.pal.warn, 0.08f));
             ui.g.Icon(Glyph::Shield, { b.x + 14, b.y, 28, b.h }, 18.f, ui.pal.warn);
             ui.g.Text(L"SFC y DISM necesitan permisos de administrador.", { b.x + 52, b.y + 10, b.w - 300, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            std::wstring note = L"Windows Toolkit se volverá a abrir con elevación (UAC) en esta misma pantalla.";
+            std::wstring note = L"Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla.";
             if (ui.g.MeasureText(note, 12.f) > b.w - 300) note = L"Se volverá a abrir con elevación (UAC) aquí mismo.";   // narrow window
             ui.g.Text(note, { b.x + 52, b.y + 30, b.w - 300, 18 }, 12.f, ui.pal.textFaint);
             ui.AccText(MakeId("rp-admin"), b, L"SFC y DISM necesitan permisos de administrador.");
-            ui.AccHelp(L"Windows Toolkit se volverá a abrir con elevación (UAC) en esta misma pantalla.");
+            ui.AccHelp(L"Leaf Core se volverá a abrir con elevación (UAC) en esta misma pantalla.");
             if (ui.Button(MakeId("rp-elev"), { b.r() - 228, b.y + 12, 214, 34 }, L"Reiniciar como administrador", BtnStyle::Secondary, true, Glyph::Shield))
                 Host::RestartAsAdmin(PageRepair);
             y += 72;

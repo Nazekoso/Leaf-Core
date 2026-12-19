@@ -29,6 +29,8 @@ public:
     void Arc(float cx, float cy, float rad, float startDeg, float sweepDeg, D2D1_COLOR_F c, float w);
     void Line(float x0, float y0, float x1, float y1, D2D1_COLOR_F c, float w = 1.f);
     void SoftShadow(const RectF& r, float rad, D2D1_COLOR_F c, float spread = 10.f);
+    // Leaf mark (Leaf Core identity): centred on (cx, cy), `len` long, tip rotated `deg` clockwise from up.
+    void Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein);
 
     // Text
     void Text(const std::wstring& s, const RectF& r, float size, D2D1_COLOR_F c, DWRITE_FONT_WEIGHT wt = DWRITE_FONT_WEIGHT_NORMAL,
@@ -54,6 +56,7 @@ private:
     ComPtr<ID3D11Device> d3d_;
     ComPtr<IDXGISwapChain1> swap_;
     ComPtr<ID2D1Factory1> d2dFactory_;
+    ComPtr<ID2D1PathGeometry> leaf_;   // device-independent, built once
     ComPtr<ID2D1Device> d2dDevice_;
     ComPtr<ID2D1DeviceContext> dc_;
     ComPtr<ID2D1Bitmap1> target_;

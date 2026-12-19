@@ -147,6 +147,25 @@ void Gfx::RadialGlow(float cx, float cy, float rx, float ry, D2D1_COLOR_F c) {
     dc_->FillEllipse(D2D1::Ellipse({ cx, cy }, rx, ry), br.Get());
 }
 
+void Gfx::Leaf(float cx, float cy, float len, float deg, D2D1_COLOR_F fill, D2D1_COLOR_F vein) {
+    if (!leaf_) {   // unit leaf: tip at (0,-0.5), base at (0,0.42), slightly asymmetric for a natural look
+        ComPtr<ID2D1GeometrySink> s;
+        if (FAILED(d2dFactory_->CreatePathGeometry(&leaf_)) || FAILED(leaf_->Open(&s))) { leaf_.Reset(); return; }
+        s->BeginFigure({ 0.f, -0.5f }, D2D1_FIGURE_BEGIN_FILLED);
+        s->AddBezier(D2D1::BezierSegment({ 0.30f, -0.34f }, { 0.36f, 0.12f }, { 0.f, 0.42f }));
+        s->AddBezier(D2D1::BezierSegment({ -0.34f, 0.14f }, { -0.27f, -0.30f }, { 0.f, -0.5f }));
+        s->EndFigure(D2D1_FIGURE_END_CLOSED);
+        if (FAILED(s->Close())) { leaf_.Reset(); return; }
+    }
+    D2D1_MATRIX_3X2_F old; dc_->GetTransform(&old);
+    dc_->SetTransform(D2D1::Matrix3x2F::Scale(len, len) * D2D1::Matrix3x2F::Rotation(deg) * D2D1::Matrix3x2F::Translation(cx, cy) * old);
+    dc_->FillGeometry(leaf_.Get(), Brush(fill));
+    float w = std::max(0.035f, 1.1f / len);   // vein and stem stay about 1px wide at small sizes
+    dc_->DrawLine({ 0.f, -0.36f }, { 0.f, 0.42f }, Brush(vein), w);
+    dc_->DrawLine({ 0.f, 0.40f }, { 0.04f, 0.52f }, Brush(fill), w * 1.6f);
+    dc_->SetTransform(old);
+}
+
 void Gfx::SoftShadow(const RectF& r, float rad, D2D1_COLOR_F c, float spread) {
     // Cheap layered shadow: a few expanding translucent rounded rects, offset downward.
     const int steps = 5;

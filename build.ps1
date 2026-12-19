@@ -1,7 +1,7 @@
-﻿# Builds dist\WindowsToolkit.exe (Release x64, static CRT) with MSVC Build Tools.
+﻿# Builds dist\LeafCore.exe (Release x64, static CRT) with MSVC Build Tools.
 #   .\build.ps1            -> app
 #   .\build.ps1 -Tests     -> also builds and runs tests\selftest.exe
-#   .\build.ps1 -TestHooks -> build\hooks\WindowsToolkit.exe with the UI-test switches (never shipped)
+#   .\build.ps1 -TestHooks -> build\hooks\LeafCore.exe with the UI-test switches (never shipped)
 param([switch]$Tests, [switch]$Debug, [switch]$TestHooks)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -35,8 +35,8 @@ if ($Tests) {
 
 & rc.exe /nologo /fo "$obj\app.res" "$root\res\app.rc"
 if ($LASTEXITCODE) { throw 'rc failed' }
-$out = "$root\dist\WindowsToolkit.exe"; $o = $obj; $defs = @()
-if ($TestHooks) { $o = Join-Path $obj 'hooks'; New-Item -ItemType Directory -Force $o | Out-Null; $out = "$o\WindowsToolkit.exe"; $defs = @('/DWT_TEST_HOOKS') }
+$out = "$root\dist\LeafCore.exe"; $o = $obj; $defs = @()
+if ($TestHooks) { $o = Join-Path $obj 'hooks'; New-Item -ItemType Directory -Force $o | Out-Null; $out = "$o\LeafCore.exe"; $defs = @('/DWT_TEST_HOOKS') }
 & cl.exe @common @defs @opt "/Fo$o\\" "/Fe$out" "$root\src\main.cpp" @core "$obj\app.res" /link @libs /SUBSYSTEM:WINDOWS /LTCG /MANIFEST:NO
 if ($LASTEXITCODE) { throw 'build failed' }
 Get-Item $out | Select-Object FullName, Length

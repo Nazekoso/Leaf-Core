@@ -2,9 +2,9 @@
 #include "Common.h"
 #include <set>
 
-// Persistent user data in %LOCALAPPDATA%\WindowsToolkit\ (never next to the exe, never the registry).
+// Persistent user data in %LOCALAPPDATA%\LeafCore\ (never next to the exe, never the registry).
 namespace Settings {
-    std::wstring Dir();                               // %LOCALAPPDATA%\WindowsToolkit (created if missing)
+    std::wstring Dir();                               // %LOCALAPPDATA%\LeafCore (created if missing; first time copies the Windows Toolkit files)
     std::wstring GetTheme();                          // "", "light" or "dark" ("" = follow Windows)
     void SetTheme(const std::wstring& v);
 

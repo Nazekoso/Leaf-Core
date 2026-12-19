@@ -55,8 +55,12 @@ std::wstring Dir() {
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &p))) dir = p;
     CoTaskMemFree(p);
     if (dir.empty()) return {};
-    dir += L"\\WindowsToolkit";
-    CreateDirectoryW(dir.c_str(), nullptr);
+    std::wstring old = dir + L"\\WindowsToolkit";
+    dir += L"\\LeafCore";
+    // First run of Leaf Core: copy the Windows Toolkit preferences once. The old folder is never modified.
+    if (CreateDirectoryW(dir.c_str(), nullptr))
+        for (const wchar_t* f : { L"\\settings.ini", L"\\exclusions.txt" })
+            CopyFileW((old + f).c_str(), (dir + f).c_str(), TRUE);
     return dir;
 }
 
@@ -94,7 +98,7 @@ IdSet LoadExclusions() {
 bool SaveExclusions(const IdSet& ids) {
     std::wstring d = Dir();
     if (d.empty()) return false;
-    std::wstring text = L"# Windows Toolkit: WinGet package IDs excluded from updates\n";
+    std::wstring text = L"# Leaf Core: WinGet package IDs excluded from updates\n";
     for (auto& id : ids) text += id + L"\n";
     return WriteFileAtomic(d + L"\\exclusions.txt", text);
 }

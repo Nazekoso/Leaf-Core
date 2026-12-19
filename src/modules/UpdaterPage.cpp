@@ -320,7 +320,7 @@ private:
         Settings::IdSet next = excluded_;
         bool nowEx = !IsExcluded(row.p.id);
         if (nowEx) next.insert(row.p.id); else next.erase(row.p.id);
-        if (!Settings::SaveExclusions(next)) { Info(L"No se pudo guardar la lista de exclusiones en %LOCALAPPDATA%\\WindowsToolkit. No se ha cambiado nada.", true); return; }
+        if (!Settings::SaveExclusions(next)) { Info(L"No se pudo guardar la lista de exclusiones en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada.", true); return; }
         excluded_ = std::move(next);
         if (nowEx) row.selected = false;
     }

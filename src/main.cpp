@@ -1,4 +1,4 @@
-﻿// Windows Toolkit: window, frame loop, chrome, navigation and theme.
+﻿// Leaf Core: window, frame loop, chrome, navigation and theme.
 #include "core/Common.h"
 #include "core/Gfx.h"
 #include "core/Host.h"
@@ -106,12 +106,13 @@ void DrawCaption(const RectF& w) {
     // Logo mark + title.
     RectF logo{ 18, 13, 18, 18 };
     ui.g.FillRoundGradient(logo, 5, ui.pal.accent, ui.pal.accent2);
-    ui.g.Icon(Glyph::Sparkle, logo, 11, ui.pal.onAccent);
-    ui.g.Text(L"Windows Toolkit", { 46, 0, 300, 44 }, 12.5f, WithAlpha(ui.pal.text, g.active ? 0.9f : 0.5f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    ui.AccText(MakeId("cap-title"), { 46, 0, 110, 44 }, L"Windows Toolkit");
+    ui.g.Leaf(logo.x + 9.f, logo.y + 9.f, 13.f, 35.f, ui.pal.onAccent, WithAlpha(ui.pal.accent, 0.9f));
+    ui.g.Text(L"Leaf Core", { 46, 0, 300, 44 }, 12.5f, WithAlpha(ui.pal.text, g.active ? 0.9f : 0.5f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    ui.AccText(MakeId("cap-title"), { 46, 0, 70, 44 }, L"Leaf Core");
     if (g.admin) {
-        ui.Pill({ 158, 13, 112, 20 }, L"ADMINISTRADOR", ui.pal.warn);
-        ui.AccText(MakeId("cap-admin"), { 158, 13, 112, 20 }, L"Ejecutándose como administrador");
+        float px = 46 + ui.g.MeasureText(L"Leaf Core", 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300) + 14;   // pill follows the title
+        ui.Pill({ px, 13, 112, 20 }, L"ADMINISTRADOR", ui.pal.warn);
+        ui.AccText(MakeId("cap-admin"), { px, 13, 112, 20 }, L"Ejecutándose como administrador");
     }
 
     float bw = 46, bh = 32;
@@ -369,8 +370,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         for (auto& p : g.pages) if (p->Busy()) {
             std::wstring m = std::wstring(L"Hay una operación en curso:\n\n") + p->BusyText() +
-                L"\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Windows Toolkit?";
-            if (MessageBoxW(hwnd, m.c_str(), L"Windows Toolkit", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return 0;
+                L"\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?";
+            if (MessageBoxW(hwnd, m.c_str(), L"Leaf Core", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return 0;
             break;
         }
         DestroyWindow(hwnd);
@@ -432,7 +433,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.hIconSm = wc.hIcon;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"WindowsToolkitV2";
+    wc.lpszClassName = L"LeafCoreWindow";
     RegisterClassExW(&wc);
 
     // Size the window for the monitor the cursor is on.
@@ -449,7 +450,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     H = std::min<int>(std::max<int>(H, (int)(kMinH * s)), wa.bottom - wa.top);
     int X = wa.left + (wa.right - wa.left - W) / 2, Y = wa.top + (wa.bottom - wa.top - H) / 2;
 
-    g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Windows Toolkit",
+    g.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Leaf Core",
                              // No WS_CAPTION: with the frame extended for the backdrop, DWM paints its own caption buttons
                              // under ours for captioned windows. WS_SYSMENU stays (Alt+Space, taskbar menu and minimize),
                              // WS_THICKFRAME gives resizing and Snap, the min/max boxes enable the system commands.
@@ -459,7 +460,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     Access::Init(g.hwnd, &g.ui, &g.dpi);
     ApplyBackdrop();
     if (!g.gfx.Init(g.hwnd)) {
-        MessageBoxW(g.hwnd, L"No se pudo inicializar Direct2D/DirectComposition en este equipo.", L"Windows Toolkit", MB_ICONERROR);
+        MessageBoxW(g.hwnd, L"No se pudo inicializar Direct2D/DirectComposition en este equipo.", L"Leaf Core", MB_ICONERROR);
         return 2;
     }
     QueryPerformanceFrequency(&g.qpcFreq);
