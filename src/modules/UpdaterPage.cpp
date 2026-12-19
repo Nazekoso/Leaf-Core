@@ -53,14 +53,14 @@ public:
         const std::wstring lAll = T(L"Seleccionar todas"), lNone = T(L"Deseleccionar todas"), lAllUp = T(L"Actualizar todo"),
             lSel = Lang::Fmt(T(L"Actualizar seleccionadas ({0})"), { std::to_wstring(CountSelected()) }), lStop = T(stop_ ? L"Deteniendo..." : L"Detener tras la actual"),
             lCancel = T(cancel_ ? L"Cancelando..." : L"Cancelar");
-        float segW = DrawViewSelector(ui, a.x, ty, bh, idle);
+        DrawViewSelector(ui, a.x, ty, bh, idle);
         float wAll = bw(lAll, false), wNone = bw(lNone, false);
-        // Selection buttons sit under the view selector; the update actions stay on the first row
-        // when they fit beside the selector, else beside the selection, else on a row of their own.
+        // Selection buttons sit under the view selector, with the update actions level with them
+        // on the right (on a row of their own when the window is too narrow).
         float rightW = updating_ ? bw(lStop, true) + 8 + bw(lCancel, true)
                      : scan_ == ScanState::Scanning ? bw(lCancel, true) : bw(lSel, false) + 8 + bw(lAllUp, true);
         const float sy = ty + bh + 8;
-        float ry = segW + 16 + rightW <= a.w ? ty : wAll + 8 + wNone + 16 + rightW <= a.w ? sy : sy + bh + 8;
+        float ry = wAll + 8 + wNone + 16 + rightW <= a.w ? sy : sy + bh + 8;
         if (ui.Button(MakeId("up-all"), { a.x, sy, wAll, bh }, lAll, BtnStyle::Secondary, haveRows && idle, 0)) SelectAll(true);
         if (ui.Button(MakeId("up-none"), { a.x + wAll + 8, sy, wNone, bh }, lNone, BtnStyle::Secondary, haveRows && idle, 0)) SelectAll(false);
         float rx = a.r();
