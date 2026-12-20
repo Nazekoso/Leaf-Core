@@ -219,7 +219,8 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     float o = g.Opacity();
     g.SetOpacity(t);
     g.SoftShadow(r, 10, pal.shadow, 12);
-    D2D1_COLOR_F bg = LerpColor(Rgba(0xFFFFFF, 0.97f), Rgba(0x23242F, 0.97f), dark);
+    D2D1_COLOR_F bg = pal.baseOpaque; bg.a = 1.f;           // opaque, in the season's own base tone
+    bg = LerpColor(bg, pal.accent, 0.06f);
     g.FillRound(r, 10, bg);
     g.StrokeRoundGradient(r, 10, WithAlpha(pal.accent, 0.55f), WithAlpha(pal.accent2, 0.35f), 1.f);
     // Small arrow pointing at the anchor.

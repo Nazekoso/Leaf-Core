@@ -1,4 +1,4 @@
-#include "../core/Host.h"
+﻿#include "../core/Host.h"
 #include "../ui/Ui.h"
 #include "AppsEngine.h"
 #include <thread>
@@ -39,22 +39,22 @@ public:
         if (ui.IconButton(MakeId("ap-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !uninstalling_, T(L"Actualizar lista")))
             Load();
 
-        // Row 1: search and filter. Row 2: sort (and the filter when the window is narrow).
+        // Two-column grid: the left column (search over sort, same width) starts at the list's left
+        // edge, the right column (filter, refresh) ends at its right edge. Narrow: filter drops a row.
         const float ty = a.y + 70, bh = 36;
         std::vector<Ui::SegItem> filters = { { T(L"Todas"), 0 }, { T(L"Para revisar"), 0 } };
-        float fw = ui.SegmentedWidth(filters);
-        float sw = std::clamp(a.w - fw - 12, 200.f, 340.f);
-        bool oneRow = sw + 12 + fw <= a.w;
-        if (!oneRow) sw = std::min(340.f, a.w);
+        std::vector<Ui::SegItem> sorts = { { T(L"Nombre"), 0 }, { T(L"Fabricante"), 0 }, { T(L"Fecha"), 0 }, { T(L"Tamaño"), 0 } };
+        const float dirW = 36;
+        float fw = ui.SegmentedWidth(filters), sortW = ui.SegmentedWidth(sorts) + 6 + dirW;
+        float sw = std::min(sortW, a.w);
+        bool oneRow = sw + 24 + fw <= a.w;
         if (ui.TextBox(MakeId("ap-search"), { a.x, ty, sw, bh }, query_, T(L"Buscar por nombre o fabricante"), T(L"Buscar aplicaciones"), live)) Refilter();
         float fy = oneRow ? ty : ty + bh + 8, fx = oneRow ? a.r() - fw : a.x;
         int f = ui.Segmented(MakeId("ap-filter"), fx, fy, bh, filters, (int)filter_, live);
         if (f >= 0 && f != (int)filter_) { filter_ = (Filter)f; Refilter(); }
 
-        float sy = fy + bh + 8;
-        std::vector<Ui::SegItem> sorts = { { T(L"Nombre"), 0 }, { T(L"Fabricante"), 0 }, { T(L"Fecha"), 0 }, { T(L"Tamaño"), 0 } };
-        const float sx0 = a.x + ui.g.MeasureText(T(L"Ordenar por"), 12.5f) + 12;
-        ui.g.Text(T(L"Ordenar por"), { a.x, sy, sx0 - a.x, bh }, 12.5f, ui.pal.textFaint);
+        float sy = fy + bh + 10;
+        const float sx0 = a.x;
         float segW = 0;
         int s = ui.Segmented(MakeId("ap-sort"), sx0, sy, bh, sorts, (int)sort_, live, &segW);
         if (s >= 0) {
@@ -62,13 +62,17 @@ public:
             else { sort_ = (Sort)s; desc_ = sort_ == Sort::Date || sort_ == Sort::Size; }   // newest / largest first
             Refilter();
         }
-        if (ui.IconButton(MakeId("ap-dir"), { sx0 + segW + 6, sy + 2, 32, 32 }, desc_ ? Glyph::SortDown : Glyph::SortUp, ui.pal.textDim, live,
+        ui.AccHelp(T(L"Ordenar por"));
+        RectF dirR{ sx0 + sw - dirW, sy, dirW, bh };   // framed like the selector beside it: both rows end on the same edge
+        ui.g.FillRound(dirR, 10, ui.pal.surface);
+        ui.g.StrokeRound(dirR, 10, ui.pal.stroke);
+        if (ui.IconButton(MakeId("ap-dir"), dirR, desc_ ? Glyph::SortDown : Glyph::SortUp, ui.pal.textDim, live,
                           T(desc_ ? L"Orden descendente" : L"Orden ascendente"))) { desc_ = !desc_; Refilter(); }
-        if (measuring_) {
-            float mx = sx0 + segW + 50;
-            if (mx + 180 < a.r()) {
+        if (measuring_) {   // right column, ending at the filter's right edge
+            float tw = ui.g.MeasureText(T(L"Midiendo carpetas..."), 12.f), mx = a.r() - tw - 22;
+            if (mx > sx0 + sw + 24) {
                 ui.Spinner(mx + 8, sy + bh / 2, 6, ui.pal.accent, 1.5f);
-                ui.g.Text(T(L"Midiendo carpetas..."), { mx + 22, sy, a.r() - mx - 22, bh }, 12.f, ui.pal.textFaint);
+                ui.g.Text(T(L"Midiendo carpetas..."), { mx + 22, sy, tw + 2, bh }, 12.f, ui.pal.textFaint);
             }
         }
 
@@ -310,6 +314,7 @@ private:
         bool idle = live && !uninstalling_ && !Updater::UninstallRunning();
         bool hov = visible && ui.Hover(r);
         bool busyRow = uninstalling_ && busyKey_ == it.a.Key();
+        const bool review = filter_ == Filter::Review && it.review;
         if (visible) {
             float h = ui.Anim(id, hov ? 1.f : 0.f, 14.f);
             ui.Card(r, 12, h * 0.8f);
@@ -336,9 +341,9 @@ private:
         ui.acc.back().help = hasLoc ? it.a.location : T(L"Windows no tiene registrada la carpeta de esta aplicación.");
         if (!it.a.essential) {
             if (labels) {
-                cDel = ui.Button(id + 13, { ax0 + wLoc + 8, by, wDel, 32 }, lDel, BtnStyle::Secondary, canDel, it.a.store ? Glyph::Gear : Glyph::Delete);
+                cDel = ui.Button(id + 13, { ax0 + wLoc + 8, by, wDel, 32 }, lDel, review ? BtnStyle::Danger : BtnStyle::Secondary, canDel, it.a.store ? Glyph::Gear : Glyph::Delete);
                 ui.acc.back().name = delName;
-            } else cDel = ui.IconButton(id + 13, { ax0 + 38, by, 34, 34 }, it.a.store ? Glyph::Gear : Glyph::Delete, ui.pal.textDim, canDel, delName);
+            } else cDel = ui.IconButton(id + 13, { ax0 + 38, by, 34, 34 }, it.a.store ? Glyph::Gear : Glyph::Delete, review ? ui.pal.err : ui.pal.textDim, canDel, delName);
             if (it.a.store) ui.AccHelp(T(L"Las aplicaciones de Microsoft Store se desinstalan desde Configuración de Windows."));
             else if (it.a.uninstall.empty()) ui.AccHelp(T(L"La aplicación no tiene un desinstalador registrado."));
         }
@@ -364,7 +369,11 @@ private:
         ui.g.Text(it.a.name, { tx, r.y + 13, nameW, 20 }, 14.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         std::wstring line2 = busyRow ? std::wstring(T(L"Desinstalador abierto: sigue sus pasos para terminar."))
                            : it.a.publisher.empty() ? it.a.version : it.a.version.empty() ? it.a.publisher : it.a.publisher + L"  \x00B7  " + it.a.version;
-        ui.g.Text(line2, { tx, r.y + 35, nameW, 18 }, 12.f, busyRow ? ui.pal.textDim : ui.pal.textFaint);
+        if (review && !busyRow) {   // Para revisar: why it is listed, in place of publisher/version
+            ui.g.Icon(Glyph::Warning, { tx, r.y + 35, 14, 18 }, 11.f, ui.pal.warn);
+            ui.g.Text(T(it.review), { tx + 18, r.y + 35, nameW - 18, 18 }, 12.f, ui.pal.warn);
+            if (hov && ui.Hover({ tx, r.y + 33, nameW, 22 })) ui.ShowTip(id + 9, { tx, r.y + 33, std::min(nameW, ui.g.MeasureText(T(it.review), 12.f) + 18), 22 }, T(it.review));
+        } else ui.g.Text(line2, { tx, r.y + 35, nameW, 18 }, 12.f, busyRow ? ui.pal.textDim : ui.pal.textFaint);
         if (showDate) ui.g.Text(DateText(it.a.date), { xDate, r.y, dateW, r.h }, 12.f, ui.pal.textDim);
         ui.g.Text(SizeText(it), { xSize, r.y, sizeW, r.h }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
 
@@ -379,10 +388,10 @@ private:
             ui.Pill(pr, tag, tc);
             if (hov && ui.Hover(pr)) {
                 const wchar_t* tip = it.a.essential ? L"Componente de Windows: Leaf Core no lo desinstala." : it.review ? it.review : nullptr;
-                if (tip) ui.Tooltip(id + 7, pr, T(tip), false, true);
+                if (tip) ui.ShowTip(id + 7, pr, T(tip));
             }
         }
-        if (hovLoc(ui, it, ax0, by, labels, wLoc)) ui.Tooltip(id + 8, { ax0, by, labels ? wLoc : 34.f, 34 }, it.a.location, true, true);
+        if (hovLoc(ui, it, ax0, by, labels, wLoc)) ui.ShowTip(id + 8, { ax0, by, labels ? wLoc : 34.f, 34 }, it.a.location);
         if (busyRow) ui.Indeterminate({ r.x + 14, r.b() - 6, r.w - 28, 3 }, ui.pal.accent);
     }
 

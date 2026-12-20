@@ -417,8 +417,8 @@ private:
         float pw = std::min(statusW, ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
         ui.Pill({ xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 }, pill, pc);
         if (row.hasUpdate && !row.p.valid && hov)
-            ui.Tooltip(id + 7, { xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 },
-                       T(L"El identificador de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente."), false, true);
+            ui.ShowTip(id + 7, { xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 },
+                       T(L"El identificador de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente."));
 
         if (row.st == RS::Updating || row.st == RS::Uninstalling) ui.Indeterminate({ r.x + 14, r.b() - 6, r.w - 28, 3 }, ui.pal.accent);
     }

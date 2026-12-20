@@ -541,8 +541,8 @@ private:
         float pw = std::min(tagW, ui.g.MeasureText(tag, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
         RectF pr{ xTag + tagW - pw, r.y + r.h / 2 - 11, pw, 22 };
         ui.Pill(pr, tag, tc);
-        if (hov && ui.Hover(pr) && e.suspicious) ui.Tooltip(id + 7, pr, T(e.suspicious), false, true);
-        if (hov && ui.Hover({ tx, r.y, nameW, r.h })) ui.Tooltip(id + 8, { tx, r.y + 10, nameW, 46 }, e.command, true, true);
+        if (hov && ui.Hover(pr) && e.suspicious) ui.ShowTip(id + 7, pr, T(e.suspicious));
+        if (hov && ui.Hover({ tx, r.y, nameW, r.h })) ui.ShowTip(id + 8, { tx, r.y + 10, nameW, 46 }, e.command);
     }
 
     void DrawConfirm(Ui& ui, const RectF& area) {

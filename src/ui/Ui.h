@@ -80,7 +80,8 @@ public:
     bool Checkbox(Id id, const RectF& box, bool& value, bool enabled = true, const RectF* extraHit = nullptr,
                   const std::wstring& name = L"");
     void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"");
-    void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show);
+    // Bubble shown this frame above everything (drawn in EndFrame, opaque, fades in and out).
+    void ShowTip(Id id, const RectF& anchor, const std::wstring& text, bool mono = false) { tips_.push_back({ id ^ 0x3C3C5A5A, anchor, text, mono }); }
     // Opaque bubble that opens sideways from `anchor` (right if it fits, else left), never below,
     // kept inside the window. Draw it after the content it belongs to, outside any clip.
     void SideTip(Id id, const RectF& anchor, const std::wstring& text, bool show);
@@ -136,6 +137,7 @@ private:
     bool focusVisible_ = false;
 
     struct Tip { Id id; RectF anchor; std::wstring text; bool mono; bool show = true; };
+    void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show);
     std::vector<Tip> tips_;
     std::unordered_map<Id, Tip> tipState_;
 };
