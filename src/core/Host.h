@@ -20,9 +20,9 @@ namespace Host {
     void NavigateBack();               // leaves Ajustes for the section it was opened from
 }
 
-// Rail order: Mantenimiento (Cleaner, Repair, Updater), Sistema (Monitor), Administración (Aplicaciones);
+// Rail order: Mantenimiento (Cleaner, Repair, Updater), Sistema (Monitor, Unidades), Administración (Aplicaciones);
 // Ajustes sits alone at the bottom.
-enum PageId { PageCleaner = 0, PageRepair, PageUpdater, PageMonitor, PageApps, PageSettings, PageCount };
+enum PageId { PageCleaner = 0, PageRepair, PageUpdater, PageMonitor, PageDrives, PageApps, PageSettings, PageCount };
 
 class Ui;
 struct RectF;
@@ -43,3 +43,4 @@ std::unique_ptr<Page> MakeUpdaterPage();
 std::unique_ptr<Page> MakeSettingsPage();
 std::unique_ptr<Page> MakeAppsPage();
 std::unique_ptr<Page> MakeMonitorPage();
+std::unique_ptr<Page> MakeDrivesPage();

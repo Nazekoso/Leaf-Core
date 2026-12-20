@@ -28,6 +28,10 @@ for f in sorted(root.rglob('*.cpp')) + sorted(root.rglob('*.h')):
     spans += re.findall(r'const (?:SeasonInfo|ModeInfo) k\w+\[\] = \{(.*?)\};', s, re.S)
     spans += re.findall(r'kLangEs\[\] = \{([^}]*)\}', s)
     spans += re.findall(r'(\{ L"Limpieza", Glyph.*?\};)', s, re.S)
+    # Unidades: texts handed to VolText()/bad()/watch() and tables marked // i18n-table ... // end-table.
+    spans += re.findall(r'VolText\(((?:days[^?]*\? )?L".*?), (?:v|it\.v)\.letter', s, re.S)
+    spans += re.findall(r'\b(?:bad|watch)\((L"[^"]*")\)', s)
+    spans += re.findall(r'// i18n-table(.*?)// end-table', s, re.S)
     for st in re.findall(r'steps_\[\d\] = \{([^;]*)', s):   # title, desc and phase; not the commands
         f6 = lit.findall(st); spans.append(' '.join('L"%s"' % f6[j] for j in (0, 1, 5)))
     for sp in spans:

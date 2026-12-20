@@ -184,7 +184,7 @@ void DrawNav(const RectF& rail) {
     Ui& ui = g.ui;
     struct Item { const wchar_t* label; wchar_t glyph; } items[PageCount] = {
         { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update },
-        { L"Monitor", Glyph::Monitor }, { L"Aplicaciones", Glyph::Apps }, { L"Ajustes", Glyph::Gear } };
+        { L"Monitor", Glyph::Monitor }, { L"Unidades", Glyph::Drive }, { L"Aplicaciones", Glyph::Apps }, { L"Ajustes", Glyph::Gear } };
     const float top = rail.y + 8, groupGap = 13;
     // Items shrink a little when the window is short, so Ajustes never overlaps them.
     int shown = 0; for (int i = 0; i < PageSettings; ++i) if (g.pages[i]) ++shown;
@@ -193,7 +193,7 @@ void DrawNav(const RectF& rail) {
         if (i == PageSettings) return RectF{ rail.x + 10, rail.b() - 64 - 12, rail.w - 20, 64 };
         float y = top; int prevGroup = 0;
         for (int k = 0; k < i; ++k) if (g.pages[k]) y += ih + 6;
-        for (int k = 0; k <= i; ++k) if (g.pages[k]) { int gr = k <= PageUpdater ? 0 : k == PageMonitor ? 1 : 2; if (gr != prevGroup) { y += groupGap; prevGroup = gr; } }
+        for (int k = 0; k <= i; ++k) if (g.pages[k]) { int gr = k <= PageUpdater ? 0 : k <= PageDrives ? 1 : 2; if (gr != prevGroup) { y += groupGap; prevGroup = gr; } }
         return RectF{ rail.x + 10, y, rail.w - 20, ih };
     };
     // Thin separators between the groups (Mantenimiento | Sistema | Administración).
@@ -531,6 +531,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g.pages[PageRepair] = MakeRepairPage();
     g.pages[PageUpdater] = MakeUpdaterPage();
     g.pages[PageMonitor] = MakeMonitorPage();
+    g.pages[PageDrives] = MakeDrivesPage();
     g.pages[PageApps] = MakeAppsPage();
     g.pages[PageSettings] = MakeSettingsPage();
     if (!g.pages[g.page]) g.page = PageCleaner;

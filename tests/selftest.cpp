@@ -8,6 +8,7 @@
 #include "../src/modules/StartupEngine.h"
 #include "../src/modules/SystemEngine.h"
 #include "../src/modules/CpuTempEngine.h"
+#include "../src/modules/DrivesEngine.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include <cstdio>
@@ -469,6 +470,56 @@ static void TestLeafMotion() {
     CHECK(c.EndTime() == 20.02);
 }
 
+static void TestDrives() {
+    using namespace Drives;
+    // NVMe health log: 37 C, 5 % used, spare 100/10, 2,000,000 data units, 1234 h, 0 media errors.
+    uint8_t log[512] = {};
+    log[1] = (uint8_t)((273 + 37) & 0xFF); log[2] = (uint8_t)((273 + 37) >> 8);
+    log[3] = 100; log[4] = 10; log[5] = 5;
+    uint64_t units = 2000000; for (int i = 0; i < 8; ++i) log[48 + i] = (uint8_t)(units >> (8 * i));
+    log[128] = 0xD2; log[129] = 0x04;
+    Health n; DecodeNvmeHealth(log, n);
+    CHECK(n.source && n.tempC == 37 && n.lifePct == 95 && n.sparePct == 100 && n.powerOnHours == 1234 && n.mediaErrors == 0);
+    CHECK(std::fabs(n.writtenTB - 1.024) < 0.001);
+    CHECK(Assess(Kind::NvmeSsd, n).state == State::Good);
+    log[5] = 120; Health worn; DecodeNvmeHealth(log, worn); CHECK(worn.lifePct == 0 && Assess(Kind::NvmeSsd, worn).state == State::Bad);
+    log[5] = 5; log[0] = 0x08; Health ro; DecodeNvmeHealth(log, ro); CHECK(Assess(Kind::NvmeSsd, ro).state == State::Bad);
+    // ATA SMART table: 5 reallocated = 3, 9 hours = 14265, 194 temp = 31, 197 pending = 0, 231 life 87.
+    uint8_t ata[512] = {};
+    auto put = [&](int slot, int id, int cur, uint64_t raw) {
+        uint8_t* a = ata + 2 + slot * 12; a[0] = (uint8_t)id; a[3] = (uint8_t)cur;
+        for (int i = 0; i < 6; ++i) a[5 + i] = (uint8_t)(raw >> (8 * i)); };
+    put(0, 5, 100, 3); put(1, 9, 99, 14265); put(2, 194, 31, 0x0000001F0012001Full); put(3, 197, 100, 0); put(4, 231, 87, 0);
+    Health a; DecodeAtaSmart(ata, true, a);
+    CHECK(a.reallocated == 3 && a.powerOnHours == 14265 && a.tempC == 31 && a.pending == 0 && a.lifePct == 87);
+    CHECK(Assess(Kind::SataSsd, a).state == State::Watch);
+    Health hdd; DecodeAtaSmart(ata, false, hdd); CHECK(hdd.lifePct == -1);   // no wear attribute on an HDD
+    Health none; CHECK(Assess(Kind::Hdd, none).state == State::Unknown);
+    Health bad; bad.source = true; bad.pending = 2; CHECK(Assess(Kind::Hdd, bad).state == State::Bad);
+    CHECK(VendorOf(L"Samsung SSD 990 PRO 1TB") == L"Samsung" && VendorOf(L"WDC WD40EFPX-68C6CN0") == L"Western Digital");
+    CHECK(VendorOf(L"WD BLACK SN850X") == L"Western Digital" && VendorOf(L"ST2000DM008-2FR102") == L"Seagate" && VendorOf(L"STORAGE X") == L"");
+    CHECK(NeedsRepair(7) && NeedsRepair(13) && !NeedsRepair(4) && ScanClean(4) && ScanClean(0) && !ScanClean(7));
+    // Real inventory, read-only: the Windows volume is found under exactly one disk, no disk twice.
+    auto disks = List();
+    int sys = 0; std::vector<int> nums;
+    for (auto& d : disks) { nums.push_back(d.number); for (auto& v : d.vols) if (v.system) ++sys;
+        wprintf(L"    disk %d %s [%s] vols=%zu temp=%d life=%d\n", d.number, d.model.c_str(), KindText(d.kind), d.vols.size(), d.h.tempC, d.h.lifePct); }
+    std::sort(nums.begin(), nums.end());
+    CHECK(!disks.empty() && sys == 1 && std::adjacent_find(nums.begin(), nums.end()) == nums.end());
+    // Opt-in, read-only checks against the real volumes (online scan = chkdsk /scan, fragmentation
+    // analysis): WT_SELFTEST_REAL_DRIVES=1. Nothing is repaired, trimmed or defragmented.
+    wchar_t flag[4];
+    if (GetEnvironmentVariableW(L"WT_SELFTEST_REAL_DRIVES", flag, 4) && Sys::IsElevated())
+        for (auto& d : disks) for (auto& v : d.vols) {
+            int days = DaysSinceOptimized(v);
+            int rec = d.kind == Kind::Hdd ? DefragRecommended(v) : -2;
+            auto r = Scan(v);
+            wprintf(L"    %c: scan ok=%d status=%d err=%lu  days=%d defragRec=%d\n", v.letter, r.ok, r.status, r.error, days, rec);
+            CHECK(r.ok && r.status >= 0);
+            if (d.kind == Kind::Hdd) CHECK(rec == 0 || rec == 1);
+        }
+}
+
 int wmain() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
@@ -487,6 +538,7 @@ int wmain() {
     TestEndProcess();
     TestCpuTemp();
     TestLeafMotion();
+    TestDrives();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);
     return g_fail ? 1 : 0;

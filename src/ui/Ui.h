@@ -24,7 +24,7 @@ namespace Glyph {
         Restore = 0xE923, Close = 0xE8BB, Package = 0xE7B8, Scan = 0xE7C3, Health = 0xE95E, Download = 0xE896,
         Windows = 0xE74C, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xEA99,
         Search = 0xE721, Apps = 0xE71D, Store = 0xE719, OpenFolder = 0xE838, SortUp = 0xE74A, SortDown = 0xE74B,
-        Monitor = 0xE9D9, Power = 0xE7E8;
+        Monitor = 0xE9D9, Power = 0xE7E8, Drive = 0xEDA2;
 }
 
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };

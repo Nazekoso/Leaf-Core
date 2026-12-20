@@ -66,6 +66,120 @@ Selecciona un proceso de la lista.|Select a process in the list.|Sélectionnez u
 Abre el desinstalador de {0}, con su propio asistente.|Opens the uninstaller of {0}, with its own wizard.|Ouvre le programme de désinstallation de {0}, avec son propre assistant.|Öffnet das Deinstallationsprogramm von {0} mit seinem eigenen Assistenten.
 No hay una aplicación instalada con desinstalador para este programa.|There is no installed application with an uninstaller for this program.|Aucune application installée avec un programme de désinstallation pour ce programme.|Für dieses Programm gibt es keine installierte Anwendung mit Deinstallationsprogramm.
 Se inicia con Windows como «{0}».|It starts with Windows as “{0}”.|Elle démarre avec Windows sous le nom « {0} ».|Startet mit Windows als „{0}“.
+Unidades|Drives|Lecteurs|Laufwerke
+La unidad informa de un fallo inminente (SMART).|The drive reports an imminent failure (SMART).|Le lecteur signale une panne imminente (SMART).|Das Laufwerk meldet einen bevorstehenden Ausfall (SMART).
+La unidad informa de que su fiabilidad está degradada.|The drive reports that its reliability is degraded.|Le lecteur signale que sa fiabilité est dégradée.|Das Laufwerk meldet eine verminderte Zuverlässigkeit.
+La unidad se ha puesto en modo de solo lectura.|The drive has switched to read-only mode.|Le lecteur est passé en mode lecture seule.|Das Laufwerk ist in den Nur-Lese-Modus gewechselt.
+La reserva de bloques de repuesto está por debajo del mínimo.|The spare block reserve is below the minimum.|La réserve de blocs de rechange est sous le minimum.|Die Reserve an Ersatzblöcken liegt unter dem Minimum.
+La unidad ha superado su temperatura de trabajo.|The drive has exceeded its operating temperature.|Le lecteur a dépassé sa température de fonctionnement.|Das Laufwerk hat seine Betriebstemperatur überschritten.
+Hay sectores que no se pueden leer.|Some sectors cannot be read.|Certains secteurs sont illisibles.|Einige Sektoren können nicht gelesen werden.
+Muchos sectores dañados se han sustituido por otros de reserva.|Many damaged sectors have been replaced by spare ones.|De nombreux secteurs endommagés ont été remplacés par des secteurs de réserve.|Viele beschädigte Sektoren wurden durch Reservesektoren ersetzt.
+Algunos sectores dañados se han sustituido por otros de reserva.|Some damaged sectors have been replaced by spare ones.|Quelques secteurs endommagés ont été remplacés par des secteurs de réserve.|Einige beschädigte Sektoren wurden durch Reservesektoren ersetzt.
+La unidad ha registrado errores de lectura o escritura.|The drive has logged read or write errors.|Le lecteur a enregistré des erreurs de lecture ou d'écriture.|Das Laufwerk hat Lese- oder Schreibfehler protokolliert.
+La vida útil estimada está casi agotada.|The estimated lifespan is almost used up.|La durée de vie estimée est presque épuisée.|Die geschätzte Lebensdauer ist fast erschöpft.
+Queda poca vida útil estimada.|Little estimated lifespan remains.|Il reste peu de durée de vie estimée.|Es bleibt nur noch wenig geschätzte Lebensdauer.
+Quedan pocos bloques de repuesto.|Few spare blocks remain.|Il reste peu de blocs de rechange.|Es sind nur noch wenige Ersatzblöcke übrig.
+La temperatura es alta.|The temperature is high.|La température est élevée.|Die Temperatur ist hoch.
+Disco duro (HDD)|Hard disk (HDD)|Disque dur (HDD)|Festplatte (HDD)
+SSD SATA|SATA SSD|SSD SATA|SATA-SSD
+SSD NVMe|NVMe SSD|SSD NVMe|NVMe-SSD
+SSD|SSD|SSD|SSD
+Tipo desconocido|Unknown type|Type inconnu|Unbekannter Typ
+Salud, espacio y mantenimiento de tus discos.|Health, space and maintenance of your disks.|Santé, espace et entretien de vos disques.|Zustand, Speicherplatz und Wartung Ihrer Laufwerke.
+SANANDO...|HEALING...|RÉPARATION...|WIRD GEHEILT...
+SANAR UNIDADES|HEAL DRIVES|SOIGNER LES LECTEURS|LAUFWERKE HEILEN
+Diagnostica, repara con tu permiso, optimiza y verifica todas las unidades compatibles.|Diagnoses, repairs with your permission, optimizes and verifies every compatible drive.|Diagnostique, répare avec votre accord, optimise et vérifie tous les lecteurs compatibles.|Diagnostiziert, repariert mit Ihrer Zustimmung, optimiert und prüft alle kompatiblen Laufwerke.
+La salud de los discos y su mantenimiento necesitan permisos de administrador.|Disk health and maintenance need administrator rights.|La santé et l'entretien des disques nécessitent des droits d'administrateur.|Laufwerkszustand und Wartung erfordern Administratorrechte.
+Leyendo el estado de las unidades...|Reading the state of the drives...|Lecture de l'état des lecteurs...|Zustand der Laufwerke wird gelesen...
+Leyendo la salud de {0}|Reading the health of {0}|Lecture de la santé de {0}|Zustand von {0} wird gelesen
+Salud: la unidad muestra señales de fallo. Haz una copia de seguridad cuanto antes.|Health: the drive shows signs of failure. Back it up as soon as possible.|Santé : le lecteur montre des signes de défaillance. Sauvegardez-le au plus vite.|Zustand: Das Laufwerk zeigt Anzeichen eines Ausfalls. Sichern Sie es so bald wie möglich.
+Salud: hay indicadores que conviene vigilar.|Health: some indicators are worth watching.|Santé : certains indicateurs sont à surveiller.|Zustand: Einige Werte sollten beobachtet werden.
+Salud: correcta.|Health: good.|Santé : bonne.|Zustand: gut.
+Esperando tu confirmación para reparar...|Waiting for your confirmation to repair...|En attente de votre confirmation pour réparer...|Warten auf Ihre Bestätigung zur Reparatur...
+Hay unidades que necesitan reparación. Confirma cómo continuar.|Some drives need repair. Confirm how to continue.|Des lecteurs doivent être réparés. Confirmez comment continuer.|Einige Laufwerke müssen repariert werden. Bestätigen Sie, wie es weitergehen soll.
+Comprobando el resultado...|Checking the result...|Vérification du résultat...|Ergebnis wird geprüft...
+Sanado detenido.|Healing stopped.|Soin arrêté.|Heilung gestoppt.
+Sanado detenido: las operaciones ya hechas se mantienen.|Healing stopped: the operations already done are kept.|Soin arrêté : les opérations déjà effectuées sont conservées.|Heilung gestoppt: Bereits ausgeführte Vorgänge bleiben erhalten.
+Sanado terminado: 1 punto requiere tu atención.|Healing finished: 1 item needs your attention.|Soin terminé : 1 point demande votre attention.|Heilung beendet: 1 Punkt erfordert Ihre Aufmerksamkeit.
+Sanado terminado: {0} puntos requieren tu atención.|Healing finished: {0} items need your attention.|Soin terminé : {0} points demandent votre attention.|Heilung beendet: {0} Punkte erfordern Ihre Aufmerksamkeit.
+Sanado terminado: queda trabajo pendiente del próximo reinicio.|Healing finished: some work waits for the next restart.|Soin terminé : du travail attend le prochain redémarrage.|Heilung beendet: Einige Arbeiten warten auf den nächsten Neustart.
+Sanado terminado: todas las unidades están en buen estado.|Healing finished: all drives are in good shape.|Soin terminé : tous les lecteurs sont en bon état.|Heilung beendet: Alle Laufwerke sind in gutem Zustand.
+Fase {0} de 4: {1}|Phase {0} of 4: {1}|Phase {0} sur 4 : {1}|Phase {0} von 4: {1}
+Detener|Stop|Arrêter|Stoppen
+Deteniendo al terminar la operación en curso...|Stopping when the current operation ends...|Arrêt à la fin de l'opération en cours...|Wird nach dem laufenden Vorgang gestoppt...
+Termina la operación en curso y no empieza ninguna más.|Finishes the current operation and starts no more.|Termine l'opération en cours et n'en lance plus aucune.|Beendet den laufenden Vorgang und startet keinen weiteren.
+Buscando unidades...|Looking for drives...|Recherche des lecteurs...|Laufwerke werden gesucht...
+No se encontró ninguna unidad.|No drive was found.|Aucun lecteur trouvé.|Kein Laufwerk gefunden.
+{0}, {1}: salud {2}|{0}, {1}: health {2}|{0}, {1} : santé {2}|{0}, {1}: Zustand {2}
+Unidad|Drive|Lecteur|Laufwerk
+Disco {0}|Disk {0}|Disque {0}|Datenträger {0}
+Temperatura|Temperature|Température|Temperatur
+Vida útil estimada|Estimated lifespan|Durée de vie estimée|Geschätzte Lebensdauer
+Sectores reasignados|Reallocated sectors|Secteurs réalloués|Neu zugewiesene Sektoren
+Horas de uso|Hours of use|Heures d'utilisation|Betriebsstunden
+Datos escritos|Data written|Données écrites|Geschriebene Daten
+Sectores pendientes|Pending sectors|Secteurs en attente|Ausstehende Sektoren
+Sin volúmenes con letra de unidad.|No volumes with a drive letter.|Aucun volume avec une lettre de lecteur.|Keine Volumes mit Laufwerksbuchstaben.
+Disco local|Local disk|Disque local|Lokaler Datenträger
+{0} libres de {1}|{0} free of {1}|{0} libres sur {1}|{0} frei von {1}
+{0} % usado|{0} % used|{0} % utilisé|{0} % belegt
+Windows|Windows|Windows|Windows
+{0}: se repara ahora. Durante unos segundos no se podrá usar; cierra los archivos abiertos en esa unidad.|{0}: repaired now. It will be unavailable for a few seconds; close any files open on that drive.|{0} : réparé maintenant. Il sera indisponible quelques secondes ; fermez les fichiers ouverts sur ce lecteur.|{0}: wird jetzt repariert. Es ist einige Sekunden nicht verfügbar; schließen Sie geöffnete Dateien auf diesem Laufwerk.
+{0}: se reparará en el próximo reinicio. Leaf Core no reiniciará el equipo.|{0}: repaired at the next restart. Leaf Core will not restart the computer.|{0} : réparé au prochain redémarrage. Leaf Core ne redémarrera pas l'ordinateur.|{0}: wird beim nächsten Neustart repariert. Leaf Core startet den Computer nicht neu.
+Una de estas unidades muestra señales de fallo: haz una copia de seguridad antes de reparar.|One of these drives shows signs of failure: back it up before repairing.|L'un de ces lecteurs montre des signes de défaillance : sauvegardez-le avant de réparer.|Eines dieser Laufwerke zeigt Anzeichen eines Ausfalls: Sichern Sie es vor der Reparatur.
+No se borra ni se formatea nada.|Nothing is deleted or formatted.|Rien n'est supprimé ni formaté.|Nichts wird gelöscht oder formatiert.
+¿Reparar las unidades con errores?|Repair the drives with errors?|Réparer les lecteurs avec des erreurs ?|Laufwerke mit Fehlern reparieren?
+El análisis encontró errores en el sistema de archivos.|The scan found file system errors.|L'analyse a trouvé des erreurs dans le système de fichiers.|Die Prüfung hat Fehler im Dateisystem gefunden.
+Omitir|Skip|Ignorer|Überspringen
+Sanar unidades|Heal drives|Soigner les lecteurs|Laufwerke heilen
+Diagnóstico|Diagnosis|Diagnostic|Diagnose
+Reparación|Repair|Réparation|Reparatur
+Optimización|Optimization|Optimisation|Optimierung
+Verificación|Verification|Vérification|Überprüfung
+{0} Windows ya tiene programada su comprobación al reiniciar.|{0} Windows already has its check scheduled for the next restart.|{0} Windows a déjà programmé sa vérification au redémarrage.|{0} Windows hat die Prüfung bereits für den Neustart geplant.
+{0} sistema de archivos {1}: no admite la comprobación en línea.|{0} {1} file system: online checking is not supported.|{0} système de fichiers {1} : la vérification en ligne n'est pas prise en charge.|{0} Dateisystem {1}: Onlineprüfung wird nicht unterstützt.
+Comprobando el sistema de archivos de {0}|Checking the file system of {0}|Vérification du système de fichiers de {0}|Dateisystem von {0} wird geprüft
+{0} no se pudo comprobar (error {1}).|{0} could not be checked (error {1}).|{0} n'a pas pu être vérifié (erreur {1}).|{0} konnte nicht geprüft werden (Fehler {1}).
+{0} sistema de archivos sin errores.|{0} file system without errors.|{0} système de fichiers sans erreur.|{0} Dateisystem ohne Fehler.
+{0} se encontraron errores y Windows los corrigió sin desmontar la unidad.|{0} errors were found and Windows fixed them without dismounting the drive.|{0} des erreurs ont été trouvées et Windows les a corrigées sans démonter le lecteur.|{0} Fehler wurden gefunden und von Windows ohne Trennen des Laufwerks behoben.
+{0} hay errores que necesitan una reparación sin conexión.|{0} has errors that need an offline repair.|{0} contient des erreurs qui nécessitent une réparation hors ligne.|{0} hat Fehler, die eine Offline-Reparatur erfordern.
+{0} hay errores que necesitan una reparación breve.|{0} has errors that need a short repair.|{0} contient des erreurs qui nécessitent une courte réparation.|{0} hat Fehler, die eine kurze Reparatur erfordern.
+{0} ya había otra comprobación en curso.|{0} another check was already running.|{0} une autre vérification était déjà en cours.|{0} Eine andere Prüfung lief bereits.
+{0} la comprobación no pudo completarse; vuelve a intentarlo más tarde.|{0} the check could not finish; try again later.|{0} la vérification n'a pas pu aboutir ; réessayez plus tard.|{0} Die Prüfung konnte nicht abgeschlossen werden; versuchen Sie es später erneut.
+{0} reparación omitida: los errores siguen ahí.|{0} repair skipped: the errors remain.|{0} réparation ignorée : les erreurs subsistent.|{0} Reparatur übersprungen: Die Fehler bleiben bestehen.
+Programando la reparación de {0} para el próximo reinicio|Scheduling the repair of {0} for the next restart|Programmation de la réparation de {0} au prochain redémarrage|Reparatur von {0} wird für den nächsten Neustart geplant
+{0} se reparará en el próximo reinicio de Windows.|{0} will be repaired at the next Windows restart.|{0} sera réparé au prochain redémarrage de Windows.|{0} wird beim nächsten Windows-Neustart repariert.
+{0} no se pudo programar la reparación (error {1}).|{0} the repair could not be scheduled (error {1}).|{0} la réparation n'a pas pu être programmée (erreur {1}).|{0} Die Reparatur konnte nicht geplant werden (Fehler {1}).
+Reparando {0} (inaccesible unos segundos)|Repairing {0} (unavailable for a few seconds)|Réparation de {0} (indisponible quelques secondes)|{0} wird repariert (einige Sekunden nicht verfügbar)
+{0} errores reparados.|{0} errors repaired.|{0} erreurs réparées.|{0} Fehler repariert.
+{0} no se pudo reparar ahora; se reparará en el próximo reinicio.|{0} could not be repaired now; it will be repaired at the next restart.|{0} n'a pas pu être réparé maintenant ; il le sera au prochain redémarrage.|{0} konnte jetzt nicht repariert werden; die Reparatur erfolgt beim nächsten Neustart.
+{0} no se pudo reparar (error {1}).|{0} could not be repaired (error {1}).|{0} n'a pas pu être réparé (erreur {1}).|{0} konnte nicht repariert werden (Fehler {1}).
+{0} optimización omitida: tipo de unidad no compatible.|{0} optimization skipped: drive type not supported.|{0} optimisation ignorée : type de lecteur non pris en charge.|{0} Optimierung übersprungen: Laufwerkstyp nicht unterstützt.
+{0} optimización omitida para no forzar una unidad con señales de fallo.|{0} optimization skipped so as not to strain a drive showing signs of failure.|{0} optimisation ignorée pour ne pas solliciter un lecteur qui montre des signes de défaillance.|{0} Optimierung übersprungen, um ein Laufwerk mit Ausfallanzeichen nicht zu belasten.
+Analizando la fragmentación de {0}|Analyzing the fragmentation of {0}|Analyse de la fragmentation de {0}|Fragmentierung von {0} wird analysiert
+{0} no necesita desfragmentarse.|{0} does not need defragmenting.|{0} n'a pas besoin d'être défragmenté.|{0} muss nicht defragmentiert werden.
+{0} no se pudo analizar la fragmentación.|{0} the fragmentation could not be analyzed.|{0} la fragmentation n'a pas pu être analysée.|{0} Die Fragmentierung konnte nicht analysiert werden.
+Desfragmentando {0} (puede tardar)|Defragmenting {0} (may take a while)|Défragmentation de {0} (peut prendre du temps)|{0} wird defragmentiert (kann dauern)
+{0} desfragmentada.|{0} defragmented.|{0} défragmenté.|{0} defragmentiert.
+{0} no se pudo desfragmentar (código {1}).|{0} could not be defragmented (code {1}).|{0} n'a pas pu être défragmenté (code {1}).|{0} konnte nicht defragmentiert werden (Code {1}).
+{0} ya optimizada hoy: no hace falta TRIM.|{0} already optimized today: no TRIM needed.|{0} déjà optimisé aujourd'hui : TRIM inutile.|{0} heute bereits optimiert: kein TRIM nötig.
+{0} ya optimizada hace {1} días: no hace falta TRIM.|{0} already optimized {1} days ago: no TRIM needed.|{0} déjà optimisé il y a {1} jours : TRIM inutile.|{0} vor {1} Tagen bereits optimiert: kein TRIM nötig.
+Enviando TRIM a {0}|Sending TRIM to {0}|Envoi du TRIM à {0}|TRIM wird an {0} gesendet
+{0} TRIM completado.|{0} TRIM completed.|{0} TRIM terminé.|{0} TRIM abgeschlossen.
+{0} no se pudo completar el TRIM (código {1}).|{0} the TRIM could not be completed (code {1}).|{0} le TRIM n'a pas pu aboutir (code {1}).|{0} TRIM konnte nicht abgeschlossen werden (Code {1}).
+Comprobando de nuevo {0}|Checking {0} again|Nouvelle vérification de {0}|{0} wird erneut geprüft
+{0} verificada: ya no hay errores.|{0} verified: no errors remain.|{0} vérifié : plus aucune erreur.|{0} geprüft: Keine Fehler mehr.
+{0} siguen quedando errores tras la reparación.|{0} errors remain after the repair.|{0} des erreurs subsistent après la réparation.|{0} Nach der Reparatur bleiben Fehler bestehen.
+Unidades analizadas|Drives analyzed|Lecteurs analysés|Analysierte Laufwerke
+Problemas encontrados|Problems found|Problèmes trouvés|Gefundene Probleme
+Problemas corregidos|Problems fixed|Problèmes corrigés|Behobene Probleme
+Operaciones completadas|Operations completed|Opérations terminées|Abgeschlossene Vorgänge
+Requieren atención|Need attention|Demandent attention|Erfordern Aufmerksamkeit
+Pendientes de reinicio|Pending restart|En attente de redémarrage|Warten auf Neustart
+Buena|Good|Bonne|Gut
+Vigilar|Watch|À surveiller|Beobachten
+Requiere atención|Needs attention|Demande attention|Erfordert Aufmerksamkeit
+Sin datos de salud|No health data|Aucune donnée de santé|Keine Zustandsdaten
 Pulsa la hoja para iniciar la limpieza|Press the leaf to start the cleanup|Appuyez sur la feuille pour lancer le nettoyage|Auf das Blatt drücken, um die Bereinigung zu starten
 Deteniendo limpieza|Stopping cleanup|Arrêt du nettoyage|Bereinigung wird gestoppt
 Detener limpieza|Stop cleanup|Arrêter le nettoyage|Bereinigung stoppen
