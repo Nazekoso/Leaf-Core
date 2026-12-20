@@ -63,6 +63,9 @@ Ningún proceso coincide|No process matches|Aucun processus ne correspond|Kein P
 Finalizar tarea|End task|Fin de tâche|Task beenden
 Abrir ubicación|Open location|Ouvrir l’emplacement|Speicherort öffnen
 Selecciona un proceso de la lista.|Select a process in the list.|Sélectionnez un processus dans la liste.|Wähle einen Prozess in der Liste.
+Abre el desinstalador de {0}, con su propio asistente.|Opens the uninstaller of {0}, with its own wizard.|Ouvre le programme de désinstallation de {0}, avec son propre assistant.|Öffnet das Deinstallationsprogramm von {0} mit seinem eigenen Assistenten.
+No hay una aplicación instalada con desinstalador para este programa.|There is no installed application with an uninstaller for this program.|Aucune application installée avec un programme de désinstallation pour ce programme.|Für dieses Programm gibt es keine installierte Anwendung mit Deinstallationsprogramm.
+Se inicia con Windows como «{0}».|It starts with Windows as “{0}”.|Elle démarre avec Windows sous le nom « {0} ».|Startet mit Windows als „{0}“.
 Pulsa la hoja para iniciar la limpieza|Press the leaf to start the cleanup|Appuyez sur la feuille pour lancer le nettoyage|Auf das Blatt drücken, um die Bereinigung zu starten
 Deteniendo limpieza|Stopping cleanup|Arrêt du nettoyage|Bereinigung wird gestoppt
 Detener limpieza|Stop cleanup|Arrêter le nettoyage|Bereinigung stoppen

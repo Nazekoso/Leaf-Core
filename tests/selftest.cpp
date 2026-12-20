@@ -258,6 +258,40 @@ static void TestStartup() {
     CHECK(!Startup::ApprovedEnabled({ 0x03, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 }));
     CHECK(Startup::ApprovedValue(false).size() == 12 && Startup::ApprovedValue(false)[0] == 0x03);
     CHECK(Startup::ApprovedEnabled(Startup::ApprovedValue(true)) && !Startup::ApprovedEnabled(Startup::ApprovedValue(false)));
+    {   // startup entry -> installed application
+        std::vector<Updater::InstalledApp> apps(4);
+        apps[0].name = L"Epic Games Launcher"; apps[0].location = L"C:\\Program Files (x86)\\Epic Games\\";
+        apps[1].name = L"Roblox Player"; apps[1].uninstall = L"C:\\Users\\u\\AppData\\Local\\Roblox\\Versions\\v1\\RobloxPlayerLauncher.exe -uninstall";
+        apps[2].name = L"Steam"; apps[3].name = L"Windows Thing"; apps[3].essential = true; apps[3].location = L"C:\\Program Files\\Thing";
+        Startup::Entry e; e.name = L"EpicGamesLauncher"; e.target = L"C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
+        CHECK(Startup::MatchApp(e, apps) == 0);
+        e.name = L"RobloxPlayerBeta"; e.target = L"C:\\Users\\u\\AppData\\Local\\Roblox\\Versions\\v1\\RobloxPlayerBeta.exe";
+        CHECK(Startup::MatchApp(e, apps) == 1);
+        e.name = L"Steam"; e.target = L"D:\\Juegos\\steam.exe";
+        CHECK(Startup::MatchApp(e, apps) == 2);
+        e.name = L"Thing"; e.target = L"C:\\Program Files\\Thing\\thing.exe";
+        CHECK(Startup::MatchApp(e, apps) == -1);   // essential apps are never offered
+        e.name = L"AF_counter_4126040"; e.target = L"";
+        CHECK(Startup::MatchApp(e, apps) == -1);
+        apps.resize(6);
+        apps[4].name = L"Roblox"; apps[4].store = true; apps[4].subkey = L"ROBLOXCorporation.RobloxGDK_2.7_x64__55nm";
+        apps[5].name = L"Logitech G HUB"; apps[5].uninstall = L"\"C:\\Program Files\\LGHUB\\lghub_software_manager.exe\"";
+        e.name = L"RobloxPlayerBeta"; e.target = L"C:\\Program Files\\WindowsApps\\ROBLOXCorporation.RobloxGDK_2.6_x64__55nm\\RobloxPlayerBeta.exe";   // older version folder
+        CHECK(Startup::MatchApp(e, apps) == 4);
+        e.name = L"LGHUB"; e.target = L"C:\\Program Files\\LGHUB\\system_tray\\lghub_system_tray.exe";
+        CHECK(Startup::MatchApp(e, apps) == 5);
+        {   // several apps uninstalled by the same program (Steam games): the name decides
+            std::vector<Updater::InstalledApp> st(3);
+            st[0].name = L"Beholder"; st[0].uninstall = L"\"C:\\Program Files (x86)\\Steam\\steam.exe\" steam://uninstall/1";
+            st[1].name = L"Portal"; st[1].uninstall = L"\"C:\\Program Files (x86)\\Steam\\steam.exe\" steam://uninstall/2";
+            st[2].name = L"Steam"; st[2].uninstall = L"C:\\Program Files (x86)\\Steam\\uninstall.exe";
+            Startup::Entry se; se.name = L"Steam"; se.target = L"C:\\Program Files (x86)\\Steam\\steam.exe";
+            CHECK(Startup::MatchApp(se, st) == 2);
+        }
+        apps[5].uninstall = L"C:\\Windows\\System32\\cmd.exe /c x";
+        e.name = L"Something"; e.target = L"C:\\Windows\\System32\\x.exe";
+        CHECK(Startup::MatchApp(e, apps) == -1);   // never matched through Windows' own folders
+    }
     wchar_t win[MAX_PATH]; GetWindowsDirectoryW(win, MAX_PATH);
     std::wstring np = std::wstring(win) + L"\\System32\\notepad.exe";
     CHECK(_wcsicmp(Startup::ResolveTarget(L"\"" + np + L"\" /background").c_str(), np.c_str()) == 0);

@@ -1,5 +1,6 @@
 ﻿#include "../core/Host.h"
 #include "../ui/Ui.h"
+#include "AppsEngine.h"
 #include "StartupEngine.h"
 #include "SystemEngine.h"
 #include <shellapi.h>
@@ -36,10 +37,11 @@ const wchar_t* ImpactText(Startup::Impact i) {
 
 class MonitorPage : public Page {
 public:
-    bool Busy() const override { return toggling_ || ending_; }
-    const wchar_t* BusyText() const override { return ending_ ? L"Finalización de un proceso" : L"Cambio en el inicio de Windows"; }
+    bool Busy() const override { return toggling_ || ending_ || uninstalling_; }
+    const wchar_t* BusyText() const override { return ending_ ? L"Finalización de un proceso" : uninstalling_ ? L"Desinstalación de una aplicación" : L"Cambio en el inicio de Windows"; }
     bool OnEscape() override {
         if (endAsk_.pid) { endAsk_ = {}; return true; }
+        if (unAsk_ >= 0) { unAsk_ = -1; return true; }
         if (confirm_ < 0) return false; confirm_ = -1; return true;
     }
     void OnShow() override {
@@ -52,7 +54,7 @@ public:
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
-        const bool live = confirm_ < 0 && !endAsk_.pid;
+        const bool live = confirm_ < 0 && !endAsk_.pid && unAsk_ < 0;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
         ui.g.Text(T(L"Monitor"), { a.x, a.y, a.w - 80, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         std::wstring sub = Subtitle();
@@ -67,12 +69,13 @@ public:
         }
         RectF b{ a.x, a.y + 50, a.w, a.h - 50 };   // content under the view selector
         if (view_ == View::Startup) {
-            if (ui.IconButton(MakeId("mo-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !toggling_, T(L"Actualizar lista")))
+            if (ui.IconButton(MakeId("mo-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !toggling_ && !uninstalling_, T(L"Actualizar lista")))
                 Load();
             DrawStartup(ui, b, live);
         } else DrawSystem(ui, b, live);
         if (confirm_ >= 0) DrawConfirm(ui, area);
         if (endAsk_.pid) DrawEndConfirm(ui, area);
+        if (unAsk_ >= 0) DrawUninstallConfirm(ui, area);
     }
 
 private:
@@ -91,6 +94,10 @@ private:
     std::wstring selPath_;
 
     std::vector<Entry> items_;
+    std::vector<Updater::InstalledApp> apps_;   // installed applications, to offer their uninstaller
+    std::vector<int> appOf_;                    // per item: index in apps_ or -1
+    int unAsk_ = -1;                            // item whose uninstall awaits confirmation
+    bool uninstalling_ = false;
     std::vector<size_t> rows_;
     std::wstring query_;
     SFilter filter_ = SFilter::All;
@@ -139,9 +146,12 @@ private:
         int gen = ++gen_;
         std::thread([this, gen] {
             std::vector<Entry> list = Startup::List();
-            Host::Post([this, gen, list = std::move(list)]() mutable {
+            std::vector<Updater::InstalledApp> apps = Updater::ListInstalled(), store = Apps::ListStoreApps();
+            apps.insert(apps.end(), store.begin(), store.end());
+            std::vector<int> of; for (auto& e : list) of.push_back(Startup::MatchApp(e, apps));
+            Host::Post([this, gen, list = std::move(list), apps = std::move(apps), of = std::move(of)]() mutable {
                 if (gen != gen_) return;
-                items_ = std::move(list);
+                items_ = std::move(list); apps_ = std::move(apps); appOf_ = std::move(of); unAsk_ = -1;
                 loading_ = false; loaded_ = true; confirm_ = -1;
                 Refilter();
                 Host::Announce(Subtitle());
@@ -206,15 +216,22 @@ private:
         return 8 + 2 * kRad + 18 + t + 8;
     }
     // compact: small ring, title and (when it fits in every gauge) the first line; details move to a tooltip.
-    void Gauge(Ui& ui, const RectF& c, const GaugeSpec& g, bool compact, bool showL1) {
-        const float rad = compact ? 20.f : kRad, ring = compact ? 5.f : kRing;
-        float cx = c.x + 8 + rad, cy = c.y + c.h / 2;
+    static float GaugeTextW(Ui& ui, const GaugeSpec& g, bool compact, bool showL1) {
+        return compact ? std::max(ui.g.MeasureText(T(g.title), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD), showL1 ? ui.g.MeasureText(g.l1, 12.f) : 0.f)
+                       : std::max({ ui.g.MeasureText(T(g.title), 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD), ui.g.MeasureText(g.l1, 12.f), ui.g.MeasureText(g.l2, 12.f) });
+    }
+    // textW: widest text of all gauges, so every ring sits at the same place in its cell.
+    void Gauge(Ui& ui, const RectF& c, const GaugeSpec& g, bool compact, bool showL1, float textW) {
+        const float rad = compact ? 20.f : kRad, ring = compact ? 5.f : kRing, gap = compact ? 12.f : 18.f;
+        // Ring and text form one group, centred in its cell.
+        float ox = std::max(8.f, (c.w - (2 * rad + gap + textW + 4)) / 2);
+        float cx = c.x + ox + rad, cy = c.y + c.h / 2;
         float v = ui.Anim(MakeId(g.key, 2), g.has ? (float)std::clamp(g.pct, 0.0, 100.0) : 0.f, 40.f);   // settles in ~150 ms so the page idles between samples
         ui.g.StrokeEllipse(cx, cy, rad, rad, WithAlpha(ui.pal.textFaint, 0.18f), ring);
         ui.g.Arc(cx, cy, rad, -90.f, v * 3.6f, g.col, ring);
         std::wstring big = g.has ? Pct(g.pct) : L"\x2014";
         ui.g.Text(big, { cx - rad, cy - 11, 2 * rad, 22 }, compact ? 10.5f : 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
-        float tx = cx + rad + (compact ? 12 : 18), tw = c.r() - tx - 8;
+        float tx = cx + rad + gap, tw = c.r() - tx - 8;
         ui.AccText(MakeId(g.key, 1), c, std::wstring(T(g.title)) + L": " + big);
         ui.AccHelp(g.l1 + L". " + g.l2 + (g.help.empty() ? L"" : L". " + g.help));
         if (compact) {
@@ -267,12 +284,13 @@ private:
         const float cellH = compact ? 56.f : 92.f;
         float cw = (a.w - 20) / cols;
         bool showL1 = true; for (auto& g : gs) showL1 = showL1 && ui.g.MeasureText(g.l1, 12.f) <= cw - 68;   // text width of a compact gauge
+        float textW = 0; for (auto& g : gs) textW = std::max(textW, GaugeTextW(ui, g, compact, showL1));
         RectF card{ a.x, top, a.w, (4 / cols) * cellH + 16 };
         ui.Card(card, 14, 0);
         for (int i = 0; i < 4; ++i) {
             RectF c{ a.x + 10 + (i % cols) * cw, top + 8 + (i / cols) * cellH, cw, cellH };
             if (i % cols) ui.g.Line(c.x, c.y + 18, c.x, c.b() - 18, WithAlpha(ui.pal.textFaint, 0.16f));
-            Gauge(ui, c, gs[i], compact, showL1);
+            Gauge(ui, c, gs[i], compact, showL1, textW);
         }
         float py = card.b() + 14;
         if (InfoBar(ui, { a.x, py, a.w, 40 }, live)) py += 48;
@@ -507,11 +525,12 @@ private:
         ui.AccText(id + 1, { r.x, r.y, r.w * 0.4f, r.h }, name);
         ui.AccHelp(Details(e));
 
-        // Actions: Ubicación, then the on/off switch (it always shows the real state).
+        // Actions: Ubicación, Desinstalar, then the on/off switch (it always shows the real state).
         float wLoc = ui.g.MeasureText(T(L"Ubicación"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+        float wUn = ui.g.MeasureText(T(L"Desinstalar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
         const float swW = 46, swH = 26;
-        bool labels = r.w - (wLoc + swW + 16) - 14 >= 500;
-        float actW = (labels ? wLoc : 34.f) + 16 + swW;
+        bool labels = r.w - (wLoc + 8 + wUn + swW + 16) - 14 >= 500;
+        float actW = (labels ? wLoc + 8 + wUn : 34.f + 8 + 34.f) + 16 + swW;
         float ax0 = r.r() - 14 - actW, by = r.y + r.h / 2 - (labels ? 16.f : 17.f);
         bool canTog = !e.readOnly && live && !toggling_;
         std::wstring locName = Lang::Fmt(T(L"Abrir la ubicación de {0}"), { name });
@@ -520,6 +539,19 @@ private:
             cLoc = ui.Button(id + 10, { ax0, by, wLoc, 32 }, T(L"Ubicación"), BtnStyle::Secondary, e.exists && live, Glyph::OpenFolder);
             ui.acc.back().name = locName;
         } else cLoc = ui.IconButton(id + 10, { ax0, by, 34, 34 }, Glyph::OpenFolder, ui.pal.textDim, e.exists && live, locName);
+        int app = idx < appOf_.size() ? appOf_[idx] : -1;
+        bool canUn = app >= 0 && live && !toggling_ && !uninstalling_ && !Updater::UninstallRunning();
+        float ux = ax0 + (labels ? wLoc : 34.f) + 8;
+        std::wstring unName = Lang::Fmt(T(L"Desinstalar {0}"), { app >= 0 ? apps_[app].name : name });
+        bool cUn;
+        if (labels) {
+            cUn = ui.Button(id + 11, { ux, by, wUn, 32 }, T(L"Desinstalar"), e.suspicious ? BtnStyle::Danger : BtnStyle::Secondary, canUn, Glyph::Delete);
+            ui.acc.back().name = unName;
+        } else cUn = ui.IconButton(id + 11, { ux, by, 34, 34 }, Glyph::Delete, e.suspicious ? ui.pal.err : ui.pal.textDim, canUn, unName);
+        ui.AccHelp(app >= 0 ? Lang::Fmt(T(apps_[app].store ? L"Abrir Configuración para desinstalar {0}" : L"Abre el desinstalador de {0}, con su propio asistente."), { apps_[app].name })
+                            : std::wstring(T(L"No hay una aplicación instalada con desinstalador para este programa.")));
+        if (app < 0 && ui.Hover({ ux, by, labels ? wUn : 34.f, 34 })) ui.ShowTip(id + 12, { ux, by, labels ? wUn : 34.f, 34 }, T(L"No hay una aplicación instalada con desinstalador para este programa."));
+        if (cUn) { unAsk_ = (int)idx; ui.AnimSet(MakeId("mo-un-in"), 0.f); ui.SetFocus(MakeId("mo-un-no"), true); }
         bool cTog = ui.Switch(id + 13, { r.r() - 14 - swW, r.y + (r.h - swH) / 2, swW, swH }, e.enabled, canTog,
                               Lang::Fmt(T(L"Iniciar {0} con Windows"), { name }));
         ui.AccHelp(T(e.enabled ? L"Activado: se abre al iniciar sesión." : L"Desactivado: no se abre al iniciar sesión."));
@@ -677,6 +709,68 @@ private:
                 else if (r == ERROR_PROCESS_IS_PROTECTED) Info([n] { return Lang::Fmt(T(L"Windows protege {0}: no se puede finalizar."), { n }); }, true);
                 else if (r == ERROR_ACCESS_DENIED) Info([n, elevated] { return Lang::Fmt(T(elevated ? L"Windows denegó el acceso a {0}, incluso como administrador." : L"Windows denegó el acceso a {0}."), { n }); }, true);
                 else Info([n, r] { return Lang::Fmt(T(L"No se pudo finalizar {0} (error {1})."), { n, std::to_wstring(r) }); }, true);
+            });
+        }).detach();
+    }
+
+    void DrawUninstallConfirm(Ui& ui, const RectF& area) {
+        int app = unAsk_ < (int)appOf_.size() ? appOf_[unAsk_] : -1;
+        if (app < 0) { unAsk_ = -1; return; }
+        const Updater::InstalledApp& a = apps_[app];
+        float t = ui.Anim(MakeId("mo-un-in"), 1.f, 12.f);
+        ui.g.FillRound(area, 0, WithAlpha(Rgba(0x000000), 0.45f * t));
+        float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
+        float cw = std::min(500.f, area.w - 48), chh = 250;
+        RectF c{ area.x + (area.w - cw) / 2, area.y + (area.h - chh) / 2 + 12 * (1 - t), cw, chh };
+        ui.g.SoftShadow(c, 16, Rgba(0x000000, 0.35f), 24.f);
+        D2D1_COLOR_F solid = ui.pal.baseOpaque; solid.a = 1.f;
+        ui.g.FillRound(c, 16, solid);
+        ui.g.FillRound(c, 16, ui.pal.surfaceHi);
+        ui.g.StrokeRound(c, 16, ui.pal.stroke);
+        ui.g.FillEllipse(c.x + 44, c.y + 46, 20, 20, WithAlpha(ui.pal.err, 0.14f));
+        ui.g.Icon(Glyph::Delete, { c.x + 24, c.y + 26, 40, 40 }, 17.f, ui.pal.err);
+        std::wstring title = Lang::Fmt(T(L"¿Desinstalar {0}?"), { a.name });
+        std::wstring sub = a.publisher.empty() ? a.version : a.version.empty() ? a.publisher : a.publisher + L"  \x00B7  " + a.version;
+        ui.g.Text(title, { c.x + 78, c.y + 22, c.w - 100, 24 }, 16.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(sub, { c.x + 78, c.y + 48, c.w - 100, 18 }, 12.5f, ui.pal.textFaint);
+        std::wstring body = Lang::Fmt(T(L"Se inicia con Windows como «{0}»."), { Display(items_[unAsk_]) }) + L" " +
+            T(a.store ? L"Es una aplicación de Microsoft Store. Se abrirá Configuración de Windows > Aplicaciones: búscala allí y pulsa Desinstalar. Leaf Core no la elimina por su cuenta."
+                      : L"Se abrirá el desinstalador de la aplicación con su propio asistente. Sigue sus pasos para terminar. Leaf Core no borra archivos ni claves del Registro por su cuenta.");
+        ui.g.Text(body, { c.x + 24, c.y + 84, c.w - 48, 90 }, 13.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        ui.AccText(MakeId("mo-un-t"), c, title);
+        ui.AccHelp(sub + L". " + body);
+        const wchar_t* yesL = T(a.store ? L"Abrir Configuración" : L"Desinstalar");
+        float bw = std::max(ui.g.MeasureText(T(L"Cancelar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), ui.g.MeasureText(yesL, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 52;
+        RectF yes{ c.r() - 24 - bw, c.b() - 60, bw, 38 }, no{ yes.x - 10 - bw, yes.y, bw, 38 };
+        if (ui.Button(MakeId("mo-un-no"), no, T(L"Cancelar"), BtnStyle::Secondary, true, 0)) unAsk_ = -1;
+        else if (ui.Button(MakeId("mo-un-yes"), yes, yesL, a.store ? BtnStyle::Primary : BtnStyle::Danger, true, a.store ? Glyph::Gear : Glyph::Delete)) { Updater::InstalledApp x = a; unAsk_ = -1; Uninstall(x); }
+        ui.g.SetOpacity(o);
+    }
+
+    // Same flow as Aplicaciones: the app's own uninstaller, visible, then the list is read again.
+    void Uninstall(Updater::InstalledApp app) {
+        if (app.store) {
+            if (!Apps::OpenWindowsAppsSettings()) Info(Lazy(L"No se pudo abrir Configuración de Windows."), true);
+            else Info([n = app.name] { return Lang::Fmt(T(L"Configuración abierta: busca {0} y pulsa Desinstalar. Después pulsa Actualizar lista."), { n }); }, false);
+            return;
+        }
+        if (uninstalling_ || Updater::UninstallRunning()) { Info(Lazy(L"Ya hay un desinstalador abierto. Termina ese primero."), true); return; }
+        uninstalling_ = true; info_ = nullptr;
+        Host::Announce(Lang::Fmt(T(L"Abriendo el desinstalador de {0}"), { app.name }));
+        std::thread([this, app] {
+            Updater::UninstallResult r = Updater::Uninstall(app);
+            Host::Post([this, r, app] {
+                uninstalling_ = false;
+                std::wstring n = app.name;
+                if (r.removed) Info([n] { return Lang::Fmt(T(L"{0} se ha desinstalado."), { n }); }, false);
+                else if (!r.started && r.startError == ERROR_BUSY) Info(Lazy(L"Ya hay un desinstalador abierto. Termina ese primero."), true);
+                else if (!r.started) Info([n, e = r.startError] { return Lang::Fmt(T(L"No se pudo abrir el desinstalador de {0} (error {1})."), { n, std::to_wstring(e) }); }, true);
+                else if (r.exitCode == 1602 || r.exitCode == ERROR_CANCELLED) Info([n] { return Lang::Fmt(T(L"Desinstalación de {0} cancelada: la aplicación sigue instalada."), { n }); }, true);
+                else if (r.exitCode) Info([n, c = r.exitCode] { return Lang::Fmt(T(L"El desinstalador de {0} terminó con el código {1}: la aplicación sigue instalada."), { n, std::to_wstring(c) }); }, true);
+                else Info([n] { return Lang::Fmt(T(L"{0} sigue instalada. Si el desinstalador sigue abierto, termina sus pasos y pulsa Actualizar lista."), { n }); }, true);
+                LazyText keep = info_; bool warn = infoWarn_;
+                Load();
+                info_ = keep; infoWarn_ = warn;
             });
         }).detach();
     }

@@ -394,4 +394,57 @@ DWORD SetEnabled(const Entry& e, bool enable) {
     return (DWORD)r;
 }
 
+
+int MatchApp(const Entry& e, const std::vector<Updater::InstalledApp>& apps) {
+    auto dirOf = [](const std::wstring& p) { size_t k = p.find_last_of(L'\\'); return k == std::wstring::npos ? std::wstring() : p.substr(0, k); };
+    auto under = [](const std::wstring& path, const std::wstring& dir) { return dir.size() >= 4 && path.size() > dir.size() && path.compare(0, dir.size(), dir) == 0 && path[dir.size()] == L'\\'; };
+    auto alnum = [](const std::wstring& s) { std::wstring r; for (wchar_t c : s) if (iswalnum(c)) r += (wchar_t)towlower(c); return r; };
+    std::wstring t = Lower(e.target);
+    int best = -1; size_t bestLen = 0;
+    size_t wa = t.find(L"\\windowsapps\\");
+    if (wa != std::wstring::npos) {                  // 0) Store package: its folder is the package full name
+        // Family = name + publisher id: the Run entry may still point to an older version's folder.
+        auto family = [](const std::wstring& full) { size_t u = full.find(L'_'), p = full.rfind(L"__");
+                                                     return u == std::wstring::npos || p == std::wstring::npos ? full : full.substr(0, u) + L"|" + full.substr(p + 2); };
+        std::wstring pkg = t.substr(wa + 13); pkg = family(pkg.substr(0, pkg.find(L'\\')));
+        for (size_t i = 0; i < apps.size(); ++i) if (apps[i].store && !apps[i].essential && family(Lower(apps[i].subkey)) == pkg) return (int)i;
+        return -1;
+    }
+    wchar_t wd[MAX_PATH]; std::wstring win = GetWindowsDirectoryW(wd, MAX_PATH) ? Lower(wd) : L"c:\\windows";
+    if (!t.empty()) {
+        for (size_t i = 0; i < apps.size(); ++i) {   // 1) inside the install folder (the deepest one wins)
+            if (apps[i].essential || apps[i].store) continue;
+            std::wstring loc = Lower(apps[i].location);
+            while (!loc.empty() && (loc.back() == L'\\' || loc.back() == L'"')) loc.pop_back();
+            if (!loc.empty() && loc[0] == L'"') loc.erase(0, 1);
+            if (std::count(loc.begin(), loc.end(), L'\\') >= 2 && under(t, loc) && loc.size() > bestLen) { best = (int)i; bestLen = loc.size(); }
+        }
+        if (best >= 0) return best;
+        std::wstring td = dirOf(t);
+        bool shared = false;
+        for (size_t i = 0; i < apps.size(); ++i) {   // 2) the uninstaller sits in the program's folder
+            if (apps[i].essential || apps[i].store) continue;
+            std::wstring file, args;
+            if (!Updater::SplitCommand(apps[i].uninstall, file, args)) continue;
+            std::wstring ud = Lower(dirOf(file));
+            if (std::count(ud.begin(), ud.end(), L'\\') < 2 || ud == win || under(ud, win) || !(td == ud || under(td, ud)) || ud.size() < bestLen) continue;
+            shared = ud.size() == bestLen;           // e.g. every Steam game uninstalls through steam.exe
+            best = (int)i; bestLen = ud.size();
+        }
+        if (best >= 0 && !shared) return best;
+        best = -1;
+    }
+    std::wstring n = e.name;                         // 3) same name, ignoring spaces and case
+    size_t k = n.find_last_of(L'\\'); if (k != std::wstring::npos) n = n.substr(k + 1);
+    if (e.src == Source::FolderUser || e.src == Source::FolderCommon) { size_t d = n.find_last_of(L'.'); if (d != std::wstring::npos && d > 0) n.resize(d); }
+    n = alnum(n);
+    if (n.size() < 4) return -1;
+    for (size_t i = 0; i < apps.size(); ++i) {
+        if (apps[i].essential || apps[i].store || alnum(apps[i].name) != n) continue;
+        if (best >= 0) return -1;                    // ambiguous
+        best = (int)i;
+    }
+    return best;
+}
+
 }

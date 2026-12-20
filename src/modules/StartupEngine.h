@@ -1,5 +1,6 @@
 #pragma once
 #include "../core/Common.h"
+#include "UpdaterEngine.h"
 #include <vector>
 
 // Inicio de Windows: what starts with the user's session (Run keys, Startup folders, logon tasks).
@@ -55,5 +56,9 @@ const wchar_t* PathHint(const std::wstring& target, bool signedOk);
 
 // For the selftest: redirect the StartupApproved writes under HKCU\<root> (empty = real keys).
 void SetTestRoot(const std::wstring& root);
+
+// The installed application (Registry entry, never essential) a startup entry belongs to, or -1:
+// target under its install folder, else next to its uninstaller, else one unambiguous name match.
+int MatchApp(const Entry& e, const std::vector<Updater::InstalledApp>& apps);
 
 }
