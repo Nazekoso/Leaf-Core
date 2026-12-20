@@ -52,6 +52,11 @@ struct InstalledApp {
     std::wstring subkey;           // under ...\CurrentVersion\Uninstall
     bool essential = false;        // part of Windows: never offered for uninstall
     std::wstring Key() const;      // stable identity, used to remember a block when there is no WinGet id
+    // Details for the Aplicaciones section (empty / 0 when Windows does not record them).
+    int date = 0;                  // install date as YYYYMMDD (InstallDate, else when the entry was written)
+    uint64_t size = 0;             // bytes (EstimatedSize), 0 = unknown
+    std::wstring location;         // InstallLocation
+    bool store = false;            // Microsoft Store / MSIX package (subkey = package full name)
 };
 
 // Visible entries only (no system components, updates or child entries), sorted by name.
@@ -75,6 +80,8 @@ struct UninstallResult {
     DWORD exitCode = 0;
     bool removed = false;          // the entry is gone from the Registry afterwards
 };
+// True while an uninstaller started by Leaf Core is running (one at a time in the whole app).
+bool UninstallRunning();
 // Runs the app's uninstaller visibly (it shows its own wizard and asks for elevation itself) and
 // waits for it. Never deletes files or Registry keys on its own.
 UninstallResult Uninstall(const InstalledApp& a);

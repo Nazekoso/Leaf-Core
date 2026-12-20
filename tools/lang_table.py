@@ -245,6 +245,59 @@ Sin respuesta en 30 minutos: la actualización se ha detenido|No response in 30 
 No se pudo iniciar la actualización (error {0})|The update could not start (error {0})|Impossible de lancer la mise à jour (erreur {0})|Das Update konnte nicht starten (Fehler {0})
 Desinstalación de una aplicación|App uninstall|Désinstallation d'une application|Deinstallation einer App
 Actualización de aplicaciones|App updates|Mise à jour des applications|App-Updates
+Monitor|Monitor|Moniteur|Monitor
+Aplicaciones|Apps|Applications|Apps
+Actualizar lista|Refresh list|Actualiser la liste|Liste aktualisieren
+Todas|All|Toutes|Alle
+Escritorio|Desktop|Bureau|Desktop
+Microsoft Store|Microsoft Store|Microsoft Store|Microsoft Store
+Para revisar|To review|À vérifier|Zu prüfen
+Buscar por nombre o fabricante|Search by name or publisher|Rechercher par nom ou éditeur|Nach Name oder Herausgeber suchen
+Buscar aplicaciones|Search apps|Rechercher des applications|Apps suchen
+Nombre|Name|Nom|Name
+Fabricante|Publisher|Éditeur|Herausgeber
+Fecha|Date|Date|Datum
+Tamaño|Size|Taille|Größe
+Ordenar por|Sort by|Trier par|Sortieren nach
+Orden descendente|Descending order|Ordre décroissant|Absteigend
+Orden ascendente|Ascending order|Ordre croissant|Aufsteigend
+Midiendo carpetas...|Measuring folders...|Mesure des dossiers...|Ordner werden gemessen...
+Leyendo las aplicaciones instaladas...|Reading installed apps...|Lecture des applications installées...|Installierte Apps werden gelesen...
+{0} en disco|{0} on disk|{0} sur le disque|{0} auf dem Datenträger
+ para revisar| to review| à vérifier| zu prüfen
+{0} mostradas|{0} shown|{0} affichées|{0} angezeigt
+No se encontraron aplicaciones|No apps found|Aucune application trouvée|Keine Apps gefunden
+Ninguna aplicación coincide|No app matches|Aucune application ne correspond|Keine App passt
+Windows no ha devuelto ninguna aplicación instalada.|Windows returned no installed apps.|Windows n'a renvoyé aucune application installée.|Windows hat keine installierten Apps zurückgegeben.
+Prueba con otra búsqueda u otro filtro.|Try another search or filter.|Essayez une autre recherche ou un autre filtre.|Versuche eine andere Suche oder einen anderen Filter.
+Instalada el {0}.|Installed on {0}.|Installée le {0}.|Installiert am {0}.
+Tamaño {0}.|Size {0}.|Taille {0}.|Größe {0}.
+Ubicación {0}.|Location {0}.|Emplacement {0}.|Speicherort {0}.
+Aplicación de Microsoft Store.|Microsoft Store app.|Application du Microsoft Store.|Microsoft Store-App.
+Para revisar: {0}|To review: {0}|À vérifier : {0}|Zu prüfen: {0}
+Configuración|Settings|Paramètres|Einstellungen
+Ubicación|Location|Emplacement|Speicherort
+Abrir la ubicación de {0}|Open the location of {0}|Ouvrir l'emplacement de {0}|Speicherort von {0} öffnen
+Abrir Configuración para desinstalar {0}|Open Settings to uninstall {0}|Ouvrir les Paramètres pour désinstaller {0}|Einstellungen öffnen, um {0} zu deinstallieren
+Windows no tiene registrada la carpeta de esta aplicación.|Windows has no folder recorded for this app.|Windows n'a aucun dossier enregistré pour cette application.|Windows hat für diese App keinen Ordner gespeichert.
+Las aplicaciones de Microsoft Store se desinstalan desde Configuración de Windows.|Microsoft Store apps are uninstalled from Windows Settings.|Les applications du Microsoft Store se désinstallent depuis les Paramètres de Windows.|Microsoft Store-Apps werden in den Windows-Einstellungen deinstalliert.
+La carpeta registrada para esta aplicación ya no existe.|The folder recorded for this app no longer exists.|Le dossier enregistré pour cette application n'existe plus.|Der für diese App gespeicherte Ordner existiert nicht mehr.
+Sistema|System|Système|System
+Store|Store|Store|Store
+Es una aplicación de Microsoft Store. Se abrirá Configuración de Windows > Aplicaciones: búscala allí y pulsa Desinstalar. Leaf Core no la elimina por su cuenta.|This is a Microsoft Store app. Windows Settings > Apps will open: find it there and press Uninstall. Leaf Core does not remove it on its own.|C'est une application du Microsoft Store. Les Paramètres de Windows > Applications vont s'ouvrir : recherchez-la et appuyez sur Désinstaller. Leaf Core ne la supprime pas lui-même.|Dies ist eine Microsoft Store-App. Windows-Einstellungen > Apps wird geöffnet: Suche sie dort und drücke Deinstallieren. Leaf Core entfernt sie nicht selbst.
+Abrir Configuración|Open Settings|Ouvrir les Paramètres|Einstellungen öffnen
+No se pudo abrir Configuración de Windows.|Could not open Windows Settings.|Impossible d'ouvrir les Paramètres de Windows.|Die Windows-Einstellungen konnten nicht geöffnet werden.
+Configuración abierta: busca {0} y pulsa Desinstalar. Después pulsa Actualizar lista.|Settings opened: find {0} and press Uninstall. Then press Refresh list.|Paramètres ouverts : recherchez {0} et appuyez sur Désinstaller. Appuyez ensuite sur Actualiser la liste.|Einstellungen geöffnet: Suche {0} und drücke Deinstallieren. Drücke danach Liste aktualisieren.
+Ya hay un desinstalador abierto. Termina ese primero.|An uninstaller is already open. Finish that one first.|Un programme de désinstallation est déjà ouvert. Terminez-le d'abord.|Ein Deinstallationsprogramm ist bereits geöffnet. Schließe es zuerst ab.
+{0} sigue instalada. Si el desinstalador sigue abierto, termina sus pasos y pulsa Actualizar lista.|{0} is still installed. If the uninstaller is still open, finish its steps and press Refresh list.|{0} est toujours installée. Si le programme de désinstallation est encore ouvert, terminez ses étapes et appuyez sur Actualiser la liste.|{0} ist noch installiert. Wenn das Deinstallationsprogramm noch geöffnet ist, schließe seine Schritte ab und drücke Liste aktualisieren.
+Borrar búsqueda|Clear search|Effacer la recherche|Suche löschen
+El desinstalador registrado ya no existe: puede ser una entrada que quedó tras borrar la aplicación.|The recorded uninstaller no longer exists: this may be an entry left behind after the app was deleted.|Le programme de désinstallation enregistré n'existe plus : il peut s'agir d'une entrée restée après la suppression de l'application.|Das gespeicherte Deinstallationsprogramm existiert nicht mehr: Möglicherweise ein Eintrag, der nach dem Löschen der App übrig blieb.
+La carpeta de instalación registrada ya no existe.|The recorded install folder no longer exists.|Le dossier d'installation enregistré n'existe plus.|Der gespeicherte Installationsordner existiert nicht mehr.
+Software promocional o de prueba que suele venir preinstalado.|Promotional or trial software that often comes preinstalled.|Logiciel promotionnel ou d'essai souvent préinstallé.|Werbe- oder Testsoftware, die oft vorinstalliert ist.
+Hay otra versión de esta aplicación instalada.|Another version of this app is installed.|Une autre version de cette application est installée.|Eine andere Version dieser App ist installiert.
+Componente de Windows: Leaf Core no lo desinstala.|Windows component: Leaf Core does not uninstall it.|Composant de Windows : Leaf Core ne le désinstalle pas.|Windows-Komponente: Leaf Core deinstalliert sie nicht.
+La aplicación no tiene un desinstalador registrado.|The app has no registered uninstaller.|L'application n'a pas de programme de désinstallation enregistré.|Die App hat kein registriertes Deinstallationsprogramm.
+No figura en la lista de aplicaciones instaladas de Windows: no se puede desinstalar desde aquí.|It is not in Windows' list of installed apps: it cannot be uninstalled from here.|Elle ne figure pas dans la liste des applications installées de Windows : impossible de la désinstaller d'ici.|Sie steht nicht in der Windows-Liste installierter Apps: Sie kann hier nicht deinstalliert werden.
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

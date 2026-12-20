@@ -1,4 +1,4 @@
-#include "Access.h"
+﻿#include "Access.h"
 #include "../core/Lang.h"
 #include <uiautomation.h>
 #include <unordered_map>
@@ -31,7 +31,7 @@ UiaRect ToScreen(const RectF& r) {
 class Root;
 Root* g_root = nullptr;
 
-class Elem : public IRawElementProviderSimple, public IRawElementProviderFragment, public IInvokeProvider, public IToggleProvider, public ISelectionItemProvider {
+class Elem : public IRawElementProviderSimple, public IRawElementProviderFragment, public IInvokeProvider, public IToggleProvider, public ISelectionItemProvider, public IValueProvider {
 public:
     explicit Elem(Id id) : id_(id) {}
     Id id() const { return id_; }
@@ -46,6 +46,7 @@ public:
         else if (riid == __uuidof(IInvokeProvider)) *ppv = static_cast<IInvokeProvider*>(this);
         else if (riid == __uuidof(IToggleProvider)) *ppv = static_cast<IToggleProvider*>(this);
         else if (riid == __uuidof(ISelectionItemProvider)) *ppv = static_cast<ISelectionItemProvider*>(this);
+        else if (riid == __uuidof(IValueProvider)) *ppv = static_cast<IValueProvider*>(this);
         else { *ppv = nullptr; return E_NOINTERFACE; }
         AddRef();
         return S_OK;
@@ -60,6 +61,7 @@ public:
         if (pid == UIA_InvokePatternId && (n->role == AccRole::Button || n->role == AccRole::Tab)) *r = static_cast<IInvokeProvider*>(this);
         else if (pid == UIA_TogglePatternId && n->role == AccRole::CheckBox) *r = static_cast<IToggleProvider*>(this);
         else if (pid == UIA_SelectionItemPatternId && n->role == AccRole::Radio) *r = static_cast<ISelectionItemProvider*>(this);
+        else if (pid == UIA_ValuePatternId && n->role == AccRole::Edit) *r = static_cast<IValueProvider*>(this);
         if (*r) AddRef();
         return S_OK;
     }
@@ -73,10 +75,11 @@ public:
         case UIA_ControlTypePropertyId:
             v->vt = VT_I4;
             v->lVal = n->role == AccRole::Button ? UIA_ButtonControlTypeId : n->role == AccRole::CheckBox ? UIA_CheckBoxControlTypeId
-                    : n->role == AccRole::Tab ? UIA_TabItemControlTypeId : n->role == AccRole::Radio ? UIA_RadioButtonControlTypeId : UIA_TextControlTypeId;
+                    : n->role == AccRole::Tab ? UIA_TabItemControlTypeId : n->role == AccRole::Radio ? UIA_RadioButtonControlTypeId : n->role == AccRole::Edit ? UIA_EditControlTypeId : UIA_TextControlTypeId;
             break;
         case UIA_NamePropertyId: str(n->name); break;
         case UIA_HelpTextPropertyId: str(n->help); break;
+        case UIA_ValueValuePropertyId: if (n->role == AccRole::Edit) { v->vt = VT_BSTR; v->bstrVal = SysAllocString(n->value.c_str()); } break;
         case UIA_ItemStatusPropertyId: if (n->role == AccRole::Tab && n->selected) str(T(L"Página actual")); break;
         case UIA_AutomationIdPropertyId: { wchar_t b[24]; swprintf_s(b, L"wt%016llX", (unsigned long long)n->id); str(b); break; }
         case UIA_FrameworkIdPropertyId: str(L"LeafCore"); break;
@@ -134,6 +137,22 @@ public:
         return S_OK;
     }
     IFACEMETHODIMP get_SelectionContainer(IRawElementProviderSimple** r) override { *r = nullptr; return S_OK; }
+    // IValueProvider (text boxes): the new text is applied by the widget on the next frame.
+    IFACEMETHODIMP SetValue(LPCWSTR val) override {
+        const AccNode* n = FindNode(id_);
+        if (!n) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!n->enabled) return UIA_E_ELEMENTNOTENABLED;
+        g_ui->RequestSetValue(id_, val ? val : L"");
+        InvalidateRect(g_hwnd, nullptr, FALSE);
+        return S_OK;
+    }
+    IFACEMETHODIMP get_Value(BSTR* r) override {
+        const AccNode* n = FindNode(id_);
+        if (!n) return UIA_E_ELEMENTNOTAVAILABLE;
+        *r = SysAllocString(n->value.c_str());
+        return S_OK;
+    }
+    IFACEMETHODIMP get_IsReadOnly(BOOL* r) override { *r = FALSE; return S_OK; }
 
 private:
     LONG ref_ = 1;

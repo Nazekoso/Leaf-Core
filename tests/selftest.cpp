@@ -4,6 +4,7 @@
 #include "../src/core/Sys.h"
 #include "../src/modules/CleanerEngine.h"
 #include "../src/modules/UpdaterEngine.h"
+#include "../src/modules/AppsEngine.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include <cstdio>
@@ -210,6 +211,40 @@ static void TestKill() {
     CHECK(r.started && !r.timedOut && r.exitCode == 7);
 }
 
+// Aplicaciones helpers: version-free names, the folder-size guards, review hints (read-only).
+static void TestAppsHelpers(const std::wstring& box) {
+    wprintf(L"[apps]\n");
+    CHECK(Apps::FamilyName(L"AIDA64 Extreme v8.50 (64-bit)") == L"aida64 extreme");
+    CHECK(Apps::FamilyName(L"AIDA64 Extreme v7.70") == L"aida64 extreme");
+    CHECK(Apps::FamilyName(L"7-Zip 26.06 (x64)") == L"7-zip");
+    uint64_t b = 0;
+    wchar_t win[MAX_PATH]; GetWindowsDirectoryW(win, MAX_PATH);
+    CHECK(!Apps::FolderSize(L"C:\\", b));                       // drive roots are refused
+    CHECK(!Apps::FolderSize(win, b));                           // Windows folder is refused
+    CHECK(!Apps::FolderSize(std::wstring(win) + L"\\System32", b));
+    wchar_t pf[MAX_PATH]; GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH);
+    CHECK(!Apps::FolderSize(pf, b));
+    std::wstring d = box + L"\\appsize";
+    CreateDirectoryW(d.c_str(), nullptr); CreateDirectoryW((d + L"\\sub").c_str(), nullptr);
+    for (auto* f : { L"\\a.bin", L"\\sub\\b.bin" }) {
+        HANDLE h = CreateFileW((d + f).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        char buf[1000] = {}; DWORD w; WriteFile(h, buf, 1000, &w, nullptr); CloseHandle(h);
+    }
+    CHECK(Apps::FolderSize(d, b) && b == 2000);
+    Apps::InstalledApp a; a.name = L"Foo 1.0"; a.publisher = L"X"; a.version = L"1.0"; a.uninstall = d + L"\\missing-uninstall.exe";
+    CHECK(Apps::ReviewReason(a, { a }) != nullptr);              // uninstaller gone: worth a look
+    a.uninstall = d + L"\\a.bin";
+    Apps::InstalledApp a2 = a; a2.name = L"Foo 2.0"; a2.version = L"2.0";
+    CHECK(Apps::ReviewReason(a, { a }) == nullptr);
+    CHECK(Apps::ReviewReason(a, { a, a2 }) != nullptr);          // two versions of the same app
+    a.essential = true;
+    CHECK(Apps::ReviewReason(a, { a, a2 }) == nullptr);          // Windows components never flagged
+    auto store = Apps::ListStoreApps();
+    CHECK(!store.empty());
+    bool frameworks = false; for (auto& s : store) if (!s.store || s.name.empty()) frameworks = true;
+    CHECK(!frameworks);
+}
+
 static void TestUninstallHelpers() {
     using namespace Updater;
     std::wstring f, a;
@@ -292,6 +327,7 @@ int wmain() {
     TestWingetParse();
     TestLang();
     TestUninstallHelpers();
+    TestAppsHelpers(box);
     TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

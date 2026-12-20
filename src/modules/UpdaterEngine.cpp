@@ -196,6 +196,17 @@ std::vector<InstalledApp> ListInstalled() {
             a.publisher = ReadStr(k, L"Publisher");
             a.version = ReadStr(k, L"DisplayVersion");
             a.uninstall = ReadStr(k, L"UninstallString");
+            a.location = ReadStr(k, L"InstallLocation");
+            while (a.location.size() > 3 && (a.location.back() == L'\\' || a.location.back() == L'"')) a.location.pop_back();
+            if (!a.location.empty() && a.location.front() == L'"') a.location.erase(0, 1);
+            a.size = (uint64_t)ReadDword(k, L"EstimatedSize") * 1024;   // recorded in KB
+            std::wstring d = ReadStr(k, L"InstallDate");
+            if (d.size() == 8 && std::all_of(d.begin(), d.end(), iswdigit)) a.date = _wtoi(d.c_str());
+            else {   // same fallback as Windows' own list: when the entry was last written
+                FILETIME ft{}; SYSTEMTIME st{};
+                if (RegQueryInfoKeyW(k, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &ft) == ERROR_SUCCESS &&
+                    FileTimeToSystemTime(&ft, &st)) a.date = st.wYear * 10000 + st.wMonth * 100 + st.wDay;
+            }
             // Same rules as Windows' own list: hidden components, patches and child entries stay out.
             bool hidden = ReadDword(k, L"SystemComponent") == 1 || !ReadStr(k, L"ParentKeyName").empty() ||
                           ReadStr(k, L"ReleaseType") == L"Update" || ReadStr(k, L"ReleaseType") == L"Hotfix" || ReadStr(k, L"ReleaseType") == L"Security Update";
@@ -272,10 +283,15 @@ bool SplitCommand(const std::wstring& cmd0, std::wstring& file, std::wstring& ar
     return !file.empty();
 }
 
+namespace { std::atomic<bool> g_uninstalling{ false }; }
+bool UninstallRunning() { return g_uninstalling; }
+
 UninstallResult Uninstall(const InstalledApp& a) {
     UninstallResult r;
     std::wstring file, args;
-    if (a.essential || !SplitCommand(UninstallCommand(a), file, args)) { r.startError = ERROR_INVALID_PARAMETER; return r; }
+    if (a.essential || a.store || !SplitCommand(UninstallCommand(a), file, args)) { r.startError = ERROR_INVALID_PARAMETER; return r; }
+    if (g_uninstalling.exchange(true)) { r.startError = ERROR_BUSY; return r; }   // never two uninstallers at once
+    struct Release { ~Release() { g_uninstalling = false; } } release;
 #ifdef WT_TEST_HOOKS
     // UI tests: walk the whole flow without running any uninstaller.
     wchar_t dry[8];

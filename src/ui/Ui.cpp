@@ -33,6 +33,7 @@ void Ui::EndFrame() {
     wheel = 0;
     keyTab = keyShiftTab = keyActivate = false;
     invoke_ = 0;
+    chars.clear(); keyBack = false; setValId_ = 0;
 }
 
 AccNode& Ui::AccAdd(Id id, AccRole role, const std::wstring& name, const RectF& r, bool enabled) {
@@ -289,4 +290,81 @@ void Ui::Card(const RectF& r, float rad, float hover) {
 void Ui::Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c) {
     g.FillRound(r, r.h / 2, WithAlpha(c, 0.15f));
     g.Text(text, r, 11.5f, c, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+}
+
+bool Ui::TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& placeholder, const std::wstring& name, bool enabled) {
+    bool changed = false;
+    if (enabled && setValId_ == id) { text = setVal_.substr(0, 200); changed = true; }
+    bool hov = enabled && Hover(r);
+    if (hov && pressed) SetFocus(id, false);
+    const bool has = enabled && focus_ == id;
+    if (has) {
+        for (wchar_t c : chars) if (c >= 32 && c != 127 && text.size() < 200) { text += c; changed = true; }
+        // shortcut: edits at the end only (no caret movement or selection); enough for search fields.
+        if (keyBack && !text.empty()) { text.pop_back(); changed = true; }
+    }
+    AccNode& n = AccAdd(id, AccRole::Edit, name, r, enabled);
+    n.value = text;
+    bool focused = Focusable(id, r);
+    float f = Anim(id, has ? 1.f : 0.f, 14.f), h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+    g.FillRound(r, 10, LerpColor(pal.surface, pal.surfaceHi, std::max(f, h * 0.6f)));
+    g.StrokeRound(r, 10, LerpColor(pal.stroke, WithAlpha(pal.accent, 0.7f), f), 1.f + f * 0.5f);
+    g.Icon(Glyph::Search, { r.x + 6, r.y, 26, r.h }, 13.f, LerpColor(pal.textFaint, pal.accent, f));
+    RectF tr{ r.x + 34, r.y, r.w - 34 - (text.empty() ? 10.f : 34.f), r.h };
+    if (text.empty()) g.Text(placeholder, tr, 13.f, WithAlpha(pal.textFaint, enabled ? 1.f : 0.5f));
+    else {
+        g.PushClip(tr);
+        float tw = g.MeasureText(text, 13.f);
+        float x0 = tw > tr.w - 4 ? tr.r() - 4 - tw : tr.x;   // keep the end (where typing happens) visible
+        g.Text(text, { x0, tr.y, tw + 8, tr.h }, 13.f, pal.text);
+        if (has) g.FillRect({ x0 + tw + 1, r.y + r.h / 2 - 9, 1.5f, 18 }, pal.accent);
+        g.PopClip();
+    }
+    if (has && text.empty()) g.FillRect({ tr.x, r.y + r.h / 2 - 9, 1.5f, 18 }, pal.accent);
+    if (focused) FocusRing(r, 10);
+    if (!text.empty() && IconButton(id + 2, { r.r() - 32, r.y + (r.h - 28) / 2, 28, 28 }, Glyph::Close, pal.textDim, enabled, T(L"Borrar búsqueda"))) {
+        text.clear(); changed = true; SetFocus(id, false);
+    }
+    if (changed) animating_ = true;
+    return changed;
+}
+
+float Ui::SegmentedWidth(const std::vector<SegItem>& items) {
+    float w = 8;
+    for (auto& it : items) w += g.MeasureText(it.label, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (it.glyph ? 52.f : 32.f);
+    return w;
+}
+
+int Ui::Segmented(Id id, float x, float y, float h, const std::vector<SegItem>& items, int sel, bool enabled, float* outW) {
+    std::vector<float> tw, sx;
+    float w = SegmentedWidth(items), cx = x + 4;
+    for (auto& it : items) { float t = g.MeasureText(it.label, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (it.glyph ? 52.f : 32.f); tw.push_back(t); sx.push_back(cx); cx += t; }
+    if (outW) *outW = w;
+    RectF seg{ x, y, w, h };
+    g.FillRound(seg, 10, pal.surface);
+    g.StrokeRound(seg, 10, pal.stroke);
+    int chosen = -1;
+    if (sel >= 0 && sel < (int)items.size()) {
+        float hx = Anim(id + 101, sx[sel], 16.f), hw = Anim(id + 102, tw[sel], 16.f);
+        g.FillRound({ hx, seg.y + 3, hw, h - 6 }, 8, pal.surfaceHi);
+        g.StrokeRound({ hx, seg.y + 3, hw, h - 6 }, 8, WithAlpha(pal.accent, 0.35f));
+    }
+    for (size_t i = 0; i < items.size(); ++i) {
+        RectF r{ sx[i], seg.y + 3, tw[i], h - 6 };
+        Id iid = id + 1000 + i * 7;
+        bool hov = enabled && Hover(r);
+        if (hov) wantHand = true;
+        AccNode& n = AccAdd(iid, AccRole::Tab, items[i].label, r, enabled);
+        n.selected = (int)i == sel;
+        bool focused = enabled && Focusable(iid, r);
+        if (enabled && ((hov && released) || FocusActivated(iid))) { chosen = (int)i; animating_ = true; }
+        float s = Anim(iid, (int)i == sel ? 1.f : 0.f, 14.f), hv = Anim(iid + 1, hov ? 1.f : 0.f, 16.f);
+        D2D1_COLOR_F c = LerpColor(pal.textDim, pal.text, std::max(s, hv * 0.7f));
+        float lw = g.MeasureText(items[i].label, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        float x0 = r.x + (r.w - lw - (items[i].glyph ? 24.f : 0.f)) / 2;
+        if (items[i].glyph) { g.Icon(items[i].glyph, { x0, r.y, 16, r.h }, 13.f, LerpColor(c, pal.accent, s)); x0 += 24; }
+        g.Text(items[i].label, { x0, r.y, lw + 4, r.h }, 13.f, c, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        if (focused) FocusRing(r, 8);
+    }
+    return chosen;
 }

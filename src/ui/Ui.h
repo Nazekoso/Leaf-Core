@@ -22,18 +22,20 @@ namespace Glyph {
         Check = 0xE73E, Error = 0xEA39, Warning = 0xE7BA, Sun = 0xE706, Moon = 0xE708, Refresh = 0xE72C,
         Folder = 0xE8B7, Recycle = 0xE74D, Broom = 0xEA99, Shield = 0xEA18, Minimize = 0xE921, Maximize = 0xE922,
         Restore = 0xE923, Close = 0xE8BB, Package = 0xE7B8, Scan = 0xE7C3, Health = 0xE95E, Download = 0xE896,
-        Windows = 0xE74C, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xEA99;
+        Windows = 0xE74C, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xEA99,
+        Search = 0xE721, Apps = 0xE71D, Store = 0xE719, OpenFolder = 0xE838, SortUp = 0xE74A, SortDown = 0xE74B,
+        Monitor = 0xE9D9, Power = 0xE7E8;
 }
 
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };
 
 // Accessibility description of one widget, rebuilt every frame and exposed to
 // UI Automation (Narrator) by Access.cpp.
-enum class AccRole { Button, CheckBox, Text, Tab, Radio };   // Radio: one choice of a group, `selected` marks it
+enum class AccRole { Button, CheckBox, Text, Tab, Radio, Edit };   // Radio: one choice of a group, `selected` marks it; Edit: `value` holds its text
 struct AccNode {
     Id id = 0;
     AccRole role = AccRole::Text;
-    std::wstring name, help;
+    std::wstring name, help, value;
     RectF rect;
     bool enabled = true, focusable = false, toggled = false, selected = false, offscreen = false;
 };
@@ -54,6 +56,8 @@ public:
     bool mouseDown = false, pressed = false, released = false;
     float wheel = 0;
     bool keyTab = false, keyShiftTab = false, keyActivate = false;
+    std::wstring chars;             // typed text this frame (WM_CHAR), for the focused text box
+    bool keyBack = false;
     bool wantHand = false;
 
     void BeginFrame();
@@ -82,6 +86,14 @@ public:
     void Spinner(float cx, float cy, float rad, D2D1_COLOR_F c, float w = 2.5f);
     void Card(const RectF& r, float rad = 12.f, float hover = 0.f);
     void Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c);
+    // One-line text box (search fields): typing appends, Backspace removes the last character,
+    // the clear button empties it. Returns true when the text changed this frame.
+    bool TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& placeholder, const std::wstring& name, bool enabled = true);
+    // Segmented control (one choice of several, sliding highlight). Returns the index chosen
+    // this frame, or -1. Width in *outW.
+    struct SegItem { std::wstring label; wchar_t glyph; };
+    int Segmented(Id id, float x, float y, float h, const std::vector<SegItem>& items, int sel, bool enabled, float* outW = nullptr);
+    float SegmentedWidth(const std::vector<SegItem>& items);
 
     // Keyboard focus: widgets register in draw order; Tab cycles.
     bool Focusable(Id id, const RectF& r);   // true if this widget shows keyboard focus
@@ -93,6 +105,7 @@ public:
     const RectF* FocusRect() const { return focusRectValid_ ? &focusRect_ : nullptr; }
     void SetFocus(Id id, bool visible) { focus_ = id; if (visible) focusVisible_ = true; }
     void RequestInvoke(Id id) { invoke_ = id; }
+    void RequestSetValue(Id id, const std::wstring& v) { setValId_ = id; setVal_ = v; }   // UI Automation ValuePattern
 
     // Accessibility tree of the current frame.
     std::vector<AccNode> acc;
@@ -104,6 +117,8 @@ private:
     RectF focusRect_{};
     bool focusRectValid_ = false;
     Id invoke_ = 0;
+    Id setValId_ = 0;
+    std::wstring setVal_;
 
     std::unordered_map<Id, float> anims_;
 

@@ -348,7 +348,7 @@ private:
         float ax0 = r.r() - 14 - actW, by = r.y + r.h / 2 - (labels ? 16.f : 17.f);
         bool canUp = row.hasUpdate && row.p.valid && !ex && !busyRow && idle;
         bool canLock = !LockKey(row).empty() && !busyRow && live && !uninstalling_;
-        bool canDel = CanUninstall(row) && !busyRow && idle;
+        bool canDel = CanUninstall(row) && !busyRow && idle && !Updater::UninstallRunning();   // one uninstaller at a time, also across sections
         const wchar_t* why = row.app < 0 ? L"No figura en la lista de aplicaciones instaladas de Windows: no se puede desinstalar desde aquí."
                            : apps_[row.app].essential ? L"Componente de Windows: Leaf Core no lo desinstala."
                            : apps_[row.app].uninstall.empty() ? L"La aplicación no tiene un desinstalador registrado." : L"";

@@ -170,7 +170,7 @@ void DrawCaption(const RectF& w) {
 }
 
 void ShowPage(int p) {
-    if (p == g.page) return;
+    if (p == g.page || p < 0 || p >= PageCount || !g.pages[p]) return;
     if (p == PageSettings) g.prevPage = g.page;   // Ajustes returns to where it was opened from
     g.page = p; g.pages[p]->OnShow(); g.ui.AnimSet(MakeId("pageT"), 0.f);
     g.needFrame = true; g.ui.KeepAnimating();
@@ -181,15 +181,30 @@ void ShowPage(int p) {
 void DrawNav(const RectF& rail) {
     Ui& ui = g.ui;
     struct Item { const wchar_t* label; wchar_t glyph; } items[PageCount] = {
-        { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update }, { L"Ajustes", Glyph::Gear } };
-    const float ih = 64, top = rail.y + 8;
-    auto itemRect = [&](int i) { return i == PageSettings ? RectF{ rail.x + 10, rail.b() - ih - 12, rail.w - 20, ih } : RectF{ rail.x + 10, top + i * (ih + 6), rail.w - 20, ih }; };
-    float selY = ui.Anim(MakeId("navsel"), itemRect(g.page).y, 16.f);
-    RectF sel{ rail.x + 10, selY, rail.w - 20, ih };
+        { L"Limpieza", Glyph::Sparkle }, { L"Reparar", Glyph::Repair }, { L"Updater", Glyph::Update },
+        { L"Monitor", Glyph::Monitor }, { L"Aplicaciones", Glyph::Apps }, { L"Ajustes", Glyph::Gear } };
+    const float top = rail.y + 8, groupGap = 13;
+    // Items shrink a little when the window is short, so Ajustes never overlaps them.
+    int shown = 0; for (int i = 0; i < PageSettings; ++i) if (g.pages[i]) ++shown;
+    const float ih = std::clamp((rail.h - 8 - 2 * groupGap - 84 - 12 - (shown - 1) * 6.f) / std::max(1, shown), 50.f, 64.f);
+    auto itemRect = [&](int i) {
+        if (i == PageSettings) return RectF{ rail.x + 10, rail.b() - 64 - 12, rail.w - 20, 64 };
+        float y = top; int prevGroup = 0;
+        for (int k = 0; k < i; ++k) if (g.pages[k]) y += ih + 6;
+        for (int k = 0; k <= i; ++k) if (g.pages[k]) { int gr = k <= PageUpdater ? 0 : k == PageMonitor ? 1 : 2; if (gr != prevGroup) { y += groupGap; prevGroup = gr; } }
+        return RectF{ rail.x + 10, y, rail.w - 20, ih };
+    };
+    // Thin separators between the groups (Mantenimiento | Sistema | Administración).
+    for (int gr : { PageMonitor, PageApps })
+        if (g.pages[gr]) { RectF r = itemRect(gr); ui.g.FillRect({ rail.x + 24, r.y - 6 - groupGap / 2, rail.w - 48, 1 }, WithAlpha(ui.pal.textFaint, 0.25f)); }
+    RectF cur = itemRect(g.page);
+    float selY = ui.Anim(MakeId("navsel"), cur.y, 16.f), selH = ui.Anim(MakeId("navselh"), cur.h, 16.f);
+    RectF sel{ rail.x + 10, selY, rail.w - 20, selH };
     ui.g.FillRound(sel, 12, ui.pal.surfaceHi);
     ui.g.StrokeRound(sel, 12, ui.pal.stroke);
-    ui.g.FillRoundGradient({ sel.x, sel.y + 18, 3, ih - 36 }, 1.5f, ui.pal.accent, ui.pal.accent2, false);
+    ui.g.FillRoundGradient({ sel.x, sel.y + 18, 3, selH - 36 }, 1.5f, ui.pal.accent, ui.pal.accent2, false);
     for (int i = 0; i < PageCount; ++i) {
+        if (!g.pages[i]) continue;
         RectF r = itemRect(i);
         Id id = MakeId("nav", i);
         bool hov = ui.Hover(r);
@@ -207,7 +222,8 @@ void DrawNav(const RectF& rail) {
         D2D1_COLOR_F ic = LerpColor(ui.pal.textDim, ui.pal.accent, s);
         // The gear turns a little on hover and when Ajustes opens.
         float spin = i == PageSettings ? 45.f * ui.Anim(id + 10, std::max(h, s), 10.f) : 0.f;
-        RectF ir{ r.x, r.y + 10, r.w, 26 };
+        const float k = (r.h - 50) / 14;   // 0 compact .. 1 full height
+        RectF ir{ r.x, r.y + 6 + 4 * k, r.w, 26 };
         D2D1_MATRIX_3X2_F old; ui.g.dc()->GetTransform(&old);
         if (spin > 0.1f) ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Rotation(spin, { ir.x + ir.w / 2, ir.y + ir.h / 2 }) * old);
         ui.g.Icon(items[i].glyph, ir, 18.f + 1.f * s, ic);
@@ -215,7 +231,7 @@ void DrawNav(const RectF& rail) {
         // Long translations shrink to fit the 64 DIP rail item.
         float fs = 11.f, lw = ui.g.MeasureText(label, fs, g.page == i ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
         if (lw > r.w - 6) fs = std::max(8.5f, fs * (r.w - 6) / lw);
-        ui.g.Text(label, { r.x - 2, r.y + 38, r.w + 4, 16 }, fs, LerpColor(ui.pal.textFaint, ui.pal.text, std::max(s, h * 0.6f)),
+        ui.g.Text(label, { r.x - 2, r.y + 32 + 6 * k, r.w + 4, 16 }, fs, LerpColor(ui.pal.textFaint, ui.pal.text, std::max(s, h * 0.6f)),
                   g.page == i ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center);
         // Busy dot when a page has work running in the background.
         if (g.pages[i]->Busy()) {
@@ -368,9 +384,25 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_TAB) { (GetKeyState(VK_SHIFT) < 0 ? g.ui.keyShiftTab : g.ui.keyTab) = true; g.needFrame = true; }
         else if (wp == VK_RETURN || wp == VK_SPACE) { g.ui.keyActivate = true; g.needFrame = true; }
-        else if (GetKeyState(VK_CONTROL) < 0 && wp >= '1' && wp <= '3') ShowPage((int)(wp - '1'));
+        else if (wp == VK_BACK) { g.ui.keyBack = true; g.needFrame = true; }
+        else if (GetKeyState(VK_CONTROL) < 0 && wp == 'V') {   // paste into the focused text box
+            if (IsClipboardFormatAvailable(CF_UNICODETEXT) && OpenClipboard(hwnd)) {
+                if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) if (auto* t = (const wchar_t*)GlobalLock(h)) {
+                    for (const wchar_t* c = t; *c && g.ui.chars.size() < 200; ++c) g.ui.chars += (*c == L'\r' || *c == L'\n' || *c == L'\t') ? L' ' : *c;
+                    GlobalUnlock(h);
+                }
+                CloseClipboard();
+            }
+            g.needFrame = true;
+        }
+        else if (GetKeyState(VK_CONTROL) < 0 && wp >= '1' && wp <= '9') {   // Ctrl+N: N-th section of the rail
+            for (int i = 0, n = (int)(wp - '1'); i < PageSettings; ++i) if (g.pages[i] && n-- == 0) { ShowPage(i); break; }
+        }
         else if (wp == VK_ESCAPE && g.pages[g.page]->OnEscape()) g.needFrame = true;   // a page dialog closes first
         else if (wp == VK_ESCAPE && g.page == PageSettings) ShowPage(g.prevPage);   // Esc leaves Ajustes
+        return 0;
+    case WM_CHAR:
+        if (wp >= 32 && wp != 127) { g.ui.chars += (wchar_t)wp; g.needFrame = true; }
         return 0;
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT) { SetCursor(LoadCursorW(nullptr, g.ui.wantHand ? IDC_HAND : IDC_ARROW)); return TRUE; }
@@ -417,7 +449,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CLOSE:
-        for (auto& p : g.pages) if (p->Busy()) {
+        for (auto& p : g.pages) if (p && p->Busy()) {
             std::wstring m = Lang::Fmt(T(L"Hay una operación en curso:\n\n{0}\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?"),
                                        { T(p->BusyText()) });
             if (MessageBoxW(hwnd, m.c_str(), L"Leaf Core", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return 0;
@@ -469,7 +501,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i < argc; ++i)
-        if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);   // used by RestartAsAdmin
+        if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);   // a missing page falls back below   // used by RestartAsAdmin
 #ifdef WT_TEST_HOOKS
         else if (wcscmp(argv[i], L"--test-input") == 0) g.testInput = true;
         else if (wcscmp(argv[i], L"--test-no-backdrop") == 0) g.testNoBackdrop = true;
@@ -486,7 +518,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g.pages[PageCleaner] = MakeCleanerPage();
     g.pages[PageRepair] = MakeRepairPage();
     g.pages[PageUpdater] = MakeUpdaterPage();
+    g.pages[PageApps] = MakeAppsPage();
     g.pages[PageSettings] = MakeSettingsPage();
+    if (!g.pages[g.page]) g.page = PageCleaner;
 
     WNDCLASSEXW wc{ sizeof(wc) };
     wc.style = CS_HREDRAW | CS_VREDRAW;

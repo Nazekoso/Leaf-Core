@@ -16,10 +16,10 @@ $A = [Windows.Automation.AutomationElement]; $TS = [Windows.Automation.TreeScope
 $ini = "$env:LOCALAPPDATA\LeafCore\settings.ini"; $saved = if (Test-Path $ini) { [IO.File]::ReadAllBytes($ini) } else { $null }
 # Names of the controls in each language (the script reads the UI as Narrator does).
 $N = @{
-  es = @{ settings = 'Ajustes'; clean = 'Limpieza'; repair = 'Reparar'; upd = 'Updater'; app = 'Apariencia'; lang = 'Idioma'; light = 'Modo Claro'; dark = 'Modo Oscuro'; sys = 'Modo Como Windows'; theme = 'Tema {0}'; seasons = 'Primavera', 'Verano', 'Otoño', 'Invierno'; back = 'Volver'; start = 'Iniciar limpieza' }
-  en = @{ settings = 'Settings'; clean = 'Cleanup'; repair = 'Repair'; upd = 'Updater'; app = 'Appearance'; lang = 'Language'; light = 'Light mode'; dark = 'Dark mode'; sys = 'Same as Windows mode'; theme = '{0} theme'; seasons = 'Spring', 'Summer', 'Autumn', 'Winter'; back = 'Back'; start = 'Start cleanup' }
-  fr = @{ settings = 'Paramètres'; clean = 'Nettoyage'; repair = 'Réparer'; upd = 'Mises à jour'; app = 'Apparence'; lang = 'Langue'; light = 'Mode Clair'; dark = 'Mode Sombre'; sys = 'Mode Comme Windows'; theme = 'Thème {0}'; seasons = 'Printemps', 'Été', 'Automne', 'Hiver'; back = 'Retour'; start = 'Lancer le nettoyage' }
-  de = @{ settings = 'Einstellungen'; clean = 'Bereinigung'; repair = 'Reparatur'; upd = 'Updates'; app = 'Darstellung'; lang = 'Sprache'; light = 'Modus Hell'; dark = 'Modus Dunkel'; sys = 'Modus Wie Windows'; theme = 'Design {0}'; seasons = 'Frühling', 'Sommer', 'Herbst', 'Winter'; back = 'Zurück'; start = 'Bereinigung starten' }
+  es = @{ settings = 'Ajustes'; clean = 'Limpieza'; repair = 'Reparar'; upd = 'Updater'; apps = 'Aplicaciones'; app = 'Apariencia'; lang = 'Idioma'; light = 'Modo Claro'; dark = 'Modo Oscuro'; sys = 'Modo Como Windows'; theme = 'Tema {0}'; seasons = 'Primavera', 'Verano', 'Otoño', 'Invierno'; back = 'Volver'; start = 'Iniciar limpieza' }
+  en = @{ settings = 'Settings'; clean = 'Cleanup'; repair = 'Repair'; upd = 'Updater'; app = 'Appearance'; apps = 'Apps'; lang = 'Language'; light = 'Light mode'; dark = 'Dark mode'; sys = 'Same as Windows mode'; theme = '{0} theme'; seasons = 'Spring', 'Summer', 'Autumn', 'Winter'; back = 'Back'; start = 'Start cleanup' }
+  fr = @{ settings = 'Paramètres'; clean = 'Nettoyage'; repair = 'Réparer'; upd = 'Mises à jour'; apps = 'Applications'; app = 'Apparence'; lang = 'Langue'; light = 'Mode Clair'; dark = 'Mode Sombre'; sys = 'Mode Comme Windows'; theme = 'Thème {0}'; seasons = 'Printemps', 'Été', 'Automne', 'Hiver'; back = 'Retour'; start = 'Lancer le nettoyage' }
+  de = @{ settings = 'Einstellungen'; clean = 'Bereinigung'; repair = 'Reparatur'; upd = 'Updates'; apps = 'Apps'; app = 'Darstellung'; lang = 'Sprache'; light = 'Modus Hell'; dark = 'Modus Dunkel'; sys = 'Modus Wie Windows'; theme = 'Design {0}'; seasons = 'Frühling', 'Sommer', 'Herbst', 'Winter'; back = 'Zurück'; start = 'Bereinigung starten' }
 }
 $Native = @{ es = 'Español'; en = 'English'; fr = 'Français'; de = 'Deutsch' }
 function Find($e, $name) { $e.FindFirst($TS, (New-Object Windows.Automation.PropertyCondition($A::NameProperty, $name))) }
@@ -68,6 +68,7 @@ try {
       Act $app.e $N[$L].clean; Shot $app "l_${L}_limpieza.png"
       Act $app.e $N[$L].repair; Shot $app "l_${L}_reparar.png"
       Act $app.e $N[$L].upd; Start-Sleep 1.5; Shot $app "l_${L}_updater.png"
+      Act $app.e $N[$L].apps; Start-Sleep 1.5; Shot $app "l_${L}_aplicaciones.png"
       "language $L ok"
     }
   }
