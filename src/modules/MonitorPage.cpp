@@ -2,7 +2,6 @@
 #include "../ui/Ui.h"
 #include "StartupEngine.h"
 #include "SystemEngine.h"
-#include <deque>
 #include <shellapi.h>
 #include <thread>
 
@@ -15,7 +14,6 @@ using Startup::Entry;
 
 enum class View { System, Startup };
 enum class PSort { Name, Cpu, Mem, Io, Gpu };
-constexpr size_t kHistory = 60;   // seconds of history in the charts
 
 std::wstring Rate(double bps) { return FormatBytes((uint64_t)std::max(0.0, bps)) + L"/s"; }
 std::wstring Pct(double v) { wchar_t b[16]; swprintf_s(b, v < 10 ? L"%.1f %%" : L"%.0f %%", v); std::wstring r = b; if (Lang::Current() != Lang::En) for (auto& c : r) if (c == L'.') c = L','; return r; }
@@ -80,17 +78,17 @@ public:
 private:
     View view_ = View::System;
     bool shown_ = false;
-    // System view: latest sample and history, written on the UI thread only.
+    // System view: latest sample, written on the UI thread only.
     std::shared_ptr<std::atomic<bool>> sampling_;
     SysMon::Sample cur_;
-    std::vector<double> prevCores_;
-    float ease_ = 1;                  // 0 -> 1 over ~0.4 s after each sample, then the page goes idle
     bool haveSample_ = false;
-    int sampleSeq_ = 0, easedSeq_ = 0;
-    std::deque<float> hCpu_, hMem_, hGpu_, hDisk_;
     PSort psort_ = PSort::Cpu;
     bool pdesc_ = true;
     float pscroll_ = 0;
+    std::wstring pquery_;
+    DWORD selPid_ = 0;                // selected process (pid + creation time) and its image path
+    uint64_t selCreated_ = 0;
+    std::wstring selPath_;
 
     std::vector<Entry> items_;
     std::vector<size_t> rows_;
@@ -190,48 +188,45 @@ private:
     void StopSampling() { if (sampling_) { *sampling_ = false; sampling_.reset(); } }
 
     void Push(SysMon::Sample s) {
-        prevCores_ = cur_.cores;
         cur_ = std::move(s);
         haveSample_ = true;
-        ++sampleSeq_;
-        auto push = [](std::deque<float>& d, float v) { d.push_back(v); while (d.size() > kHistory) d.pop_front(); };
-        double maxDisk = 0; for (auto& d : cur_.disks) maxDisk = std::max(maxDisk, d.active);
-        push(hCpu_, (float)cur_.cpu);
-        push(hMem_, cur_.memTotal ? (float)(100.0 * cur_.memUsed / cur_.memTotal) : 0.f);
-        push(hGpu_, (float)std::max(0.0, cur_.gpu));
-        push(hDisk_, (float)maxDisk);
+        if (selPid_ && !Selected()) { selPid_ = 0; selPath_.clear(); }   // the selected process has exited
     }
 
-    // Chart of the last minute; the newest value eases in instead of jumping.
-    void Spark(Ui& ui, const RectF& r, const std::deque<float>& h, D2D1_COLOR_F c) {
-        ui.g.FillRound(r, 8, WithAlpha(ui.pal.textFaint, 0.06f));
-        for (int i = 1; i < 4; ++i) ui.g.Line(r.x + 4, r.y + r.h * i / 4, r.r() - 4, r.y + r.h * i / 4, WithAlpha(ui.pal.textFaint, 0.10f));
-        if (h.size() < 2) return;
-        float step = (r.w - 8) / (kHistory - 1);
-        float last = h[h.size() - 2] + (h.back() - h[h.size() - 2]) * ease_;
-        auto Y = [&](float v) { return r.b() - 4 - std::clamp(v, 0.f, 100.f) / 100.f * (r.h - 8); };
-        float x0 = r.r() - 4 - (h.size() - 1) * step;
-        for (size_t i = 1; i < h.size(); ++i) {
-            float a = h[i - 1], b = i + 1 == h.size() ? last : h[i];
-            float xa = x0 + (i - 1) * step, xb = x0 + i * step;
-            for (float x = xa; x < xb; x += 2) {   // soft fill under the line
-                float v = a + (b - a) * (x - xa) / (xb - xa);
-                ui.g.FillRect({ x, Y(v), std::min(2.f, xb - x), r.b() - 4 - Y(v) }, WithAlpha(c, 0.10f));
-            }
-            ui.g.Line(xa, Y(a), xb, Y(b), c, 1.8f);
+    const SysMon::Proc* Selected() const {
+        for (auto& p : cur_.procs) if (p.pid == selPid_ && p.created == selCreated_) return &p;
+        return nullptr;
+    }
+    void Select(const SysMon::Proc& p) { selPid_ = p.pid; selCreated_ = p.created; selPath_ = ImagePath(p.pid); }
+
+    struct GaugeSpec { const char* key; const wchar_t* title; double pct; bool has; std::wstring l1, l2, help; D2D1_COLOR_F col; };
+    static constexpr float kRad = 30, kRing = 7;
+    static float GaugeNeed(Ui& ui, const GaugeSpec& g) {
+        float t = std::max({ ui.g.MeasureText(T(g.title), 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD), ui.g.MeasureText(g.l1, 12.f), ui.g.MeasureText(g.l2, 12.f) });
+        return 8 + 2 * kRad + 18 + t + 8;
+    }
+    // compact: small ring, title and (when it fits in every gauge) the first line; details move to a tooltip.
+    void Gauge(Ui& ui, const RectF& c, const GaugeSpec& g, bool compact, bool showL1) {
+        const float rad = compact ? 20.f : kRad, ring = compact ? 5.f : kRing;
+        float cx = c.x + 8 + rad, cy = c.y + c.h / 2;
+        float v = ui.Anim(MakeId(g.key, 2), g.has ? (float)std::clamp(g.pct, 0.0, 100.0) : 0.f, 40.f);   // settles in ~150 ms so the page idles between samples
+        ui.g.StrokeEllipse(cx, cy, rad, rad, WithAlpha(ui.pal.textFaint, 0.18f), ring);
+        ui.g.Arc(cx, cy, rad, -90.f, v * 3.6f, g.col, ring);
+        std::wstring big = g.has ? Pct(g.pct) : L"\x2014";
+        ui.g.Text(big, { cx - rad, cy - 11, 2 * rad, 22 }, compact ? 10.5f : 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+        float tx = cx + rad + (compact ? 12 : 18), tw = c.r() - tx - 8;
+        ui.AccText(MakeId(g.key, 1), c, std::wstring(T(g.title)) + L": " + big);
+        ui.AccHelp(g.l1 + L". " + g.l2 + (g.help.empty() ? L"" : L". " + g.help));
+        if (compact) {
+            bool l1 = showL1;
+            ui.g.Text(T(g.title), { tx, cy - (l1 ? 20.f : 10.f), tw, 20 }, 13.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            if (l1) ui.g.Text(g.l1, { tx, cy + 1, tw, 18 }, 12.f, ui.pal.textDim);
+            if (ui.Hover(c)) ui.ShowTip(MakeId(g.key, 3), c, g.l1 + L"  \x00B7  " + g.l2);
+            return;
         }
-    }
-
-    void Metric(Ui& ui, const RectF& c, const wchar_t* title, const std::wstring& big, const std::wstring& l1, const std::wstring& l2,
-                const std::deque<float>& h, D2D1_COLOR_F col, const char* key) {
-        ui.Card(c, 14, 0);
-        ui.g.Text(T(title), { c.x + 16, c.y + 12, c.w - 32, 20 }, 13.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(big, { c.x + 16, c.y + 32, c.w - 32, 34 }, 24.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(l1, { c.x + 16, c.y + 66, c.w - 32, 18 }, 12.f, ui.pal.textFaint);
-        ui.g.Text(l2, { c.x + 16, c.y + 84, c.w - 32, 18 }, 12.f, ui.pal.textFaint);
-        if (c.h >= 160) Spark(ui, { c.x + 12, c.y + 108, c.w - 24, c.h - 120 }, h, col);   // short windows: figures only
-        ui.AccText(MakeId(key, 1), c, std::wstring(T(title)) + L": " + big);
-        ui.AccHelp(l1 + L". " + l2);
+        ui.g.Text(T(g.title), { tx, cy - 31, tw, 20 }, 14.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(g.l1, { tx, cy - 8, tw, 18 }, 12.f, ui.pal.textDim);
+        ui.g.Text(g.l2, { tx, cy + 11, tw, 18 }, 12.f, ui.pal.textDim);
     }
 
     void DrawSystem(Ui& ui, const RectF& a, bool live) {
@@ -242,62 +237,58 @@ private:
             return;
         }
         const SysMon::Sample& s = cur_;
-        // One normalised ease per sample (values in % would take a second to settle and keep
-        // the window redrawing all the time).
-        if (easedSeq_ != sampleSeq_) { easedSeq_ = sampleSeq_; ui.AnimSet(MakeId("mo-ease"), 0.f); }
-        ease_ = ui.Anim(MakeId("mo-ease"), 1.f, 40.f);   // ~150 ms: few frames per sample
-        float top = a.y + 66;
-        bool wide = a.w >= 900;
-        int cols = wide ? 4 : 2;
-        float gap = 12, cw = (a.w - gap * (cols - 1)) / cols;
-        // Cards give up their charts before the process list disappears.
-        int rowsN = 4 / cols;
-        float chh = std::clamp((a.b() - top - 190 - gap * rowsN) / rowsN, 112.f, wide ? 196.f : 170.f);
-        auto cell = [&](int i) { return RectF{ a.x + (i % cols) * (cw + gap), top + (i / cols) * (chh + gap), cw, chh }; };
-
         std::wstring na = T(L"No disponible");
-        RectF c0 = cell(0);
-        Metric(ui, c0, L"CPU", Pct(s.cpu), Lang::Fmt(T(L"{0} procesadores lógicos"), { std::to_wstring(s.cores.size()) }),
-               Lang::Fmt(T(L"Temperatura: {0}"), { s.cpuTemp >= 0 ? std::to_wstring((int)std::lround(s.cpuTemp)) + L" \x00B0" L"C" : na }), hCpu_, ui.pal.accent, "mo-cpu");
-        ui.AccHelp(T(s.cpuTemp >= 0 ? L"Temperatura del procesador (Tctl/Tdie), leída del sensor con el controlador PawnIO."
-                                    : L"Para leer la temperatura de la CPU hace falta el controlador PawnIO, instalado aparte, y permisos de administrador. Compatible con procesadores AMD Ryzen."));
-        // Per-core bars along the top right of the CPU card.
-        if (!s.cores.empty()) {
-            float bw = std::min(6.f, (c0.w * 0.42f) / s.cores.size() - 2), bx = c0.r() - 16 - s.cores.size() * (bw + 2);
-            for (size_t i = 0; i < s.cores.size(); ++i) {
-                float from = i < prevCores_.size() ? (float)prevCores_[i] : (float)s.cores[i];
-                float v = from + ((float)s.cores[i] - from) * ease_;
-                RectF br{ bx + i * (bw + 2), c0.y + 16, bw, 40 };
-                ui.g.FillRound(br, 2, WithAlpha(ui.pal.textFaint, 0.12f));
-                ui.g.FillRound({ br.x, br.b() - br.h * v / 100.f, bw, br.h * v / 100.f }, 2, WithAlpha(ui.pal.accent, 0.75f));
-            }
-        }
-        Metric(ui, cell(1), L"Memoria", Pct(s.memTotal ? 100.0 * s.memUsed / s.memTotal : 0),
-               Lang::Fmt(T(L"{0} de {1} en uso"), { FormatBytes(s.memUsed), FormatBytes(s.memTotal) }),
-               Lang::Fmt(T(L"Confirmada: {0} de {1}"), { FormatBytes(s.commitUsed), FormatBytes(s.commitLimit) }), hMem_, ui.pal.accent2, "mo-mem");
-        std::wstring temp = s.gpuTemp >= 0 ? std::to_wstring(s.gpuTemp) + L" \x00B0" L"C" : na;
-        Metric(ui, cell(2), L"GPU", s.gpu >= 0 ? Pct(s.gpu) : na,
-               s.gpuMemTotal ? Lang::Fmt(T(L"Memoria de vídeo: {0} de {1}"), { FormatBytes(s.gpuMemUsed), FormatBytes(s.gpuMemTotal) }) : s.gpuName,
-               Lang::Fmt(T(L"Temperatura: {0}"), { temp }), hGpu_, ui.pal.accent3, "mo-gpu");
-        if (!s.gpuName.empty()) ui.AccHelp(s.gpuName);
+        auto deg = [&](double t) { return t >= 0 ? std::to_wstring((int)std::lround(t)) + L" \x00B0" L"C" : na; };
         double rd = 0, wr = 0, act = 0; for (auto& d : s.disks) { rd += d.readBps; wr += d.writeBps; act = std::max(act, d.active); }
-        Metric(ui, cell(3), L"Disco", Pct(act), Lang::Fmt(T(L"Lectura: {0}"), { Rate(rd) }), Lang::Fmt(T(L"Escritura: {0}"), { Rate(wr) }),
-               hDisk_, ui.pal.ok, "mo-disk");
-        if (!s.disks.empty()) {
-            std::wstring per;
-            for (auto& d : s.disks) per += Lang::Fmt(T(L"Disco {0}: {1} activo"), { d.name, Pct(d.active) }) + L". ";
-            ui.AccHelp(per);
+        std::wstring perDisk; for (auto& d : s.disks) perDisk += Lang::Fmt(T(L"Disco {0}: {1} activo"), { d.name, Pct(d.active) }) + L". ";
+        GaugeSpec gs[4] = {
+            { "mo-cpu", L"CPU", s.cpu, true, Lang::Fmt(T(L"{0} procesadores lógicos"), { std::to_wstring(s.cores.size()) }),
+              Lang::Fmt(T(L"Temperatura: {0}"), { deg(s.cpuTemp) }),
+              T(s.cpuTemp >= 0 ? L"Temperatura del procesador (Tctl/Tdie), leída del sensor con el controlador PawnIO."
+                               : L"Para leer la temperatura de la CPU hace falta el controlador PawnIO, instalado aparte, y permisos de administrador. Compatible con procesadores AMD Ryzen."),
+              ui.pal.accent },
+            { "mo-mem", L"Memoria", s.memTotal ? 100.0 * s.memUsed / s.memTotal : 0, s.memTotal != 0,
+              Lang::Fmt(T(L"{0} de {1}"), { FormatBytes(s.memUsed), FormatBytes(s.memTotal) }),
+              Lang::Fmt(T(L"Libre: {0}"), { FormatBytes(s.memTotal > s.memUsed ? s.memTotal - s.memUsed : 0) }),
+              Lang::Fmt(T(L"Confirmada: {0} de {1}"), { FormatBytes(s.commitUsed), FormatBytes(s.commitLimit) }), ui.pal.accent2 },
+            { "mo-gpu", L"GPU", s.gpu, s.gpu >= 0,
+              s.gpuMemTotal ? Lang::Fmt(T(L"Vídeo: {0} de {1}"), { FormatBytes(s.gpuMemUsed), FormatBytes(s.gpuMemTotal) }) : s.gpuName,
+              Lang::Fmt(T(L"Temperatura: {0}"), { s.gpuTemp >= 0 ? std::to_wstring(s.gpuTemp) + L" \x00B0" L"C" : na }),
+              s.gpuName, ui.pal.accent3 },
+            { "mo-disk", L"Disco", act, true, Lang::Fmt(T(L"Lectura: {0}"), { Rate(rd) }), Lang::Fmt(T(L"Escritura: {0}"), { Rate(wr) }), perDisk, ui.pal.ok },
+        };
+        // Four gauges in a row when every label fits, otherwise two by two.
+        float need = 0; for (auto& g : gs) need = std::max(need, GaugeNeed(ui, g));
+        // Two by two only while the process list keeps room for a few rows; else a compact strip.
+        float top = a.y + 66;
+        const float minProcs = 36.f + 60 + 12 + 32 + 4 * 30;   // search, action bar, header and four rows
+        bool four = need * 4 + 20 <= a.w, compact = !four && a.b() - (top + 2 * 92 + 16 + 14) < minProcs;
+        int cols = four || compact ? 4 : 2;
+        const float cellH = compact ? 56.f : 92.f;
+        float cw = (a.w - 20) / cols;
+        bool showL1 = true; for (auto& g : gs) showL1 = showL1 && ui.g.MeasureText(g.l1, 12.f) <= cw - 68;   // text width of a compact gauge
+        RectF card{ a.x, top, a.w, (4 / cols) * cellH + 16 };
+        ui.Card(card, 14, 0);
+        for (int i = 0; i < 4; ++i) {
+            RectF c{ a.x + 10 + (i % cols) * cw, top + 8 + (i / cols) * cellH, cw, cellH };
+            if (i % cols) ui.g.Line(c.x, c.y + 18, c.x, c.b() - 18, WithAlpha(ui.pal.textFaint, 0.16f));
+            Gauge(ui, c, gs[i], compact, showL1);
         }
-        float py = top + (cols == 4 ? 1 : 2) * (chh + gap) + 2;
+        float py = card.b() + 14;
         if (InfoBar(ui, { a.x, py, a.w, 40 }, live)) py += 48;
         DrawProcs(ui, { a.x, py, a.w, a.b() - py }, live);
     }
 
     void DrawProcs(Ui& ui, const RectF& r, bool live) {
-        if (r.h < 80) return;
+        const float bh = 36, barH = 60;
+        if (r.h < bh + barH + 80) return;
         const SysMon::Sample& s = cur_;
+        if (ui.TextBox(MakeId("mo-psearch"), { r.x, r.y, std::min(340.f, r.w), bh }, pquery_, T(L"Buscar por nombre o PID"), T(L"Buscar procesos"), live)) pscroll_ = 0;
+        std::wstring q = Lower(pquery_);
+        while (!q.empty() && q.back() == L' ') q.pop_back();
         std::vector<const SysMon::Proc*> ps;
-        for (auto& p : s.procs) ps.push_back(&p);
+        for (auto& p : s.procs)
+            if (q.empty() || Lower(p.name).find(q) != std::wstring::npos || std::to_wstring(p.pid) == q) ps.push_back(&p);
         auto key = [&](const SysMon::Proc* p) { switch (psort_) { case PSort::Cpu: return p->cpu; case PSort::Mem: return (double)p->mem;
                                                 case PSort::Io: return p->ioBps; case PSort::Gpu: return p->gpu; default: return 0.0; } };
         std::stable_sort(ps.begin(), ps.end(), [&](auto* x, auto* y) {
@@ -306,20 +297,20 @@ private:
             if (a != b) return pdesc_ ? a > b : a < b;
             return _wcsicmp(x->name.c_str(), y->name.c_str()) < 0;
         });
+        DrawActionBar(ui, { r.x, r.b() - barH, r.w, barH }, live);
+        RectF body{ r.x, r.y + bh + 12, r.w, r.b() - barH - 10 - (r.y + bh + 12) };
         // Header: click to sort, again to reverse.
-        const float colW = std::min(120.f, r.w * 0.13f), endW = 40;   // last column: "Finalizar"
-        const float rr = r.r() - endW;
-        float xs[5] = { r.x + 14, rr - 14 - 4 * colW, rr - 14 - 3 * colW, rr - 14 - 2 * colW, rr - 14 - colW };
+        const float colW = std::min(120.f, body.w * 0.13f), rr = body.r() - 8;
+        float xs[5] = { body.x + 14, rr - 14 - 4 * colW, rr - 14 - 3 * colW, rr - 14 - 2 * colW, rr - 14 - colW };
         const wchar_t* heads[5] = { L"Proceso", L"CPU", L"Memoria", L"E/S", L"GPU" };
         for (int i = 0; i < 5; ++i) {
-            RectF hr{ xs[i], r.y, i == 0 ? xs[1] - xs[0] - 8 : colW - 8, 28 };
+            RectF hr{ xs[i], body.y, i == 0 ? xs[1] - xs[0] - 8 : colW - 8, 28 };
             std::wstring label = T(heads[i]);
             if ((int)psort_ == i) label += pdesc_ ? L" \x2193" : L" \x2191";
             Id id = MakeId("mo-ph", i);
             bool hov = ui.Hover(hr);
             if (hov) ui.wantHand = true;
-            AccNode& n = ui.AccAdd(id, AccRole::Button, Lang::Fmt(T(L"Ordenar procesos por {0}"), { T(heads[i]) }), hr, true);
-            (void)n;
+            ui.AccAdd(id, AccRole::Button, Lang::Fmt(T(L"Ordenar procesos por {0}"), { T(heads[i]) }), hr, true);
             bool focused = ui.Focusable(id, hr);
             if ((hov && ui.released) || ui.FocusActivated(id)) {
                 if ((int)psort_ == i) pdesc_ = !pdesc_; else { psort_ = (PSort)i; pdesc_ = i != 0; }
@@ -328,9 +319,12 @@ private:
             ui.g.Text(label, hr, 12.f, (int)psort_ == i ? ui.pal.text : ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD, i == 0 ? Align::Left : Align::Right);
             if (focused) ui.FocusRing(hr, 6);
         }
-        if (s.procs.empty()) return;
+        RectF list{ body.x, body.y + 32, body.w, body.h - 32 };
+        if (ps.empty()) {
+            if (!s.procs.empty()) ui.g.Text(T(L"Ningún proceso coincide"), { list.x, list.y + 30, list.w, 24 }, 14.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+            return;
+        }
         ui.AccHelp(T(L"E/S incluye lecturas y escrituras de disco, red y dispositivos. Memoria es la memoria privada del proceso."));
-        RectF list{ r.x, r.y + 32, r.w, r.h - 32 };
         const float rh = 30;
         float maxScroll = std::max(0.f, ps.size() * rh - list.h);
         if (ui.Hover(list)) pscroll_ -= ui.wheel * 90.f;
@@ -338,52 +332,78 @@ private:
         float scroll = ui.Anim(MakeId("mo-pscroll"), pscroll_, 16.f);
         ui.g.PushClip(list);
         ui.SetHitClip(list);
-        tipShow_ = false;
         size_t first = (size_t)std::max(0.f, scroll / rh), last = std::min(ps.size(), first + (size_t)(list.h / rh) + 2);
-        for (size_t i = first; i < last; ++i) {
+        // Every row is a choice for the keyboard and Narrator; only the visible ones are drawn.
+        for (size_t i = 0; i < ps.size(); ++i) {
             const SysMon::Proc& p = *ps[i];
             float y = list.y + i * rh - scroll;
-            if (i % 2 == 0) ui.g.FillRound({ list.x, y, list.w, rh }, 6, WithAlpha(ui.pal.textFaint, 0.05f));
-            ui.g.Text(p.name, { xs[0], y, xs[1] - xs[0] - 8, rh }, 12.5f, ui.pal.text);
+            RectF row{ list.x, y, list.w, rh };
+            bool vis = i >= first && i < last, sel = p.pid == selPid_ && p.created == selCreated_;
+            Id rid = MakeId("mo-row", (uint64_t)p.pid * 1000003u + p.created);
+            const wchar_t* block = SysMon::EndBlockReason(p);
+            AccNode& n = ui.AccAdd(rid, AccRole::Radio, Lang::Fmt(T(L"{0}: CPU {1}, memoria {2}"), { p.name, Pct(p.cpu), FormatBytes(p.mem) }), row, live);
+            n.selected = sel; n.offscreen = !vis;
+            if (block) n.help = T(block);
+            bool focused = ui.Focusable(rid, row);
+            if (focused && !vis) pscroll_ = std::clamp(i * rh - list.h / 2, 0.f, maxScroll);   // keyboard focus brings the row into view
+            bool hov = vis && live && ui.Hover(row);
+            if (hov) ui.wantHand = true;
+            if (live && ((hov && ui.released) || ui.FocusActivated(rid))) Select(p);
+            if (!vis) continue;
+            if (sel) { ui.g.FillRound(row, 7, WithAlpha(ui.pal.accent, 0.14f)); ui.g.StrokeRound(row, 7, WithAlpha(ui.pal.accent, 0.55f)); }
+            else if (hov) ui.g.FillRound(row, 7, WithAlpha(ui.pal.textFaint, 0.10f));
+            else if (i % 2 == 0) ui.g.FillRound(row, 7, WithAlpha(ui.pal.textFaint, 0.05f));
+            ui.g.Text(p.name, { xs[0], y, xs[1] - xs[0] - 8, rh }, 12.5f, ui.pal.text, sel ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
             auto hot = [&](double v, double warn) { return v >= warn ? ui.pal.warn : ui.pal.textDim; };
             ui.g.Text(Pct(p.cpu), { xs[1], y, colW - 8, rh }, 12.f, hot(p.cpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
             ui.g.Text(FormatBytes(p.mem), { xs[2], y, colW - 8, rh }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
             ui.g.Text(p.ioBps >= 1 ? Rate(p.ioBps) : L"0", { xs[3], y, colW - 8, rh }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
             ui.g.Text(p.gpu >= 0 ? Pct(p.gpu) : L"\x2014", { xs[4], y, colW - 8, rh }, 12.f, hot(p.gpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
-            // End task: always a manual action with confirmation; refused for Windows' own processes.
-            const wchar_t* block = SysMon::EndBlockReason(p);
-            RectF eb{ list.r() - endW + 6, y + 2, rh - 4, rh - 4 };
-            Id eid = MakeId("mo-end", (uint64_t)p.pid * 1000003u + p.created);
-            if (ui.IconButton(eid, eb, Glyph::Close, block ? WithAlpha(ui.pal.textFaint, 0.5f) : ui.pal.textDim, live && !ending_ && !block, Lang::Fmt(T(L"Finalizar {0}"), { p.name })))
-                AskEnd(ui, p);
-            if (block) ui.AccHelp(T(block));
-            if (block && live && ui.Hover(eb)) { tipId_ = MakeId("mo-end-tip", (uint64_t)p.pid * 1000003u + p.created); tipAnchor_ = eb; tipText_ = T(block); tipShow_ = true; }
-        }
-        // Rows out of view still offer the action to the keyboard and Narrator (nothing drawn).
-        for (size_t i = 0; i < ps.size(); ++i) {
-            if (i >= first && i < last) continue;
-            const SysMon::Proc& p = *ps[i];
-            const wchar_t* block = SysMon::EndBlockReason(p);
-            Id eid = MakeId("mo-end", (uint64_t)p.pid * 1000003u + p.created);
-            bool en = live && !ending_ && !block;
-            AccNode& n = ui.AccAdd(eid, AccRole::Button, Lang::Fmt(T(L"Finalizar {0}"), { p.name }), { list.r() - endW + 6, list.y + i * rh - scroll, rh - 4, rh - 4 }, en);
-            n.offscreen = true;
-            if (block) n.help = T(block);
-            ui.Focusable(eid, n.rect);
-            if (en && ui.FocusActivated(eid)) AskEnd(ui, p);
+            if (focused) ui.FocusRing(row, 7);
         }
         ui.ClearHitClip();
         ui.g.PopClip();
-        if (tipId_) ui.SideTip(tipId_, tipAnchor_, tipText_, tipShow_);
-        // Narrator: the ten busiest processes of the current order.
-        for (size_t i = 0; i < std::min<size_t>(10, ps.size()); ++i) {
-            const SysMon::Proc& p = *ps[i];
-            ui.AccText(MakeId("mo-proc", i), { list.x, list.y + i * rh - scroll, list.w, rh },
-                       Lang::Fmt(T(L"{0}: CPU {1}, memoria {2}"), { p.name, Pct(p.cpu), FormatBytes(p.mem) }));
-        }
         if (maxScroll > 0) {
             float th = std::max(30.f, list.h * list.h / (ps.size() * rh));
             ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
+        }
+    }
+
+    // Selected process: details plus its two actions. "Finalizar tarea" is always shown.
+    void DrawActionBar(Ui& ui, const RectF& b, bool live) {
+        const SysMon::Proc* p = Selected();
+        const wchar_t* block = p ? SysMon::EndBlockReason(*p) : nullptr;
+        ui.Card(b, 12, 0);
+        float wEnd = ui.g.MeasureText(T(L"Finalizar tarea"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 56;
+        float wLoc = ui.g.MeasureText(T(L"Abrir ubicación"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 56;
+        RectF be{ b.r() - 12 - wEnd, b.y + (b.h - 38) / 2, wEnd, 38 }, bl{ be.x - 10 - wLoc, be.y, wLoc, 38 };
+        if (ui.Button(MakeId("mo-sel-loc"), bl, T(L"Abrir ubicación"), BtnStyle::Secondary, live && p && !selPath_.empty(), Glyph::OpenFolder)) {
+            std::wstring args = L"/select,\"" + selPath_ + L"\"";
+            ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+        }
+        if (p) ui.acc.back().name = Lang::Fmt(T(L"Abrir la ubicación de {0}"), { p->name });
+        if (ui.Button(MakeId("mo-sel-end"), be, T(L"Finalizar tarea"), BtnStyle::Danger, live && p && !block && !ending_, Glyph::Close) && p) AskEnd(ui, *p);
+        if (p) ui.acc.back().name = Lang::Fmt(T(L"Finalizar {0}"), { p->name });
+        if (block) ui.AccHelp(T(block));
+        float tx = b.x + 18, tw = bl.x - 14 - tx;
+        if (!p) {
+            std::wstring hint = T(L"Selecciona un proceso de la lista.");
+            ui.g.Text(hint, { tx, b.y, tw, b.h }, 13.f, ui.pal.textDim);
+            ui.AccText(MakeId("mo-sel-t"), { tx, b.y, tw, b.h }, hint);
+            return;
+        }
+        std::wstring l1 = p->name + L"  \x00B7  PID " + std::to_wstring(p->pid) + L"  \x00B7  " + FormatBytes(p->mem);
+        ui.g.Text(l1, { tx, b.y + 9, tw, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.AccText(MakeId("mo-sel-t"), { tx, b.y, tw, b.h }, l1);
+        if (block) {
+            ui.g.Icon(Glyph::Warning, { tx, b.y + 30, 16, 20 }, 12.f, ui.pal.warn);
+            ui.g.Text(T(block), { tx + 20, b.y + 30, tw - 20, 20 }, 12.f, ui.pal.warn);
+            ui.AccHelp(T(block));
+        } else {
+            std::wstring path = selPath_.empty() ? std::wstring(T(L"Ubicación no disponible")) : selPath_;
+            ui.g.Text(path, { tx, b.y + 30, tw, 20 }, 12.f, ui.pal.textDim);
+            ui.AccHelp(path);
+            if (ui.Hover({ tx, b.y + 30, tw, 20 }) && ui.g.MeasureText(path, 12.f) > tw) ui.ShowTip(MakeId("mo-sel-tip"), { tx, b.y + 28, tw, 24 }, path);
         }
     }
 

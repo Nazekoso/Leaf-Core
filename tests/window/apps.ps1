@@ -1,7 +1,7 @@
 ﻿# Drives Aplicaciones through UI Automation: list, search (ValuePattern), filters, sorting, the
 # uninstall confirmation (Cancelar, Esc) and, with the hooks build's dry run, the uninstall flow
 # WITHOUT running any uninstaller. Store apps: only the confirmation is opened and cancelled.
-param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$H = 700)
+param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$Hgt = 700)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -33,7 +33,7 @@ function Front { if ([Ap]::GetForegroundWindow() -ne $h) { [Ap]::keybd_event(0x1
 try {
   $env:WT_TEST_UNINSTALL_DRYRUN = '1'
   $p = Start-Process $Exe -PassThru; Start-Sleep 2; $p.Refresh(); $script:h = $p.MainWindowHandle
-  [Ap]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $H, 0x44) | Out-Null
+  [Ap]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $Hgt, 0x44) | Out-Null
   $script:e = $A::FromHandle($h)
   "rail: $(((All) | ? { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.TabItem' } | % { $_.Current.Name } | Select-Object -First 6) -join ', ')"
   Press (ByName 'Aplicaciones')

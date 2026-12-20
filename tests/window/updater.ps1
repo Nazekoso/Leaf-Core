@@ -1,7 +1,7 @@
 ﻿# Drives the Updater through UI Automation: both views, the three row actions, the uninstall
 # confirmation (Cancelar, Esc) and, with the hooks build's dry run, the whole uninstall flow
 # WITHOUT running any uninstaller. Restores settings.ini and exclusions.txt at the end.
-param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$H = 700, [string]$Extra = '')
+param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$Hgt = 700, [string]$Extra = '')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -31,7 +31,7 @@ try {
   $env:WT_TEST_UNINSTALL_DRYRUN = '1'   # hooks build: the uninstall flow runs, no uninstaller does
   $p = if ($Extra) { Start-Process $Exe -ArgumentList $Extra.Split(' ') -PassThru } else { Start-Process $Exe -PassThru }
   Start-Sleep 2; $p.Refresh(); $script:h = $p.MainWindowHandle
-  [Up]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $H, 0x44) | Out-Null
+  [Up]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $Hgt, 0x44) | Out-Null
   $script:e = $A::FromHandle($h)
   Press (ByName $e 'Updater')
   for ($i = 0; $i -lt 120 -and (Names) -contains 'Buscando actualizaciones...'; $i++) { Start-Sleep 1 }

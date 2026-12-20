@@ -1,7 +1,7 @@
 ﻿# Drives Monitor > Inicio de Windows through UI Automation. The hooks build's dry run walks the
 # disable/enable flow WITHOUT writing anything; the StartupApproved keys and the logon tasks'
 # states are compared before and after to prove it.
-param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$H = 700)
+param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$Hgt = 700)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -42,7 +42,7 @@ $before = Snapshot
 try {
   $env:WT_TEST_STARTUP_DRYRUN = '1'
   $p = Start-Process $Exe -PassThru; Start-Sleep 2; $p.Refresh(); $script:h = $p.MainWindowHandle
-  [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $H, 0x44) | Out-Null
+  [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $Hgt, 0x44) | Out-Null
   $script:e = $A::FromHandle($h)
   Press (ByName 'Monitor'); Start-Sleep 3; Shot 'm0_sistema.png'
   $n = Names
@@ -51,9 +51,15 @@ try {
   $p.Refresh(); $c0 = $p.TotalProcessorTime; Start-Sleep 5; $p.Refresh(); "system view CPU ms over 5 s: $([int]($p.TotalProcessorTime - $c0).TotalMilliseconds)"
   Press (ByName 'Ordenar procesos por Memoria'); Start-Sleep 1.2; "sorted by memory, first: $(($n = Names) | ? { $_ -match ': CPU .*, memoria ' } | Select-Object -First 1)"
   # End task, on a process this test starts itself (nothing else is ever ended).
-  $prot = All | ? { $_.Current.Name -in 'Finalizar svchost.exe', 'Finalizar csrss.exe', 'Finalizar lsass.exe', 'Finalizar LeafCore.exe' }
-  "protected end buttons enabled: $(@($prot | ? { $_.Current.IsEnabled }).Count) of $(@($prot).Count)  (help: $(($prot | Select-Object -First 1).Current.HelpText))"
+  function Row($n) { All | ? { $_.Current.Name -clike "$($n): CPU *" } | Select-Object -First 1 }
+  "no selection: end button '$((ByName 'Finalizar tarea').Current.Name)' enabled=$((ByName 'Finalizar tarea').Current.IsEnabled)"
+  $prot = foreach ($pn in 'svchost.exe', 'csrss.exe', 'lsass.exe', 'LeafCore.exe') { $r = Row $pn; if ($r) { Press $r; $b = $null; for ($k = 0; $k -lt 5 -and -not $b; $k++) { try { $b = ByName "Finalizar $pn" } catch { Start-Sleep 0.5 } }; "$pn=$($b.Current.IsEnabled)" } }
+  "protected end buttons enabled: $($prot -join ' ')"
   $victim = Start-Process ping.exe -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2.5
+  $sb = All | ? { $_.Current.Name -eq 'Buscar procesos' } | Select-Object -First 1
+  if ($sb -and (Front)) { $sb.SetFocus(); [Windows.Forms.SendKeys]::SendWait('ping'); Start-Sleep 1.2; "search 'ping' rows: $(@(All | ? { $_.Current.Name -match ': CPU .*, memoria ' } | % { $_.Current.Name.Split(':')[0] }) -join ', ')"; Shot 'm0a_busqueda.png' } else { 'search not tested: Leaf Core not in front' }
+  Press (Row 'PING.EXE'); Shot 'm0a_seleccion.png'
+  "selected: $((All | ? { $_.Current.Name -match '^PING\.EXE  ' }).Current.Name)"
   $eb = ByName 'Finalizar PING.EXE'
   Press $eb; Shot 'm0b_finalizar_confirmacion.png'
   $ask = (Names) -contains '¿Finalizar PING.EXE?'
@@ -63,8 +69,9 @@ try {
   if (Front) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 0.7; "Esc closes it: $(-not ((Names) -contains '¿Finalizar PING.EXE?')) still running: $(-not $victim.HasExited)" } else { 'Esc not tested: Leaf Core not in front' }
   Press (ByName 'Finalizar PING.EXE'); Press (ByName 'Finalizar'); Start-Sleep 1.5; Shot 'm0c_finalizado.png'
   $victim.Refresh(); "after Finalizar: ping exited = $($victim.HasExited)  info='$((Names) | ? { $_ -match 'se ha finalizado' } | Select-Object -First 1)'"
-  Start-Sleep 1.5; "PING.EXE still listed: $([bool]((Names) -contains 'Finalizar PING.EXE'))"
+  Start-Sleep 1.5; "PING.EXE still listed: $([bool](Row 'PING.EXE'))"
   if (-not $victim.HasExited) { Stop-Process -Id $victim.Id }
+  if (Front) { $sb.SetFocus(); [Windows.Forms.SendKeys]::SendWait('{BACKSPACE 4}'); Start-Sleep 0.5 }
   Press (ByName 'Inicio de Windows')
   for ($i = 0; $i -lt 60 -and -not (Sub); $i++) { Start-Sleep 0.5 }
   Start-Sleep 1; Shot 'm1_inicio.png'
@@ -91,7 +98,7 @@ try {
   "after dry-run enable (no confirmation): info='$((Names) | ? { $_ -match 'se abrirá al iniciar' } | Select-Object -First 1)'  switch on: $(IsOn (Switch $target))"
   # Impact bubble: hover the Impact cell of a row Windows measured (mouse only, nothing clicked).
   foreach ($cand in 'Discord', $rows[0]) {
-    $loc = All | ? { $_.Current.Name -like "Abrir la ubicación de $cand*" } | Select-Object -First 1
+    $loc = All | ? { $_.Current.Name -like "Abrir la ubicación de $cand*" -and -not $_.Current.IsOffscreen } | Select-Object -First 1
     if ($loc) { $br = $loc.Current.BoundingRectangle
       [Mo]::SetCursorPos([int]($br.X - 10 - 112 - 10 - 92 + 20), [int]($br.Y + $br.Height / 2)) | Out-Null; Start-Sleep 0.8; Shot "m3b_impacto_$($cand -replace '\W','').png"; break } }
   [Mo]::SetCursorPos(5, 5) | Out-Null
