@@ -10,7 +10,7 @@ namespace {
 
 using Apps::InstalledApp;
 
-enum class Filter { All, Desktop, Store, Review };
+enum class Filter { All, Review };
 enum class Sort { Name, Publisher, Date, Size };
 
 struct Item {
@@ -41,7 +41,7 @@ public:
 
         // Row 1: search and filter. Row 2: sort (and the filter when the window is narrow).
         const float ty = a.y + 70, bh = 36;
-        std::vector<Ui::SegItem> filters = { { T(L"Todas"), 0 }, { T(L"Escritorio"), 0 }, { T(L"Microsoft Store"), 0 }, { T(L"Para revisar"), 0 } };
+        std::vector<Ui::SegItem> filters = { { T(L"Todas"), 0 }, { T(L"Para revisar"), 0 } };
         float fw = ui.SegmentedWidth(filters);
         float sw = std::clamp(a.w - fw - 12, 200.f, 340.f);
         bool oneRow = sw + 12 + fw <= a.w;
@@ -113,6 +113,7 @@ private:
     int listSeq_ = 0;
     int confirm_ = -1;                // index into items_ asking for confirmation
     std::wstring busyKey_;            // the app whose uninstaller is open
+    float btnW_ = 0;                  // one width for every row action, so columns line up
 
     void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; Host::Announce(Show(info_)); }
 
@@ -191,8 +192,6 @@ private:
         while (!q.empty() && q.back() == L' ') q.pop_back();
         for (size_t i = 0; i < items_.size(); ++i) {
             const Item& it = items_[i];
-            if (filter_ == Filter::Desktop && it.a.store) continue;
-            if (filter_ == Filter::Store && !it.a.store) continue;
             if (filter_ == Filter::Review && !it.review) continue;
             if (!q.empty() && Lower(it.a.name).find(q) == std::wstring::npos && Lower(it.a.publisher).find(q) == std::wstring::npos) continue;
             view_.push_back(i);
@@ -249,6 +248,11 @@ private:
 
     void DrawList(Ui& ui, const RectF& list, bool live) {
         const float rh = 66, gap = 8;
+        // Every row shares the same column grid: the action buttons take the width of the widest
+        // label any row can show, and a row without a button leaves its slot empty.
+        btnW_ = 50 + std::max({ ui.g.MeasureText(T(L"Ubicación"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+                                ui.g.MeasureText(T(L"Desinstalar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+                                ui.g.MeasureText(T(L"Configuración"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) });
         float content = view_.size() * (rh + gap);
         float maxScroll = std::max(0.f, content - list.h);
         if (live && ui.Hover(list)) scrollTarget_ -= ui.wheel * 120.f;
@@ -316,7 +320,7 @@ private:
 
         // Actions: Ubicación, then Desinstalar (or Configuración for Store apps).
         const wchar_t* lDel = T(it.a.store ? L"Configuración" : L"Desinstalar");
-        float wLoc = ui.g.MeasureText(T(L"Ubicación"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50, wDel = ui.g.MeasureText(lDel, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+        const float wLoc = btnW_, wDel = btnW_;
         bool labels = r.w - (wLoc + wDel + 8) - 14 >= 520;
         float actW = labels ? wLoc + wDel + 8 : 34 * 2 + 4;
         float ax0 = r.r() - 14 - actW, by = r.y + r.h / 2 - (labels ? 16.f : 17.f);

@@ -81,6 +81,12 @@ public:
                   const std::wstring& name = L"");
     void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"");
     void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show);
+    // Opaque bubble that opens sideways from `anchor` (right if it fits, else left), never below,
+    // kept inside the window. Draw it after the content it belongs to, outside any clip.
+    void SideTip(Id id, const RectF& anchor, const std::wstring& text, bool show);
+    // On/off switch: thumb on the left = off, on the right = on. Returns true when clicked; the
+    // caller decides whether the state really changes (`on` is always the real state).
+    bool Switch(Id id, const RectF& r, bool on, bool enabled, const std::wstring& name);
     void Indeterminate(const RectF& r, D2D1_COLOR_F c);              // luminous sweep, no fake percentages
     void ProgressBar(const RectF& r, float frac, D2D1_COLOR_F c);    // real progress only
     void Spinner(float cx, float cy, float rad, D2D1_COLOR_F c, float w = 2.5f);

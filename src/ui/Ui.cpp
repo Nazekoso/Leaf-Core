@@ -246,6 +246,67 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     g.SetOpacity(o);
 }
 
+void Ui::SideTip(Id tid, const RectF& anchor, const std::wstring& text, bool show) {
+    float t = Anim(tid, show ? 1.f : 0.f, 16.f);
+    if (t <= 0.01f || text.empty()) return;
+    const float pad = 12.f, maxW = 300.f, fs = 12.5f, gap = 10.f;
+    float th = 0, tw = g.MeasureText(text, fs, DWRITE_FONT_WEIGHT_NORMAL, maxW, &th);
+    float w = tw + pad * 2 + 2, h = th + pad * 2;
+    D2D1_SIZE_F sz = g.dc()->GetSize();
+    bool right = anchor.r() + gap + w <= sz.width - 8 || anchor.x - gap - w < 8;
+    float slide = 8.f * (1 - t) * (right ? -1 : 1);   // grows out sideways from the anchor
+    float x = (right ? anchor.r() + gap : anchor.x - gap - w) + slide;
+    float y = std::clamp(anchor.y + anchor.h / 2 - h / 2, 8.f, std::max(8.f, sz.height - h - 8));
+    RectF r{ x, y, w, h };
+    float o = g.Opacity();
+    g.SetOpacity(t);
+    g.SoftShadow(r, 10, pal.shadow, 14);
+    D2D1_COLOR_F bg = pal.baseOpaque; bg.a = 1.f;           // the season's own opaque base
+    bg = LerpColor(bg, pal.accent, 0.06f);
+    g.FillRound(r, 10, bg);
+    g.StrokeRoundGradient(r, 10, WithAlpha(pal.accent, 0.7f), WithAlpha(pal.accent2, 0.5f), 1.f);
+    float ay = std::clamp(anchor.y + anchor.h / 2, r.y + 12, r.b() - 12), ax = right ? r.x : r.r(), d = right ? -6.f : 6.f;
+    ComPtr<ID2D1PathGeometry> geo;
+    if (SUCCEEDED(g.factory()->CreatePathGeometry(&geo))) {
+        ComPtr<ID2D1GeometrySink> s; geo->Open(&s);
+        s->BeginFigure({ ax, ay - 7 }, D2D1_FIGURE_BEGIN_FILLED);
+        s->AddLine({ ax + d, ay }); s->AddLine({ ax, ay + 7 });
+        s->EndFigure(D2D1_FIGURE_END_CLOSED); s->Close();
+        ComPtr<ID2D1SolidColorBrush> b; D2D1_COLOR_F c = bg; c.a = t;
+        g.dc()->CreateSolidColorBrush(c, &b);
+        g.dc()->FillGeometry(geo.Get(), b.Get());
+    }
+    g.Text(text, { r.x + pad, r.y + pad, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+    g.SetOpacity(o);
+}
+
+bool Ui::Switch(Id id, const RectF& r, bool on, bool enabled, const std::wstring& name) {
+    bool hov = enabled && Hover(r);
+    if (hov) wantHand = true;
+    if (hov && pressed) active_ = id;
+    bool clicked = enabled && hov && released && active_ == id;
+    AccNode& n = AccAdd(id, AccRole::CheckBox, name, r, enabled);
+    n.toggled = on;
+    bool focused = Focusable(id, r);
+    if (enabled && FocusActivated(id)) clicked = true;
+    float k = Anim(id, on ? 1.f : 0.f, 14.f);               // thumb position, eased
+    float h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+    float o = g.Opacity();
+    if (!enabled) g.SetOpacity(o * 0.45f);
+    float rad = r.h / 2;
+    D2D1_COLOR_F offTrack = LerpColor(pal.surface, pal.surfaceHi, h);
+    g.FillRound(r, rad, offTrack);
+    if (k > 0.01f) { g.SetOpacity(g.Opacity() * k); g.FillRoundGradient(r, rad, pal.accent, pal.accent2); g.SetOpacity(enabled ? o : o * 0.45f); }
+    g.StrokeRound(r, rad, LerpColor(WithAlpha(pal.textFaint, 0.9f), WithAlpha(pal.accent, 0.9f), k), 1.2f);
+    float tr = rad - 4 + 1.f * h;
+    float cx = r.x + rad + (r.w - 2 * rad) * k, cy = r.y + rad;
+    g.FillEllipse(cx, cy, tr, tr, LerpColor(pal.textDim, pal.onAccent, k));
+    g.SetOpacity(o);
+    if (focused) FocusRing(r, rad);
+    if (clicked) animating_ = true;
+    return clicked;
+}
+
 void Ui::Indeterminate(const RectF& r, D2D1_COLOR_F c) {
     animating_ = true;
     float rad = r.h / 2;

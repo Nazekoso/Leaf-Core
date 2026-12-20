@@ -6,7 +6,9 @@
 
 namespace {
 
-enum class St { Idle, Waiting, Running, Done, Partial, Failed, NeedAdmin, Opened, Cancelled };
+// Partial = finished, some entries skipped (locked, no permission): not an error.
+// Errors = finished, but real failures happened. Failed = nothing could be done.
+enum class St { Idle, Waiting, Running, Done, Partial, Errors, Failed, NeedAdmin, Opened, Cancelled };
 
 struct Op {
     const wchar_t* title;
@@ -139,6 +141,8 @@ private:
     bool startPending_ = false, endPending_ = false, motion_ = true;
     LeafMotion::Run leaf_;
     bool hoverStop_ = false;
+    std::function<void()> final_;   // result held back until the leaf has had its minimum run
+    double finalAt_ = 0;
 
     D2D1_MATRIX_3X2_F CurrentTransform(Ui& ui) {
         // The host applies a page-transition transform; nest our own on top of it.
@@ -286,7 +290,7 @@ private:
         baseValid_ = false;
         Id id = MakeId("cl-hero");
         bool canStart = !running_ && AnySelected();
-        bool canStop = running_ && !cancel_.load();
+        bool canStop = running_ && !cancel_.load() && !final_ && !endPending_;
         bool enabled = canStart || canStop;
         float dx = ui.mx - cx, dy = ui.my - cy;
         bool hov = enabled && dx * dx + dy * dy <= R * R;
@@ -310,12 +314,15 @@ private:
         if (endPending_) {
             endPending_ = false;
             leaf_.Finish(end_ == End::Ok ? LeafMotion::End::Ok : end_ == End::Cancelled ? LeafMotion::End::Cancel : LeafMotion::End::Error, ui.time);
+            finalAt_ = motion_ ? leaf_.EndTime() : ui.time;
         }
+        if (final_ && ui.time >= finalAt_) { auto f = std::move(final_); final_ = nullptr; f(); }
         LeafMotion::Pose pose = motion_ ? leaf_.Step(ui.time) : LeafMotion::Pose{};
         bool busy = motion_ && leaf_.Busy(ui.time);
         float sinceEnd = (float)(ui.time - leaf_.EndTime());
         bool okPulse = motion_ && leaf_.Kind() == LeafMotion::End::Ok && sinceEnd > 0.75f && sinceEnd < 2.05f;
-        if (busy || okPulse) ui.KeepAnimating();
+        bool errPulse = motion_ && leaf_.Kind() == LeafMotion::End::Error && sinceEnd > 0.f && sinceEnd < 1.6f;
+        if (busy || okPulse || errPulse) ui.KeepAnimating();
 
         float s = (1.f + 0.025f * h - 0.04f * p);
         float r = R * s;
@@ -326,6 +333,11 @@ private:
         ui.g.RadialGlow(cx + r * 0.5f, cy + r * 0.4f, r * 1.2f, r * 1.1f, WithAlpha(ui.pal.accent2, (0.18f + 0.1f * h) * en));
         ui.g.StrokeEllipse(cx, cy, r + 12, r + 12, WithAlpha(ui.pal.text, 0.07f), 2.f);
         if (run > 0.01f && !motion_) ui.g.StrokeEllipse(cx, cy, r + 12, r + 12, WithAlpha(ui.pal.accent2, 0.6f * run), 2.5f);
+        if (errPulse) {   // error ring, once, in the error color
+            float e = std::clamp(sinceEnd / 1.6f, 0.f, 1.f);
+            float rr = r + 12 + 14 * Smoother(e);
+            ui.g.StrokeEllipse(cx, cy, rr, rr, WithAlpha(ui.pal.err, 0.6f * (1 - e)), 2.5f);
+        }
         if (okPulse) {   // success ring, once
             float e = std::clamp((sinceEnd - 0.75f) / 1.3f, 0.f, 1.f);
             float rr = r + 12 + 26 * Smoother(e);
@@ -406,6 +418,7 @@ private:
         case St::Running: pill = T(L"En curso"); pc = ui.pal.accent2; break;
         case St::Done: pill = T(L"Completado"); pc = ui.pal.ok; break;
         case St::Partial: pill = T(L"Con omisiones"); pc = ui.pal.warn; break;
+        case St::Errors: pill = T(L"Con errores"); pc = ui.pal.err; break;
         case St::Failed: pill = T(L"Error"); pc = ui.pal.err; break;
         case St::Opened: pill = T(L"Abierto"); pc = ui.pal.ok; break;
         case St::Cancelled: pill = T(L"Cancelado"); pc = ui.pal.textDim; break;
@@ -418,7 +431,7 @@ private:
         if (op.st == St::Running) l3 = op.stats.deleted ? StatsLine(op.stats, compact) : std::wstring(T(L"Analizando contenido..."));
         else if (needAdminAction) { l3 = T(op.st == St::NeedAdmin ? L"Omitido: requiere administrador." : L"Requiere administrador."); c3 = ui.pal.warn; }
         else if (op.detail) {
-            l3 = folder && (op.st == St::Done || op.st == St::Partial || (op.st == St::Cancelled && op.stats.deleted)) ? StatsLine(op.stats, compact) : Show(op.detail);
+            l3 = folder && (op.st == St::Done || op.st == St::Partial || op.st == St::Errors || (op.st == St::Cancelled && op.stats.deleted)) ? StatsLine(op.stats, compact) : Show(op.detail);
             l4 = Show(op.detail2);
             if (op.st == St::Failed) c4 = ui.pal.err;
         }
@@ -489,7 +502,7 @@ private:
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             uint64_t totalBytes = 0, totalFiles = 0, pendingBytes = 0;
             bool binCountUnknown = false;
-            bool allOk = true;
+            int errors = 0, worked = 0; bool omissions = false;   // real failures vs. skipped entries
             auto folder = [&](int i, const std::wstring& path, const wchar_t* phase) {
                 Host::Post([this, i, phase] { ops_[i].st = St::Running; phase_ = Lazy(phase); });
                 Cleaner::Stats st = Cleaner::CleanFolderContents(path, cancel_, [this, i](const Cleaner::Stats& s) {
@@ -503,7 +516,7 @@ private:
                     d = Lazy(st.rootError == ERROR_ACCESS_DENIED ? L"Acceso denegado a la carpeta." : L"No se pudo abrir la carpeta.");
                     if (st.rootError == ERROR_PATH_NOT_FOUND || st.rootError == ERROR_FILE_NOT_FOUND) d = Lazy(L"La carpeta no existe o no es una carpeta Temp válida.");
                 } else {
-                    res = cancel_ ? St::Cancelled : st.failed() ? St::Partial : St::Done;
+                    res = cancel_ ? St::Cancelled : st.otherFailed ? St::Errors : st.failed() ? St::Partial : St::Done;
                     d = [st] { return StatsLine(st); };
                     d2 = [st] {   // the system error text comes from Windows, in its own language
                         std::wstring t = FailLine(st);
@@ -511,12 +524,14 @@ private:
                         return t;
                     };
                 }
-                if (res != St::Done && res != St::Cancelled) allOk = false;
+                if (res == St::Failed || res == St::Errors) ++errors;
+                if (res != St::Failed) ++worked;
+                if (st.inUse || st.denied) omissions = true;
                 Host::Post([this, i, st, res, d, d2, note] { ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; ops_[i].note = note; });
             };
             if (sel0 && !cancel_) folder(0, p0, L"Eliminando archivos temporales del usuario...");
             if (sel1 && !cancel_) {
-                if (!admin) { allOk = false; Host::Post([this] { ops_[1].st = St::NeedAdmin; }); }
+                if (!admin) { omissions = true; Host::Post([this] { ops_[1].st = St::NeedAdmin; }); }
                 else folder(1, p1, L"Eliminando archivos temporales de Windows...");
             }
             if (sel2 && !cancel_) {
@@ -532,7 +547,7 @@ private:
                         d = Lazy(L"Papelera vaciada.");
                         d2 = [q = hex(b.queryHr)] { return Lang::Fmt(T(L"Windows no informó de su contenido ({0}): sin recuento."), { q }); };
                     } else {
-                        res = St::Failed; allOk = false;
+                        res = St::Failed;
                         d = Lazy(L"No se pudo consultar ni vaciar la papelera.");
                         d2 = [q = hex(b.queryHr), e = hex(b.hr)] { return Lang::Fmt(T(L"Consulta {0}  \x00B7  vaciado {1}"), { q, e }); };
                     }
@@ -542,18 +557,20 @@ private:
                     };
                     totalBytes += (uint64_t)b.bytes; totalFiles += (uint64_t)b.items;
                 } else {
-                    res = b.items ? St::Partial : St::Failed; allOk = false;
+                    res = b.items ? St::Errors : St::Failed;
                     d = b.items ? LazyText([items = (uint64_t)b.items] { return FormatCount(items) + T(L" elementos eliminados"); }) : Lazy(L"No se eliminó ningún elemento.");
                     d2 = [e = hex(b.hr)] { return Lang::Fmt(T(L"No se pudo vaciar por completo ({0})."), { e }); };
                     totalBytes += (uint64_t)std::max<int64_t>(0, b.bytes); totalFiles += (uint64_t)std::max<int64_t>(0, b.items);
                 }
+                if (res == St::Failed || res == St::Errors) ++errors;
+                if (res != St::Failed) ++worked;
                 Host::Post([this, res, d, d2] { ops_[2].st = res; ops_[2].detail = d; ops_[2].detail2 = d2; });
             }
             if (sel3 && !cancel_) {
                 Host::Post([this] { ops_[3].st = St::Running; phase_ = Lazy(L"Abriendo el Liberador de espacio..."); });
                 DWORD err = 0;
                 bool ok = Cleaner::LaunchCleanmgr(&err);
-                if (!ok) allOk = false;
+                if (!ok) ++errors; else ++worked;
                 Host::Post([this, ok, err] {
                     ops_[3].st = ok ? St::Opened : St::Failed;
                     ops_[3].detail = Lazy(ok ? L"Cleanmgr se ha abierto en su propia ventana." : L"No se pudo abrir Cleanmgr.");
@@ -561,22 +578,29 @@ private:
                 });
             }
             bool cancelled = cancel_.load();
-            Host::Post([this, totalBytes, totalFiles, pendingBytes, binCountUnknown, allOk, cancelled] {
+            Host::Post([this, totalBytes, totalFiles, pendingBytes, binCountUnknown, errors, worked, omissions, cancelled] {
                 for (auto& op : ops_) if (op.st == St::Waiting) { op.st = St::Cancelled; op.detail = Lazy(L"No se ejecutó: limpieza detenida."); }
-                running_ = false; finished_ = true; summaryOk_ = allOk;
-                end_ = cancelled ? End::Cancelled : allOk ? End::Ok : End::Issues;
+                // Completed (with or without omissions) -> success; partly or wholly failed -> error.
+                end_ = cancelled ? End::Cancelled : errors ? End::Issues : End::Ok;
                 endPending_ = true;
+                phase_ = Lazy(L"Finalizando limpieza...");
+                final_ = [this, totalBytes, totalFiles, pendingBytes, binCountUnknown, errors, worked, omissions, cancelled] {
+                running_ = false; finished_ = true; summaryOk_ = errors == 0;
+                bool allFailed = errors && !worked;
                 bool approx = pendingBytes || binCountUnknown;
                 uint64_t b = totalBytes + pendingBytes;
                 summary_ = [=] {
                     std::wstring t;
                     if (cancelled) t = std::wstring(T(L"Limpieza detenida")) + (b ? L"  \x00B7  " + Lang::Fmt(T(approx ? L"se liberaron aprox. {0}" : L"se liberaron {0}"), { FormatBytes(b) }) : std::wstring());
                     else if (b) t = Lang::Fmt(T(approx ? L"Se liberaron aprox. {0}" : L"Se liberaron {0}"), { FormatBytes(b) }) + L"  \x00B7  " + FormatCount(totalFiles) + T(L" elementos eliminados");
+                    else if (allFailed) t = T(L"No se pudo completar la limpieza");
                     else t = totalFiles ? FormatCount(totalFiles) + T(L" elementos eliminados") : std::wstring(T(binCountUnknown ? L"Limpieza terminada" : L"No había nada que eliminar"));
-                    if (!allOk) t += std::wstring(L"  \x00B7  ") + T(L"revisa los detalles");
+                    if (errors) t += std::wstring(L"  \x00B7  ") + T(L"revisa los detalles");
+                    else if (omissions && !cancelled) t += std::wstring(L"  \x00B7  ") + T(L"con omisiones");
                     return t;
                 };
                 Host::Announce(Show(summary_));
+                };
             });
             CoUninitialize();
         }).detach();

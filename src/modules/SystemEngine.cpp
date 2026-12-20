@@ -203,7 +203,8 @@ struct Sampler::Impl {
                 if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)) {
                     FILETIME c, e, k, u;
                     ProcPrev cur;
-                    if (GetProcessTimes(h, &c, &e, &k, &u)) { cur.create = Ft(c); cur.cpu = Ft(k) + Ft(u); }
+                    if (GetProcessTimes(h, &c, &e, &k, &u)) { cur.create = Ft(c); cur.cpu = Ft(k) + Ft(u); p.created = cur.create; }
+                    BOOL crit = FALSE; if (IsProcessCritical(h, &crit)) p.critical = crit != FALSE;
                     IO_COUNTERS io; if (GetProcessIoCounters(h, &io)) cur.io = io.ReadTransferCount + io.WriteTransferCount;
                     PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof(pm);
                     if (GetProcessMemoryInfo(h, (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm))) p.mem = pm.PrivateUsage;
@@ -227,6 +228,55 @@ struct Sampler::Impl {
         return s;
     }
 };
+
+namespace {
+// Core Windows processes: ending any of them crashes or locks the session, whatever flags they carry.
+bool CoreSystemName(const std::wstring& n) {
+    static const wchar_t* names[] = { L"System", L"Registry", L"Memory Compression", L"Secure System", L"smss.exe", L"csrss.exe",
+        L"wininit.exe", L"winlogon.exe", L"services.exe", L"lsass.exe", L"lsaiso.exe", L"svchost.exe", L"dwm.exe", L"fontdrvhost.exe",
+        L"LsaIso.exe", L"MsMpEng.exe", L"MpDefenderCoreService.exe", L"NisSrv.exe", L"SecurityHealthService.exe", L"sgrmbroker.exe" };
+    for (auto* x : names) if (_wcsicmp(n.c_str(), x) == 0) return true;
+    return false;
+}
+std::wstring BaseName(const std::wstring& path) { size_t k = path.find_last_of(L"\\/"); return k == std::wstring::npos ? path : path.substr(k + 1); }
+}
+
+const wchar_t* EndBlockReason(const Proc& p) {
+    if (p.pid <= 4) return L"Proceso del núcleo de Windows: no se puede finalizar.";
+    if (p.pid == GetCurrentProcessId()) return L"Es Leaf Core: ciérralo desde su ventana.";
+    if (p.critical) return L"Windows lo marca como proceso crítico: finalizarlo detendría el sistema.";
+    if (CoreSystemName(p.name)) return L"Proceso esencial de Windows: Leaf Core no lo finaliza.";
+    if (!p.created) return L"Windows protege este proceso: no se puede consultar ni finalizar.";
+    return nullptr;
+}
+
+DWORD EndProcess(DWORD pid, uint64_t created) {
+    if (pid <= 4 || pid == GetCurrentProcessId() || !created) return ERROR_PROCESS_IS_PROTECTED;
+    HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+    if (!h) {
+        DWORD e = GetLastError();
+        if (e == ERROR_INVALID_PARAMETER) return ERROR_NOT_FOUND;   // no such process any more
+        if (e == ERROR_ACCESS_DENIED) {   // still there? say "protected" only if it cannot even be queried
+            HANDLE q = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            if (!q) return ERROR_PROCESS_IS_PROTECTED;
+            CloseHandle(q);
+        }
+        return e;
+    }
+    // Re-check everything here: this also runs in the elevated helper started for this one operation.
+    DWORD r = 0;
+    FILETIME c, x, k, u;
+    wchar_t path[MAX_PATH * 2]; DWORD n = ARRAYSIZE(path);
+    BOOL crit = FALSE;
+    if (!GetProcessTimes(h, &c, &x, &k, &u) || Ft(c) != created) r = ERROR_NOT_FOUND;   // the PID now belongs to another process
+    else if (WaitForSingleObject(h, 0) == WAIT_OBJECT_0) r = ERROR_NOT_FOUND;            // already ended
+    else if (!IsProcessCritical(h, &crit) || crit) r = ERROR_PROCESS_IS_PROTECTED;
+    else if (!QueryFullProcessImageNameW(h, 0, path, &n) || CoreSystemName(BaseName(path))) r = ERROR_PROCESS_IS_PROTECTED;
+    else if (!TerminateProcess(h, 1)) r = GetLastError();
+    else WaitForSingleObject(h, 3000);
+    CloseHandle(h);
+    return r;
+}
 
 Sampler::Sampler() : p_(new Impl) {}
 Sampler::~Sampler() { delete p_; }

@@ -38,9 +38,12 @@ const wchar_t* ImpactText(Startup::Impact i) {
 
 class MonitorPage : public Page {
 public:
-    bool Busy() const override { return toggling_; }
-    const wchar_t* BusyText() const override { return L"Cambio en el inicio de Windows"; }
-    bool OnEscape() override { if (confirm_ < 0) return false; confirm_ = -1; return true; }
+    bool Busy() const override { return toggling_ || ending_; }
+    const wchar_t* BusyText() const override { return ending_ ? L"Finalización de un proceso" : L"Cambio en el inicio de Windows"; }
+    bool OnEscape() override {
+        if (endAsk_.pid) { endAsk_ = {}; return true; }
+        if (confirm_ < 0) return false; confirm_ = -1; return true;
+    }
     void OnShow() override {
         shown_ = true;
         if (view_ == View::System) StartSampling();
@@ -51,7 +54,7 @@ public:
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
-        const bool live = confirm_ < 0;
+        const bool live = confirm_ < 0 && !endAsk_.pid;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
         ui.g.Text(T(L"Monitor"), { a.x, a.y, a.w - 80, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         std::wstring sub = Subtitle();
@@ -61,7 +64,7 @@ public:
         std::vector<Ui::SegItem> views = { { T(L"Monitor del sistema"), Glyph::Monitor }, { T(L"Inicio de Windows"), Glyph::Power } };
         int v = ui.Segmented(MakeId("mo-view"), a.x, a.y + 70, 36, views, (int)view_, live);
         if (v >= 0 && v != (int)view_) {
-            view_ = (View)v;
+            view_ = (View)v; info_ = nullptr;
             if (view_ == View::System) StartSampling(); else { StopSampling(); if (!loaded_ && !loading_) Load(); }
         }
         RectF b{ a.x, a.y + 50, a.w, a.h - 50 };   // content under the view selector
@@ -69,8 +72,9 @@ public:
             if (ui.IconButton(MakeId("mo-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !toggling_, T(L"Actualizar lista")))
                 Load();
             DrawStartup(ui, b, live);
-        } else DrawSystem(ui, b);
+        } else DrawSystem(ui, b, live);
         if (confirm_ >= 0) DrawConfirm(ui, area);
+        if (endAsk_.pid) DrawEndConfirm(ui, area);
     }
 
 private:
@@ -101,6 +105,12 @@ private:
     int listSeq_ = 0;
     int confirm_ = -1;
     std::wstring busyKey_;
+    struct EndAsk { DWORD pid = 0; uint64_t created = 0, mem = 0; std::wstring name, path; } endAsk_;   // process awaiting confirmation
+    bool ending_ = false;
+    Id tipId_ = 0;                    // Impact bubble of the hovered row, drawn above the list
+    RectF tipAnchor_{};
+    std::wstring tipText_;
+    bool tipShow_ = false;
 
     void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; Host::Announce(Show(info_)); }
 
@@ -224,7 +234,7 @@ private:
         ui.AccHelp(l1 + L". " + l2);
     }
 
-    void DrawSystem(Ui& ui, const RectF& a) {
+    void DrawSystem(Ui& ui, const RectF& a, bool live) {
         if (!haveSample_) {
             ui.Spinner(a.x + 12, a.y + 80, 8, ui.pal.accent, 2.f);
             ui.g.Text(T(L"Leyendo los datos del sistema..."), { a.x + 30, a.y + 68, 400, 24 }, 13.f, ui.pal.textDim);
@@ -277,10 +287,12 @@ private:
             for (auto& d : s.disks) per += Lang::Fmt(T(L"Disco {0}: {1} activo"), { d.name, Pct(d.active) }) + L". ";
             ui.AccHelp(per);
         }
-        DrawProcs(ui, { a.x, top + (cols == 4 ? 1 : 2) * (chh + gap) + 2, a.w, a.b() - (top + (cols == 4 ? 1 : 2) * (chh + gap) + 2) });
+        float py = top + (cols == 4 ? 1 : 2) * (chh + gap) + 2;
+        if (InfoBar(ui, { a.x, py, a.w, 40 }, live)) py += 48;
+        DrawProcs(ui, { a.x, py, a.w, a.b() - py }, live);
     }
 
-    void DrawProcs(Ui& ui, const RectF& r) {
+    void DrawProcs(Ui& ui, const RectF& r, bool live) {
         if (r.h < 80) return;
         const SysMon::Sample& s = cur_;
         std::vector<const SysMon::Proc*> ps;
@@ -294,8 +306,9 @@ private:
             return _wcsicmp(x->name.c_str(), y->name.c_str()) < 0;
         });
         // Header: click to sort, again to reverse.
-        const float colW = std::min(120.f, r.w * 0.13f);
-        float xs[5] = { r.x + 14, r.r() - 14 - 4 * colW, r.r() - 14 - 3 * colW, r.r() - 14 - 2 * colW, r.r() - 14 - colW };
+        const float colW = std::min(120.f, r.w * 0.13f), endW = 40;   // last column: "Finalizar"
+        const float rr = r.r() - endW;
+        float xs[5] = { r.x + 14, rr - 14 - 4 * colW, rr - 14 - 3 * colW, rr - 14 - 2 * colW, rr - 14 - colW };
         const wchar_t* heads[5] = { L"Proceso", L"CPU", L"Memoria", L"E/S", L"GPU" };
         for (int i = 0; i < 5; ++i) {
             RectF hr{ xs[i], r.y, i == 0 ? xs[1] - xs[0] - 8 : colW - 8, 28 };
@@ -323,6 +336,8 @@ private:
         pscroll_ = std::clamp(pscroll_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("mo-pscroll"), pscroll_, 16.f);
         ui.g.PushClip(list);
+        ui.SetHitClip(list);
+        tipShow_ = false;
         size_t first = (size_t)std::max(0.f, scroll / rh), last = std::min(ps.size(), first + (size_t)(list.h / rh) + 2);
         for (size_t i = first; i < last; ++i) {
             const SysMon::Proc& p = *ps[i];
@@ -334,8 +349,31 @@ private:
             ui.g.Text(FormatBytes(p.mem), { xs[2], y, colW - 8, rh }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
             ui.g.Text(p.ioBps >= 1 ? Rate(p.ioBps) : L"0", { xs[3], y, colW - 8, rh }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
             ui.g.Text(p.gpu >= 0 ? Pct(p.gpu) : L"\x2014", { xs[4], y, colW - 8, rh }, 12.f, hot(p.gpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
+            // End task: always a manual action with confirmation; refused for Windows' own processes.
+            const wchar_t* block = SysMon::EndBlockReason(p);
+            RectF eb{ list.r() - endW + 6, y + 2, rh - 4, rh - 4 };
+            Id eid = MakeId("mo-end", (uint64_t)p.pid * 1000003u + p.created);
+            if (ui.IconButton(eid, eb, Glyph::Close, block ? WithAlpha(ui.pal.textFaint, 0.5f) : ui.pal.textDim, live && !ending_ && !block, Lang::Fmt(T(L"Finalizar {0}"), { p.name })))
+                AskEnd(ui, p);
+            if (block) ui.AccHelp(T(block));
+            if (block && live && ui.Hover(eb)) { tipId_ = MakeId("mo-end-tip", (uint64_t)p.pid * 1000003u + p.created); tipAnchor_ = eb; tipText_ = T(block); tipShow_ = true; }
         }
+        // Rows out of view still offer the action to the keyboard and Narrator (nothing drawn).
+        for (size_t i = 0; i < ps.size(); ++i) {
+            if (i >= first && i < last) continue;
+            const SysMon::Proc& p = *ps[i];
+            const wchar_t* block = SysMon::EndBlockReason(p);
+            Id eid = MakeId("mo-end", (uint64_t)p.pid * 1000003u + p.created);
+            bool en = live && !ending_ && !block;
+            AccNode& n = ui.AccAdd(eid, AccRole::Button, Lang::Fmt(T(L"Finalizar {0}"), { p.name }), { list.r() - endW + 6, list.y + i * rh - scroll, rh - 4, rh - 4 }, en);
+            n.offscreen = true;
+            if (block) n.help = T(block);
+            ui.Focusable(eid, n.rect);
+            if (en && ui.FocusActivated(eid)) AskEnd(ui, p);
+        }
+        ui.ClearHitClip();
         ui.g.PopClip();
+        if (tipId_) ui.SideTip(tipId_, tipAnchor_, tipText_, tipShow_);
         // Narrator: the ten busiest processes of the current order.
         for (size_t i = 0; i < std::min<size_t>(10, ps.size()); ++i) {
             const SysMon::Proc& p = *ps[i];
@@ -360,21 +398,7 @@ private:
         if (f >= 0 && f != (int)filter_) { filter_ = (SFilter)f; Refilter(); }
 
         float listTop = (oneRow ? ty : ty + bh + 8) + bh + 14;
-        std::wstring info = Show(info_);
-        if (!info.empty()) {
-            float t = ui.Anim(MakeId("mo-info", infoSeq_), 1.f, 8.f);
-            RectF b{ a.x, listTop, a.w, 40 };
-            float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
-            D2D1_COLOR_F c = infoWarn_ ? ui.pal.warn : ui.pal.ok;
-            ui.g.FillRound(b, 10, WithAlpha(c, 0.10f));
-            ui.g.StrokeRound(b, 10, WithAlpha(c, 0.30f));
-            ui.g.Icon(infoWarn_ ? Glyph::Warning : Glyph::Check, { b.x + 10, b.y, 26, b.h }, 14.f, c);
-            ui.g.Text(info, { b.x + 42, b.y, b.w - 90, b.h }, 13.f, ui.pal.text);
-            ui.AccText(MakeId("mo-info-t"), b, info);
-            if (ui.IconButton(MakeId("mo-info-x"), { b.r() - 36, b.y + 6, 28, 28 }, Glyph::Close, ui.pal.textDim, live, T(L"Cerrar aviso"))) info_ = nullptr;
-            ui.g.SetOpacity(o);
-            listTop += 50;
-        }
+        if (InfoBar(ui, { a.x, listTop, a.w, 40 }, live)) listTop += 50;
         RectF list{ a.x, listTop, a.w, a.b() - listTop };
         if (loading_ && items_.empty()) {
             ui.Spinner(list.x + 12, list.y + 14, 8, ui.pal.accent, 2.f);
@@ -397,6 +421,7 @@ private:
         ui.SetHitClip(list);
         Id focusBefore = ui.Focused();
         float focusRow = -1;
+        tipShow_ = false;
         for (size_t k = 0; k < rows_.size(); ++k) {
             float y = list.y + k * (rh + gap) - scroll;
             float e = ui.Anim(MakeId("mo-row-in", (uint64_t)listSeq_ * 65536 + k), 1.f, std::max(4.f, 12.f - k * 0.6f));
@@ -418,6 +443,24 @@ private:
             float th = std::max(30.f, list.h * list.h / content);
             ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
         }
+        if (tipId_) ui.SideTip(tipId_, tipAnchor_, tipText_, tipShow_ && live);
+    }
+
+    // Result of the last action (startup change or process end); true when shown.
+    bool InfoBar(Ui& ui, const RectF& b, bool live) {
+        std::wstring info = Show(info_);
+        if (info.empty()) return false;
+        float t = ui.Anim(MakeId("mo-info", infoSeq_), 1.f, 8.f);
+        float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
+        D2D1_COLOR_F c = infoWarn_ ? ui.pal.warn : ui.pal.ok;
+        ui.g.FillRound(b, 10, WithAlpha(c, 0.10f));
+        ui.g.StrokeRound(b, 10, WithAlpha(c, 0.30f));
+        ui.g.Icon(infoWarn_ ? Glyph::Warning : Glyph::Check, { b.x + 10, b.y, 26, b.h }, 14.f, c);
+        ui.g.Text(info, { b.x + 42, b.y, b.w - 90, b.h }, 13.f, ui.pal.text);
+        ui.AccText(MakeId("mo-info-t"), b, info);
+        if (ui.IconButton(MakeId("mo-info-x"), { b.r() - 36, b.y + 6, 28, 28 }, Glyph::Close, ui.pal.textDim, live, T(L"Cerrar aviso"))) info_ = nullptr;
+        ui.g.SetOpacity(o);
+        return true;
     }
 
     std::wstring Details(const Entry& e) const {
@@ -443,26 +486,22 @@ private:
         ui.AccText(id + 1, { r.x, r.y, r.w * 0.4f, r.h }, name);
         ui.AccHelp(Details(e));
 
-        // Actions: Ubicación, Activar/Desactivar.
-        const wchar_t* lTog = T(e.enabled ? L"Desactivar" : L"Activar");
+        // Actions: Ubicación, then the on/off switch (it always shows the real state).
         float wLoc = ui.g.MeasureText(T(L"Ubicación"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
-        float wTog = std::max(ui.g.MeasureText(T(L"Desactivar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), ui.g.MeasureText(T(L"Activar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 50;
-        bool labels = r.w - (wLoc + wTog + 8) - 14 >= 500;
-        float actW = labels ? wLoc + wTog + 8 : 34 * 2 + 4;
+        const float swW = 46, swH = 26;
+        bool labels = r.w - (wLoc + swW + 16) - 14 >= 500;
+        float actW = (labels ? wLoc : 34.f) + 16 + swW;
         float ax0 = r.r() - 14 - actW, by = r.y + r.h / 2 - (labels ? 16.f : 17.f);
         bool canTog = !e.readOnly && live && !toggling_;
         std::wstring locName = Lang::Fmt(T(L"Abrir la ubicación de {0}"), { name });
-        std::wstring togName = Lang::Fmt(T(e.enabled ? L"Desactivar {0}" : L"Activar {0}"), { name });
-        bool cLoc, cTog;
+        bool cLoc;
         if (labels) {
             cLoc = ui.Button(id + 10, { ax0, by, wLoc, 32 }, T(L"Ubicación"), BtnStyle::Secondary, e.exists && live, Glyph::OpenFolder);
             ui.acc.back().name = locName;
-            cTog = ui.Button(id + 13, { ax0 + wLoc + 8, by, wTog, 32 }, lTog, BtnStyle::Secondary, canTog, Glyph::Power);
-            ui.acc.back().name = togName;
-        } else {
-            cLoc = ui.IconButton(id + 10, { ax0, by, 34, 34 }, Glyph::OpenFolder, ui.pal.textDim, e.exists && live, locName);
-            cTog = ui.IconButton(id + 13, { ax0 + 38, by, 34, 34 }, Glyph::Power, e.enabled ? ui.pal.accent : ui.pal.textDim, canTog, togName);
-        }
+        } else cLoc = ui.IconButton(id + 10, { ax0, by, 34, 34 }, Glyph::OpenFolder, ui.pal.textDim, e.exists && live, locName);
+        bool cTog = ui.Switch(id + 13, { r.r() - 14 - swW, r.y + (r.h - swH) / 2, swW, swH }, e.enabled, canTog,
+                              Lang::Fmt(T(L"Iniciar {0} con Windows"), { name }));
+        ui.AccHelp(T(e.enabled ? L"Activado: se abre al iniciar sesión." : L"Desactivado: no se abre al iniciar sesión."));
         if (e.readOnly) ui.AccHelp(T(L"Las entradas de una sola vez se ejecutan en el próximo inicio y se borran solas: no se pueden desactivar."));
         if (cLoc) {
             std::wstring args = L"/select,\"" + e.target + L"\"";
@@ -488,8 +527,10 @@ private:
         D2D1_COLOR_F ic = e.impact == Startup::Impact::High ? ui.pal.err : e.impact == Startup::Impact::Medium ? ui.pal.warn : ui.pal.textDim;
         ui.g.Text(T(ImpactText(e.impact)), { xImp, r.y + 13, impW, 20 }, 12.5f, ic, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.g.Text(T(L"Impacto"), { xImp, r.y + 35, impW, 18 }, 11.f, ui.pal.textFaint);
-        if (hov && e.delayMs && ui.Hover({ xImp, r.y, impW, r.h }))
-            ui.Tooltip(id + 6, { xImp, r.y + 10, impW, 46 }, Lang::Fmt(T(L"Windows midió un retraso de hasta {0} ms en el arranque por este programa."), { std::to_wstring(e.delayMs) }), false, true);
+        if (hov && e.delayMs && ui.Hover({ xImp, r.y, impW, r.h })) {   // drawn after the list, outside its clip
+            tipId_ = id + 6; tipAnchor_ = { xImp - 6, r.y + 8, std::min(impW, ui.g.MeasureText(T(L"Impacto"), 11.f) + 30), r.h - 16 }; tipShow_ = true;
+            tipText_ = Lang::Fmt(T(L"Windows midió un retraso de hasta {0} ms en el arranque por este programa."), { std::to_wstring(e.delayMs) });
+        }
 
         std::wstring tag; D2D1_COLOR_F tc = ui.pal.textFaint;
         if (busyRow) { tag = T(L"Aplicando"); tc = ui.pal.accent2; }
@@ -532,6 +573,91 @@ private:
         if (ui.Button(MakeId("mo-cf-no"), no, T(L"Cancelar"), BtnStyle::Secondary, true, 0)) confirm_ = -1;
         else if (ui.Button(MakeId("mo-cf-yes"), yes, T(L"Desactivar"), BtnStyle::Danger, true, Glyph::Power)) { size_t i = (size_t)confirm_; confirm_ = -1; Toggle(i, false); }
         ui.g.SetOpacity(o);
+    }
+
+    void AskEnd(Ui& ui, const SysMon::Proc& p) {
+        endAsk_ = { p.pid, p.created, p.mem, p.name, ImagePath(p.pid) };
+        ui.AnimSet(MakeId("mo-end-in"), 0.f); ui.SetFocus(MakeId("mo-end-no"), true);
+    }
+
+    static std::wstring ImagePath(DWORD pid) {
+        std::wstring r;
+        if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+            wchar_t b[MAX_PATH * 2]; DWORD n = ARRAYSIZE(b);
+            if (QueryFullProcessImageNameW(h, 0, b, &n)) r.assign(b, n);
+            CloseHandle(h);
+        }
+        return r;
+    }
+
+    void DrawEndConfirm(Ui& ui, const RectF& area) {
+        const EndAsk& e = endAsk_;
+        float t = ui.Anim(MakeId("mo-end-in"), 1.f, 12.f);
+        ui.g.FillRound(area, 0, WithAlpha(Rgba(0x000000), 0.45f * t));
+        float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
+        float cw = std::min(520.f, area.w - 48), chh = 250;
+        RectF c{ area.x + (area.w - cw) / 2, area.y + (area.h - chh) / 2 + 12 * (1 - t), cw, chh };
+        ui.g.SoftShadow(c, 16, Rgba(0x000000, 0.35f), 24.f);
+        D2D1_COLOR_F solid = ui.pal.baseOpaque; solid.a = 1.f;
+        ui.g.FillRound(c, 16, solid);
+        ui.g.FillRound(c, 16, ui.pal.surfaceHi);
+        ui.g.StrokeRound(c, 16, ui.pal.stroke);
+        ui.g.FillEllipse(c.x + 44, c.y + 46, 20, 20, WithAlpha(ui.pal.err, 0.14f));
+        ui.g.Icon(Glyph::Close, { c.x + 24, c.y + 26, 40, 40 }, 15.f, ui.pal.err);
+        std::wstring title = Lang::Fmt(T(L"¿Finalizar {0}?"), { e.name });
+        std::wstring sub = Lang::Fmt(T(L"PID {0}  \x00B7  {1} de memoria"), { std::to_wstring(e.pid), FormatBytes(e.mem) });
+        std::wstring path = e.path.empty() ? std::wstring(T(L"Ubicación no disponible")) : e.path;
+        ui.g.Text(title, { c.x + 78, c.y + 22, c.w - 100, 24 }, 16.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(sub, { c.x + 78, c.y + 48, c.w - 100, 18 }, 12.5f, ui.pal.textFaint);
+        ui.g.SetMono(true);
+        ui.g.Text(path, { c.x + 24, c.y + 84, c.w - 48, 34 }, 11.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        ui.g.SetMono(false);
+        std::wstring body = T(L"El programa se cerrará de inmediato, sin guardar: se perderá el trabajo no guardado en él.");
+        ui.g.Text(body, { c.x + 24, c.y + 124, c.w - 48, 50 }, 13.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        ui.AccText(MakeId("mo-end-t"), c, title);
+        ui.AccHelp(sub + L". " + path + L". " + body);
+        float bw = std::max(ui.g.MeasureText(T(L"Cancelar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), ui.g.MeasureText(T(L"Finalizar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 52;
+        RectF yes{ c.r() - 24 - bw, c.b() - 60, bw, 38 }, no{ yes.x - 10 - bw, yes.y, bw, 38 };
+        if (ui.Button(MakeId("mo-end-no"), no, T(L"Cancelar"), BtnStyle::Secondary, true, 0)) endAsk_ = {};
+        else if (ui.Button(MakeId("mo-end-yes"), yes, T(L"Finalizar"), BtnStyle::Danger, true, Glyph::Close)) { EndAsk x = endAsk_; endAsk_ = {}; End(x); }
+        ui.g.SetOpacity(o);
+    }
+
+    // Runs EndProcess; if Windows denies it and Leaf Core is not elevated, asks for elevation for
+    // this one operation (a hidden copy of Leaf Core that only ends that process and exits).
+    void End(EndAsk x) {
+        if (ending_) return;
+        ending_ = true; info_ = nullptr;
+        std::thread([this, x] {
+            DWORD r = SysMon::EndProcess(x.pid, x.created);
+            bool elevated = false;
+            if (r == ERROR_ACCESS_DENIED && !Host::IsAdmin()) {
+                wchar_t self[MAX_PATH * 2]; DWORD n = GetModuleFileNameW(nullptr, self, ARRAYSIZE(self));
+                std::wstring args = L"--end-process=" + std::to_wstring(x.pid) + L":" + std::to_wstring(x.created);
+                SHELLEXECUTEINFOW sei{ sizeof(sei) };
+                sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+                sei.lpVerb = L"runas"; sei.lpFile = self; sei.lpParameters = args.c_str(); sei.nShow = SW_HIDE;
+                if (n && n < ARRAYSIZE(self) && ShellExecuteExW(&sei) && sei.hProcess) {
+                    elevated = true;
+                    DWORD code = ERROR_TIMEOUT;
+                    if (WaitForSingleObject(sei.hProcess, 15000) == WAIT_OBJECT_0) GetExitCodeProcess(sei.hProcess, &code);
+                    CloseHandle(sei.hProcess);
+                    r = code;
+                } else if (GetLastError() == ERROR_CANCELLED) r = ERROR_CANCELLED;
+            }
+            Host::Post([this, x, r, elevated] {
+                ending_ = false;
+                std::wstring n = x.name;
+                if (r == 0) {
+                    std::erase_if(cur_.procs, [&](const SysMon::Proc& p) { return p.pid == x.pid; });
+                    Info([n] { return Lang::Fmt(T(L"{0} se ha finalizado."), { n }); }, false);
+                } else if (r == ERROR_NOT_FOUND) Info([n] { return Lang::Fmt(T(L"{0} ya se había cerrado."), { n }); }, false);
+                else if (r == ERROR_CANCELLED) Info([n] { return Lang::Fmt(T(L"No se finalizó {0}: no se concedieron permisos de administrador."), { n }); }, true);
+                else if (r == ERROR_PROCESS_IS_PROTECTED) Info([n] { return Lang::Fmt(T(L"Windows protege {0}: no se puede finalizar."), { n }); }, true);
+                else if (r == ERROR_ACCESS_DENIED) Info([n, elevated] { return Lang::Fmt(T(elevated ? L"Windows denegó el acceso a {0}, incluso como administrador." : L"Windows denegó el acceso a {0}."), { n }); }, true);
+                else Info([n, r] { return Lang::Fmt(T(L"No se pudo finalizar {0} (error {1})."), { n, std::to_wstring(r) }); }, true);
+            });
+        }).detach();
     }
 
     void Toggle(size_t i, bool enable) {

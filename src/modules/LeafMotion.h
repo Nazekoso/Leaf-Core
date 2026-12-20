@@ -60,10 +60,13 @@ public:
     float Clock() const { return clock_; }
     const Particle* Particles() const { return parts_; }
 
-    // A very short successful run still lets the leaf release before the exit turn.
+    // Guaranteed minimum run: a result that arrives early waits until the leaf has lifted, let go
+    // and glided at least kMinRun seconds; the glide itself is the loop (it never repeats or jumps),
+    // so a long run simply keeps gliding. Only the user's stop ends it at once.
+    static constexpr float kMinRun = 2.8f;
     void Finish(End kind, double now) {
         if (!Running()) return;
-        endT_ = kind == End::Ok && clock_ < 1.5f ? now + (1.5 - clock_) : now;
+        endT_ = kind != End::Cancel && clock_ < kMinRun ? now + (kMinRun - clock_) : now;
         end_ = kind;
     }
 
@@ -92,7 +95,12 @@ public:
             return p;
         }
         float r = end_ == End::Cancel ? Smoother((u - 0.45f) / 1.25f) : Smoother(u / 1.4f);
-        return { p.psi * (1 - r), p.roll * (1 - r), p.pitch * (1 - r), p.s + (1 - p.s) * r, 1 };
+        Pose q{ p.psi * (1 - r), p.roll * (1 - r), p.pitch * (1 - r), p.s + (1 - p.s) * r, 1 };
+        if (end_ == End::Error) {   // error: settles while giving a short, damped "no" shake
+            float k = Clamp01(u / 1.1f);
+            q.psi += 10 * std::sin(u * 6.2831853f * 2.6f) * std::sin(3.14159265f * k) * (1 - k);
+        }
+        return q;
     }
 
     // Weight of the seasonal particles: they appear once the leaf has let go and fade at the end.

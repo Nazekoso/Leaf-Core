@@ -292,6 +292,30 @@ static void TestStartup() {
 }
 
 // Monitor del sistema: instance parsing, Task Manager's GPU rule, and two real samples (read-only).
+static void TestEndProcess() {
+    SysMon::Proc sv; sv.pid = 900; sv.name = L"svchost.exe"; sv.created = 1;
+    CHECK(SysMon::EndBlockReason(sv) != nullptr);
+    SysMon::Proc self; self.pid = GetCurrentProcessId(); self.name = L"x.exe"; self.created = 1;
+    CHECK(SysMon::EndBlockReason(self) != nullptr);
+    SysMon::Proc nq; nq.pid = 999; nq.name = L"x.exe";   // could not be queried
+    CHECK(SysMon::EndBlockReason(nq) != nullptr);
+    CHECK(SysMon::EndProcess(4, 1) == ERROR_PROCESS_IS_PROTECTED);
+    // A child of our own: a wrong creation time is refused (PID reuse), the right one ends it.
+    wchar_t cmd[] = L"ping.exe -n 60 127.0.0.1";
+    STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{};
+    CHECK(CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+    FILETIME c, e, k, u; GetProcessTimes(pi.hProcess, &c, &e, &k, &u);
+    uint64_t created = ((uint64_t)c.dwHighDateTime << 32) | c.dwLowDateTime;
+    SysMon::Proc ch; ch.pid = pi.dwProcessId; ch.name = L"PING.EXE"; ch.created = created;
+    CHECK(SysMon::EndBlockReason(ch) == nullptr);
+    CHECK(SysMon::EndProcess(pi.dwProcessId, created + 1) == ERROR_NOT_FOUND);
+    CHECK(WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT);
+    CHECK(SysMon::EndProcess(pi.dwProcessId, created) == 0);
+    CHECK(WaitForSingleObject(pi.hProcess, 2000) == WAIT_OBJECT_0);
+    CHECK(SysMon::EndProcess(pi.dwProcessId, created) == ERROR_NOT_FOUND);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+}
+
 static void TestSysMon() {
     wprintf(L"[sysmon]\n");
     DWORD pid = 0; std::wstring t, l;
@@ -376,10 +400,24 @@ static void TestLeafMotion() {
     CHECK(!r.Running() && r.Busy(3.5));
     LeafMotion::Pose p{};
     bool finite = true;
-    for (double t = 3.0; t < 6.0; t += 1 / 60.0) { p = r.Step(t); finite = finite && std::isfinite(p.psi) && std::isfinite(p.s) && std::isfinite(p.roll); }
+    for (double t = 3.0; t < 7.0; t += 1 / 60.0) { p = r.Step(t); finite = finite && std::isfinite(p.psi) && std::isfinite(p.s) && std::isfinite(p.roll); }
     CHECK(finite);
-    CHECK(!r.Busy(6.0));
+    CHECK(!r.Busy(7.0));
     CHECK(std::fabs(p.s - 1) < 0.05f && p.a > 0.95f);   // a fresh leaf at rest after the exit
+    // A result that arrives at once still gets the minimum run; an error too; a stop does not.
+    for (LeafMotion::End k : { LeafMotion::End::Ok, LeafMotion::End::Error }) {
+        LeafMotion::Run q(10.0, 3);
+        q.Step(10.0); q.Step(10.02);
+        q.Finish(k, 10.02);
+        CHECK(q.EndTime() >= 10.0 + LeafMotion::Run::kMinRun - 0.05);
+        // The pose stays continuous across the hand-over from the glide (loop) to the result.
+        LeafMotion::Pose a{}, b{}; double t = 10.04;
+        for (; t < q.EndTime() - 0.5 / 60; t += 1 / 60.0) a = q.Step(t);
+        b = q.Step(t + 2 / 60.0);
+        CHECK(std::fabs(b.roll - a.roll) < 15.f && std::fabs(b.psi - a.psi) < 8.f && std::fabs(b.s - a.s) < 0.05f);
+    }
+    LeafMotion::Run c(20.0, 5); c.Step(20.0); c.Finish(LeafMotion::End::Cancel, 20.02);
+    CHECK(c.EndTime() == 20.02);
 }
 
 int wmain() {
@@ -397,6 +435,7 @@ int wmain() {
     TestAppsHelpers(box);
     TestStartup();
     TestSysMon();
+    TestEndProcess();
     TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

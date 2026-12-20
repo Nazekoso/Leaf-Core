@@ -27,6 +27,31 @@ Limpieza|Cleanup|Nettoyage|Bereinigung
 Elimina archivos temporales y libera espacio en disco.|Deletes temporary files and frees disk space.|Supprime les fichiers temporaires et libère de l'espace disque.|Löscht temporäre Dateien und gibt Speicherplatz frei.
 Pulsa la hoja para detener la limpieza|Press the leaf to stop the cleanup|Appuyez sur la feuille pour arrêter le nettoyage|Auf das Blatt drücken, um die Bereinigung zu stoppen
 Selecciona al menos una opción para limpiar.|Select at least one option to clean.|Sélectionnez au moins une option à nettoyer.|Wähle mindestens eine Option zum Bereinigen.
+Finalizando limpieza...|Finishing cleanup...|Finalisation du nettoyage...|Bereinigung wird abgeschlossen...
+No se pudo completar la limpieza|The cleanup could not be completed|Le nettoyage n'a pas pu être effectué|Die Bereinigung konnte nicht abgeschlossen werden
+con omisiones|with skips|avec omissions|mit Auslassungen
+Finalizar {0}|End {0}|Arrêter {0}|{0} beenden
+Iniciar {0} con Windows|Start {0} with Windows|Lancer {0} avec Windows|{0} mit Windows starten
+Activado: se abre al iniciar sesión.|On: opens when you sign in.|Activé : s'ouvre à l'ouverture de session.|Ein: wird bei der Anmeldung geöffnet.
+Desactivado: no se abre al iniciar sesión.|Off: does not open when you sign in.|Désactivé : ne s'ouvre pas à l'ouverture de session.|Aus: wird bei der Anmeldung nicht geöffnet.
+¿Finalizar {0}?|End {0}?|Arrêter {0} ?|{0} beenden?
+PID {0}  \x00B7  {1} de memoria|PID {0}  \x00B7  {1} of memory|PID {0}  \x00B7  {1} de mémoire|PID {0}  \x00B7  {1} Arbeitsspeicher
+Ubicación no disponible|Location not available|Emplacement non disponible|Speicherort nicht verfügbar
+El programa se cerrará de inmediato, sin guardar: se perderá el trabajo no guardado en él.|The program will close at once without saving: any unsaved work in it will be lost.|Le programme se fermera immédiatement sans enregistrer : tout travail non enregistré sera perdu.|Das Programm wird sofort ohne Speichern geschlossen: nicht gespeicherte Arbeit darin geht verloren.
+Finalizar|End task|Arrêter|Beenden
+{0} se ha finalizado.|{0} has been ended.|{0} a été arrêté.|{0} wurde beendet.
+{0} ya se había cerrado.|{0} had already closed.|{0} était déjà fermé.|{0} war bereits geschlossen.
+No se finalizó {0}: no se concedieron permisos de administrador.|{0} was not ended: administrator permission was not granted.|{0} n'a pas été arrêté : l'autorisation administrateur n'a pas été accordée.|{0} wurde nicht beendet: Administratorrechte wurden nicht erteilt.
+Windows protege {0}: no se puede finalizar.|Windows protects {0}: it cannot be ended.|Windows protège {0} : impossible de l'arrêter.|Windows schützt {0}: kann nicht beendet werden.
+Windows denegó el acceso a {0}, incluso como administrador.|Windows denied access to {0}, even as administrator.|Windows a refusé l'accès à {0}, même en tant qu'administrateur.|Windows hat den Zugriff auf {0} verweigert, auch als Administrator.
+Windows denegó el acceso a {0}.|Windows denied access to {0}.|Windows a refusé l'accès à {0}.|Windows hat den Zugriff auf {0} verweigert.
+No se pudo finalizar {0} (error {1}).|{0} could not be ended (error {1}).|Impossible d'arrêter {0} (erreur {1}).|{0} konnte nicht beendet werden (Fehler {1}).
+Finalización de un proceso|Ending a process|Arrêt d'un processus|Beenden eines Prozesses
+Proceso del núcleo de Windows: no se puede finalizar.|Windows kernel process: it cannot be ended.|Processus du noyau Windows : impossible de l'arrêter.|Windows-Kernelprozess: kann nicht beendet werden.
+Es Leaf Core: ciérralo desde su ventana.|This is Leaf Core: close it from its window.|C'est Leaf Core : fermez-le depuis sa fenêtre.|Das ist Leaf Core: über sein Fenster schließen.
+Windows lo marca como proceso crítico: finalizarlo detendría el sistema.|Windows marks it as a critical process: ending it would stop the system.|Windows le marque comme processus critique : l'arrêter bloquerait le système.|Windows kennzeichnet ihn als kritischen Prozess: Beenden würde das System anhalten.
+Proceso esencial de Windows: Leaf Core no lo finaliza.|Essential Windows process: Leaf Core does not end it.|Processus essentiel de Windows : Leaf Core ne l'arrête pas.|Wichtiger Windows-Prozess: Leaf Core beendet ihn nicht.
+Windows protege este proceso: no se puede consultar ni finalizar.|Windows protects this process: it cannot be queried or ended.|Windows protège ce processus : impossible de le consulter ou de l'arrêter.|Windows schützt diesen Prozess: kann weder abgefragt noch beendet werden.
 Pulsa la hoja para iniciar la limpieza|Press the leaf to start the cleanup|Appuyez sur la feuille pour lancer le nettoyage|Auf das Blatt drücken, um die Bereinigung zu starten
 Deteniendo limpieza|Stopping cleanup|Arrêt du nettoyage|Bereinigung wird gestoppt
 Detener limpieza|Stop cleanup|Arrêter le nettoyage|Bereinigung stoppen

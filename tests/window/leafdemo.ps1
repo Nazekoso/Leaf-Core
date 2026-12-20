@@ -4,6 +4,8 @@
 #   -Case ok      sandbox user and Windows Temp with files          -> success
 #   -Case error   Windows Temp sandbox folder missing                -> error (no success effect)
 #   -Case cancel  many files, "Detener limpieza" pressed mid-run     -> cancelled
+#   -Case empty   both sandbox folders empty: instant work, minimum run -> success
+#   -Case locked  one sandbox file held open (skipped, not an error)    -> success "con omisiones"
 param([string]$Exe, [string]$Sandbox, [string]$Out, [string]$Case = 'ok', [string]$Season = 'summer', [string]$Mode = 'dark',
       [string]$Extra = '', [int]$W = 1100, [int]$H = 700, [int]$Frames = 70, [int]$CancelAt = 1600, [int]$Files = 0, [string]$Video = '', [int]$Seconds = 8)
 $ErrorActionPreference = 'Stop'
@@ -20,10 +22,11 @@ if (-not $Sandbox.StartsWith((Resolve-Path "$PSScriptRoot\..\..").Path)) { throw
 # Sandbox.
 if (Test-Path $Sandbox) { Remove-Item $Sandbox -Recurse -Force }
 $u = "$Sandbox\u\Temp"; $wt = "$Sandbox\w\Temp"; New-Item -ItemType Directory -Force $u | Out-Null
-$n = if ($Files) { $Files } elseif ($Case -eq 'cancel') { 60000 } else { 400 }
+$n = if ($Files) { $Files } elseif ($Case -eq 'cancel') { 60000 } elseif ($Case -eq 'empty') { 0 } else { 400 }
 $blob = New-Object byte[] 2048
 for ($i = 0; $i -lt $n; $i++) { $d = "$u\d$($i % 40)"; if ($i -lt 40) { New-Item -ItemType Directory -Force $d | Out-Null }; [IO.File]::WriteAllBytes("$d\f$i.tmp", $blob) }
-if ($Case -ne 'error') { New-Item -ItemType Directory -Force $wt | Out-Null; for ($i = 0; $i -lt 100; $i++) { [IO.File]::WriteAllBytes("$wt\w$i.tmp", $blob) } }
+if ($Case -ne 'error') { New-Item -ItemType Directory -Force $wt | Out-Null; if ($Case -ne 'empty') { for ($i = 0; $i -lt 100; $i++) { [IO.File]::WriteAllBytes("$wt\w$i.tmp", $blob) } } }
+$lock = if ($Case -eq 'locked') { [IO.File]::Open("$u\d0\f0.tmp", 'Open', 'Read', 'None') } else { $null }
 
 # Appearance for this run (the user's settings.ini is restored at the end).
 $ini = "$env:LOCALAPPDATA\LeafCore\settings.ini"; $saved = if (Test-Path $ini) { [IO.File]::ReadAllBytes($ini) } else { $null }
@@ -48,19 +51,20 @@ try {
     Start-Sleep -Milliseconds 700
   }
   $hero.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-  $sw = [Diagnostics.Stopwatch]::StartNew(); $k = 1; $cancelled = $false; $log = @()
+  $sw = [Diagnostics.Stopwatch]::StartNew(); $k = 1; $cancelled = $false; $log = @(); $doneAt = 0
   while (($Video -and -not $ff.HasExited) -or (-not $Video -and $k -le $Frames)) {
     if (-not $Video) { & $shot ("$Out\f{0:D3}.png" -f $k) }; $k++
+    if (-not $doneAt -and $sw.ElapsedMilliseconds -gt 400 -and (Find 'Iniciar limpieza')) { $doneAt = $sw.ElapsedMilliseconds }
     if ($Case -eq 'cancel' -and -not $cancelled -and $sw.ElapsedMilliseconds -gt $CancelAt) {
       $stop = Find 'Detener limpieza'
       if ($stop) { $stop.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); $cancelled = $true; $log += "stop pressed at $($sw.ElapsedMilliseconds) ms" }
     }
     Start-Sleep -Milliseconds 40
   }
-  $log += "frames=$($k - 1) in $($sw.ElapsedMilliseconds) ms"
+  $log += "frames=$($k - 1) in $($sw.ElapsedMilliseconds) ms; result shown after $doneAt ms"
   Start-Sleep 1.5
   $g.CopyFromScreen(80, 60, 0, 0, $b.Size); $b.Save("$Out\window_after.png")
-  $status = $e.FindAll($TS, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'liberaron|detenida|nada que eliminar|revisa' } | ForEach-Object { $_.Current.Name } | Select-Object -First 1
+  $status = $e.FindAll($TS, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'liberaron|detenida|nada que eliminar|revisa|eliminados|completar' } | ForEach-Object { $_.Current.Name } | Select-Object -First 1
   $log += "summary: $status"
   $cards = 'Temporales del usuario', 'Temporales de Windows' | ForEach-Object { $c = Find $_; "$_ -> $($c.Current.HelpText)" }
   $log += $cards
@@ -68,6 +72,7 @@ try {
   Stop-Process -Id $p.Id
   $log
 } finally {
+  if ($lock) { $lock.Dispose() }
   Remove-Item Env:WT_TEST_TEMP_ROOT -ErrorAction SilentlyContinue
   Get-Process | Where-Object { $_.Path -eq $Exe } | Stop-Process -ErrorAction SilentlyContinue
   if ($saved) { [IO.File]::WriteAllBytes($ini, $saved) } else { Remove-Item $ini -ErrorAction SilentlyContinue }

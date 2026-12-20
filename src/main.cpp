@@ -6,6 +6,7 @@
 #include "core/Sys.h"
 #include "ui/Ui.h"
 #include "ui/Access.h"
+#include "modules/SystemEngine.h"
 #include <dwmapi.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -501,6 +502,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g.admin = Sys::IsElevated();
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    // Elevated helper for one "Finalizar proceso" confirmed in the Monitor: no window, exit code =
+    // result. EndProcess re-checks the target itself, so the arguments are not trusted.
+    for (int i = 1; argv && i < argc; ++i)
+        if (wcsncmp(argv[i], L"--end-process=", 14) == 0) {
+            wchar_t* end = nullptr;
+            DWORD pid = wcstoul(argv[i] + 14, &end, 10);
+            uint64_t created = end && *end == L':' ? _wcstoui64(end + 1, nullptr, 10) : 0;
+            LocalFree(argv);
+            return (int)SysMon::EndProcess(pid, created);
+        }
     for (int i = 1; argv && i < argc; ++i)
         if (wcsncmp(argv[i], L"--page=", 7) == 0) g.page = std::clamp(_wtoi(argv[i] + 7), 0, PageCount - 1);   // a missing page falls back below   // used by RestartAsAdmin
 #ifdef WT_TEST_HOOKS

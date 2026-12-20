@@ -10,6 +10,7 @@ public static class Mo { [DllImport("user32.dll")] public static extern bool Set
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
  public struct RECT { public int L, T, R, B; } }
 "@
 if ((Resolve-Path $Exe).Path -notmatch '\\build\\hooks\\') { throw 'Use build\hooks\LeafCore.exe (dry run)' }
@@ -32,6 +33,9 @@ function Shot($f) { $r = New-Object Mo+RECT; [Mo]::GetWindowRect($script:h, [ref
   $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $b.Save("$Out\$f"); $g.Dispose(); $b.Dispose() }
 function Sub { Names | ? { $_ -match 'programas de inicio  ' } | Select-Object -First 1 }
 function Rows { All | ? { $_.Current.Name -like 'Abrir la ubicación de *' } | % { $_.Current.Name.Substring(22) } }
+function Tog($x) { $x.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 700 }
+function IsOn($x) { $x.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
+function Switch($t) { All | ? { $_.Current.Name -ceq "Iniciar $t con Windows" } | Select-Object -First 1 }
 function Front { if ([Mo]::GetForegroundWindow() -ne $h) { [Mo]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Mo]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [Mo]::SetForegroundWindow($h) | Out-Null; Start-Sleep 0.5
   [Mo]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Mo]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); Start-Sleep 0.3 }; [Mo]::GetForegroundWindow() -eq $h }
 $before = Snapshot
@@ -46,6 +50,21 @@ try {
   "busiest processes read by Narrator: $(@($n | ? { $_ -match ': CPU .*, memoria ' }).Count)"
   $p.Refresh(); $c0 = $p.TotalProcessorTime; Start-Sleep 5; $p.Refresh(); "system view CPU ms over 5 s: $([int]($p.TotalProcessorTime - $c0).TotalMilliseconds)"
   Press (ByName 'Ordenar procesos por Memoria'); Start-Sleep 1.2; "sorted by memory, first: $(($n = Names) | ? { $_ -match ': CPU .*, memoria ' } | Select-Object -First 1)"
+  # End task, on a process this test starts itself (nothing else is ever ended).
+  $prot = All | ? { $_.Current.Name -in 'Finalizar svchost.exe', 'Finalizar csrss.exe', 'Finalizar lsass.exe', 'Finalizar LeafCore.exe' }
+  "protected end buttons enabled: $(@($prot | ? { $_.Current.IsEnabled }).Count) of $(@($prot).Count)  (help: $(($prot | Select-Object -First 1).Current.HelpText))"
+  $victim = Start-Process ping.exe -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2.5
+  $eb = ByName 'Finalizar PING.EXE'
+  Press $eb; Shot 'm0b_finalizar_confirmacion.png'
+  $ask = (Names) -contains '¿Finalizar PING.EXE?'
+  "end confirmation shown: $ask  pid shown: $([bool]((Names) | ? { $_ -match "PID $($victim.Id)" }) -or [bool]((All) | ? { $_.Current.HelpText -match "PID $($victim.Id)" }))"
+  Press (ByName 'Cancelar'); "Cancelar keeps it running: $(-not $victim.HasExited) closed: $(-not ((Names) -contains '¿Finalizar PING.EXE?'))"
+  Press (ByName 'Finalizar PING.EXE')
+  if (Front) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 0.7; "Esc closes it: $(-not ((Names) -contains '¿Finalizar PING.EXE?')) still running: $(-not $victim.HasExited)" } else { 'Esc not tested: Leaf Core not in front' }
+  Press (ByName 'Finalizar PING.EXE'); Press (ByName 'Finalizar'); Start-Sleep 1.5; Shot 'm0c_finalizado.png'
+  $victim.Refresh(); "after Finalizar: ping exited = $($victim.HasExited)  info='$((Names) | ? { $_ -match 'se ha finalizado' } | Select-Object -First 1)'"
+  Start-Sleep 1.5; "PING.EXE still listed: $([bool]((Names) -contains 'Finalizar PING.EXE'))"
+  if (-not $victim.HasExited) { Stop-Process -Id $victim.Id }
   Press (ByName 'Inicio de Windows')
   for ($i = 0; $i -lt 60 -and -not (Sub); $i++) { Start-Sleep 0.5 }
   Start-Sleep 1; Shot 'm1_inicio.png'
@@ -56,18 +75,26 @@ try {
   $q = $rows[0].Substring(0, [Math]::Min(4, $rows[0].Length))
   $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($q); Start-Sleep 0.6
   "search '$q': $(@(Rows) -join ' | ')"; $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue(''); Start-Sleep 0.5
-  $dis = (All) | ? { $_.Current.Name -like 'Desactivar *' -and $_.Current.IsEnabled } | Select-Object -First 1
-  $target = $dis.Current.Name.Substring(11)
-  Press $dis; Shot 'm2_confirmacion.png'
+  $sws = @(All | ? { $_.Current.Name -match '^Iniciar .+ con Windows$' })
+  "switches: $($sws.Count) (on: $(@($sws | ? { IsOn $_ }).Count)); old Activar/Desactivar buttons: $(@(Names | ? { $_ -match '^(Activar|Desactivar) ' }).Count)"
+  $sw = $sws | ? { $_.Current.IsEnabled -and (IsOn $_) } | Select-Object -First 1
+  $target = $sw.Current.Name.Substring(8, $sw.Current.Name.Length - 20)
+  Tog $sw; Shot 'm2_confirmacion.png'
   $title = "¿Desactivar $($target) al iniciar Windows?"
-  "confirmation for '$target': $((Names) -contains $title)"
-  Press (ByName 'Cancelar'); "Cancelar closes it: $(-not ((Names) -contains $title))"
-  Press (ByName "Desactivar $target")
+  "confirmation for '$target': $((Names) -contains $title)  switch still on while asking: $(IsOn (Switch $target))"
+  Press (ByName 'Cancelar'); "Cancelar closes it: $(-not ((Names) -contains $title))  still on: $(IsOn (Switch $target))"
+  Tog (Switch $target)
   if (Front) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 0.7; "Esc closes it: $(-not ((Names) -contains $title))" } else { 'Esc not tested: Leaf Core not in front' }
-  Press (ByName "Desactivar $target"); Press (ByName 'Desactivar'); Start-Sleep 1; Shot 'm3_desactivado.png'
-  "after dry-run disable: info='$((Names) | ? { $_ -match 'ya no se abrirá' } | Select-Object -First 1)'  button now 'Activar $target' = $((Names) -contains "Activar $target")"
-  Press (ByName "Activar $target"); Start-Sleep 1
-  "after dry-run enable: info='$((Names) | ? { $_ -match 'se abrirá al iniciar' } | Select-Object -First 1)'"
+  Tog (Switch $target); Press (ByName 'Desactivar'); Start-Sleep 1; Shot 'm3_desactivado.png'
+  "after dry-run disable: info='$((Names) | ? { $_ -match 'ya no se abrirá' } | Select-Object -First 1)'  switch now off: $(-not (IsOn (Switch $target)))"
+  Tog (Switch $target); Start-Sleep 1
+  "after dry-run enable (no confirmation): info='$((Names) | ? { $_ -match 'se abrirá al iniciar' } | Select-Object -First 1)'  switch on: $(IsOn (Switch $target))"
+  # Impact bubble: hover the Impact cell of a row Windows measured (mouse only, nothing clicked).
+  foreach ($cand in 'Discord', $rows[0]) {
+    $loc = All | ? { $_.Current.Name -like "Abrir la ubicación de $cand*" } | Select-Object -First 1
+    if ($loc) { $br = $loc.Current.BoundingRectangle
+      [Mo]::SetCursorPos([int]($br.X - 10 - 112 - 10 - 92 + 20), [int]($br.Y + $br.Height / 2)) | Out-Null; Start-Sleep 0.8; Shot "m3b_impacto_$($cand -replace '\W','').png"; break } }
+  [Mo]::SetCursorPos(5, 5) | Out-Null
   [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, 820, 560, 0x44) | Out-Null; Start-Sleep 1; Shot 'm4_estrecha.png'
   Press (ByName 'Monitor del sistema'); Start-Sleep 2; Shot 'm5_sistema_estrecha.png'
   Press (ByName 'Limpieza'); Start-Sleep 2

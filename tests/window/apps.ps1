@@ -47,15 +47,19 @@ try {
   $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($q); Start-Sleep 0.8; Shot 'a2_busqueda.png'
   $hit = @(Rows); "search '$q': $($hit.Count) rows, all match = $(-not ($hit | ? { $_ -notmatch [regex]::Escape($q) } | ? { $true }))  value read back='$($box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)'"
   $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue(''); Start-Sleep 0.6; "cleared: $(@(Rows).Count) rows"
-  foreach ($f in 'Escritorio', 'Microsoft Store', 'Para revisar', 'Todas') { Press (ByName $f); "filter $($f): $(@(Rows).Count) rows" ; if ($f -ne 'Todas') { Shot "a3_$($f -replace ' ','_').png" } }
+  "filters present: Todas=$([bool](ByName 'Todas')) ParaRevisar=$([bool](ByName 'Para revisar')) (all filter tabs: $((All | ? { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.TabItem' } | % { $_.Current.Name }) -join ', '))"
+  # One column grid for every row: same x and width for each kind of action button.
+  $vis = All | ? { -not $_.Current.IsOffscreen -and $_.Current.Name -match '^(Abrir la ubicación de |Desinstalar |Abrir Configuración para desinstalar )' -and $_.Current.BoundingRectangle.Y -gt $e.Current.BoundingRectangle.Y + 150 -and $_.Current.BoundingRectangle.Bottom -lt $e.Current.BoundingRectangle.Bottom }
+  $loc = @($vis | ? { $_.Current.Name -like 'Abrir la ubicación de *' } | % { "$([int]$_.Current.BoundingRectangle.X)/$([int]$_.Current.BoundingRectangle.Width)" } | Sort-Object -Unique)
+  $act = @($vis | ? { $_.Current.Name -notlike 'Abrir la ubicación de *' } | % { "$([int]$_.Current.BoundingRectangle.X)/$([int]$_.Current.BoundingRectangle.Width)" } | Sort-Object -Unique)
+  "grid: location buttons x/w = $($loc -join ', ')  action buttons x/w = $($act -join ', ')  aligned = $($loc.Count -eq 1 -and $act.Count -eq 1)"
+  foreach ($f in 'Para revisar', 'Todas') { Press (ByName $f); "filter $($f): $(@(Rows).Count) rows" ; if ($f -ne 'Todas') { Shot "a3_$($f -replace ' ','_').png" } }
   Press (ByName 'Tamaño'); Start-Sleep 0.5; "sort size desc: $(@(Rows)[0..2] -join ' | ')"; Shot 'a4_tamano.png'
   Press (ByName 'Fecha'); "sort date desc: $(@(Rows)[0..2] -join ' | ')"
   Press (ByName 'Nombre')
   # Store app: confirmation only, then Cancelar (Settings is never opened by the test).
-  Press (ByName 'Microsoft Store')
   $st = (All) | ? { $_.Current.Name -like 'Abrir Configuración para desinstalar *' -and $_.Current.IsEnabled } | Select-Object -First 1
   if ($st) { Press $st; Shot 'a5_store_confirmacion.png'; "store confirm shows 'Abrir Configuración': $((Names) -contains 'Abrir Configuración')"; Press (ByName 'Cancelar') } else { 'no uninstallable Store app listed' }
-  Press (ByName 'Escritorio')
   $del = (All) | ? { $_.Current.Name -like 'Desinstalar *' -and $_.Current.IsEnabled } | Select-Object -First 1
   $target = $del.Current.Name.Substring(12)
   Press $del; Shot 'a6_confirmacion.png'
