@@ -138,8 +138,15 @@ void DrawCaption(const RectF& w) {
     Ui& ui = g.ui;
     // Logo mark + title.
     RectF logo{ 18, 13, 18, 18 };
-    ui.g.FillRoundGradient(logo, 5, ui.pal.accent, ui.pal.accent2);
-    ui.g.Leaf(logo.x + 9.f, logo.y + 9.f, 13.f, 35.f, ui.pal.onAccent, WithAlpha(ui.pal.accent, 0.9f));
+    // One quarter per season, as in the app icon: spring top-left, summer top-right, autumn
+    // bottom-right, winter bottom-left; light or dark accents following the theme.
+    for (int i = 0; i < 4; ++i) {
+        float qx = (i == 1 || i == 2) ? logo.w / 2 : 0, qy = i >= 2 ? logo.h / 2 : 0;
+        ui.g.PushClip({ logo.x + qx, logo.y + qy, logo.w / 2, logo.h / 2 });
+        ui.g.FillRound(logo, 5, LerpColor(SeasonPalette((Season)i, false).accent, SeasonPalette((Season)i, true).accent, ui.dark));
+        ui.g.PopClip();
+    }
+    ui.g.Leaf(logo.x + 9.f, logo.y + 9.f, 13.f, 35.f, ui.pal.onAccent, Rgba(0x000000, 0.35f));
     ui.g.Text(L"Leaf Core", { 46, 0, 300, 44 }, 12.5f, WithAlpha(ui.pal.text, g.active ? 0.9f : 0.5f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
     ui.AccText(MakeId("cap-title"), { 46, 0, 70, 44 }, L"Leaf Core");
     if (g.admin) {
