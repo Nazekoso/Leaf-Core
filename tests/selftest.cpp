@@ -5,6 +5,7 @@
 #include "../src/modules/CleanerEngine.h"
 #include "../src/modules/UpdaterEngine.h"
 #include "../src/modules/AppsEngine.h"
+#include "../src/modules/StartupEngine.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include <cstdio>
@@ -245,6 +246,50 @@ static void TestAppsHelpers(const std::wstring& box) {
     CHECK(!frameworks);
 }
 
+// Inicio de Windows: the StartupApproved format, target resolution, hints, and a toggle written
+// only under HKCU\Software\LeafCoreSelftest (removed afterwards). Real startup entries are only read.
+static void TestStartup() {
+    wprintf(L"[startup]\n");
+    CHECK(Startup::ApprovedEnabled({}));
+    CHECK(Startup::ApprovedEnabled({ 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }));
+    CHECK(Startup::ApprovedEnabled({ 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }));
+    CHECK(!Startup::ApprovedEnabled({ 0x03, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 }));
+    CHECK(Startup::ApprovedValue(false).size() == 12 && Startup::ApprovedValue(false)[0] == 0x03);
+    CHECK(Startup::ApprovedEnabled(Startup::ApprovedValue(true)) && !Startup::ApprovedEnabled(Startup::ApprovedValue(false)));
+    wchar_t win[MAX_PATH]; GetWindowsDirectoryW(win, MAX_PATH);
+    std::wstring np = std::wstring(win) + L"\\System32\\notepad.exe";
+    CHECK(_wcsicmp(Startup::ResolveTarget(L"\"" + np + L"\" /background").c_str(), np.c_str()) == 0);
+    CHECK(_wcsicmp(Startup::ResolveTarget(L"%SystemRoot%\\System32\\notepad.exe -x").c_str(), np.c_str()) == 0);
+    CHECK(_wcsicmp(Startup::ResolveTarget(L"notepad.exe").c_str(), np.c_str()) == 0);   // PATH lookup
+    CHECK(_wcsicmp(Startup::ResolveTarget(L"rundll32.exe \"" + np + L"\",Entry").c_str(), np.c_str()) == 0);
+    wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
+    CHECK(Startup::PathHint(std::wstring(tmp) + L"x.exe", true) != nullptr);
+    wchar_t ad[MAX_PATH]; GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH);
+    CHECK(Startup::PathHint(std::wstring(ad) + L"\\x\\x.exe", false) != nullptr);
+    CHECK(Startup::PathHint(std::wstring(ad) + L"\\x\\x.exe", true) == nullptr);
+    CHECK(Startup::PathHint(np, true) == nullptr);
+
+    Startup::SetTestRoot(L"Software\\LeafCoreSelftest");
+    Startup::Entry e; e.src = Startup::Source::RunUser; e.name = L"LeafCoreSelftestEntry";
+    CHECK(Startup::SetEnabled(e, false) == 0);
+    HKEY k; std::vector<uint8_t> v(64); DWORD sz = 64, ty = 0;
+    bool read = RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\LeafCoreSelftest\\HKCU\\Run", 0, KEY_READ, &k) == ERROR_SUCCESS;
+    if (read) { read = RegQueryValueExW(k, e.name.c_str(), nullptr, &ty, v.data(), &sz) == ERROR_SUCCESS; RegCloseKey(k); v.resize(sz); }
+    CHECK(read && ty == REG_BINARY && !Startup::ApprovedEnabled(v));
+    CHECK(Startup::SetEnabled(e, true) == 0);
+    e.src = Startup::Source::RunOnceUser; e.readOnly = true;
+    CHECK(Startup::SetEnabled(e, false) == ERROR_NOT_SUPPORTED);   // RunOnce is never toggled
+    e.src = Startup::Source::Task; e.readOnly = false;
+    CHECK(Startup::SetEnabled(e, false) == ERROR_NOT_SUPPORTED);   // no task is touched in the selftest
+    Startup::SetTestRoot(L"");
+    CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\LeafCoreSelftest") == ERROR_SUCCESS);
+
+    auto list = Startup::List();   // read-only
+    bool named = true; for (auto& x : list) if (x.name.empty() || x.command.empty()) named = false;
+    CHECK(named);
+    wprintf(L"  (%d startup entries read)\n", (int)list.size());
+}
+
 static void TestUninstallHelpers() {
     using namespace Updater;
     std::wstring f, a;
@@ -328,6 +373,7 @@ int wmain() {
     TestLang();
     TestUninstallHelpers();
     TestAppsHelpers(box);
+    TestStartup();
     TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

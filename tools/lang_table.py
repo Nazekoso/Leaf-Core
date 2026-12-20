@@ -298,6 +298,55 @@ Hay otra versión de esta aplicación instalada.|Another version of this app is 
 Componente de Windows: Leaf Core no lo desinstala.|Windows component: Leaf Core does not uninstall it.|Composant de Windows : Leaf Core ne le désinstalle pas.|Windows-Komponente: Leaf Core deinstalliert sie nicht.
 La aplicación no tiene un desinstalador registrado.|The app has no registered uninstaller.|L'application n'a pas de programme de désinstallation enregistré.|Die App hat kein registriertes Deinstallationsprogramm.
 No figura en la lista de aplicaciones instaladas de Windows: no se puede desinstalar desde aquí.|It is not in Windows' list of installed apps: it cannot be uninstalled from here.|Elle ne figure pas dans la liste des applications installées de Windows : impossible de la désinstaller d'ici.|Sie steht nicht in der Windows-Liste installierter Apps: Sie kann hier nicht deinstalliert werden.
+Leyendo los programas de inicio...|Reading startup programs...|Lecture des programmes de démarrage...|Autostartprogramme werden gelesen...
+{0} programas de inicio  \x00B7  {1} activados|{0} startup programs  \x00B7  {1} enabled|{0} programmes de démarrage  \x00B7  {1} activés|{0} Autostartprogramme  \x00B7  {1} aktiviert
+{0} para revisar|{0} to review|{0} à vérifier|{0} zu prüfen
+Todos|All|Tous|Alle
+Activados|Enabled|Activés|Aktiviert
+Desactivados|Disabled|Désactivés|Deaktiviert
+Buscar por nombre, fabricante o comando|Search by name, publisher or command|Rechercher par nom, éditeur ou commande|Nach Name, Herausgeber oder Befehl suchen
+Buscar programas de inicio|Search startup programs|Rechercher des programmes de démarrage|Autostartprogramme suchen
+Ningún programa se inicia con Windows|No program starts with Windows|Aucun programme ne démarre avec Windows|Kein Programm startet mit Windows
+Ningún programa coincide|No program matches|Aucun programme ne correspond|Kein Programm passt
+Origen: {0}.|Source: {0}.|Origine : {0}.|Quelle: {0}.
+Firmado digitalmente.|Digitally signed.|Signé numériquement.|Digital signiert.
+Sin firma digital.|No digital signature.|Sans signature numérique.|Keine digitale Signatur.
+Impacto en el arranque: {0}.|Startup impact: {0}.|Impact au démarrage : {0}.|Auswirkung auf den Start: {0}.
+Comando: {0}|Command: {0}|Commande : {0}|Befehl: {0}
+Desactivar|Disable|Désactiver|Deaktivieren
+Activar|Enable|Activer|Aktivieren
+Desactivar {0}|Disable {0}|Désactiver {0}|{0} deaktivieren
+Activar {0}|Enable {0}|Activer {0}|{0} aktivieren
+Las entradas de una sola vez se ejecutan en el próximo inicio y se borran solas: no se pueden desactivar.|Run-once entries run at the next startup and remove themselves: they cannot be disabled.|Les entrées à exécution unique s'exécutent au prochain démarrage puis s'effacent : impossible de les désactiver.|Einmal-Einträge laufen beim nächsten Start und entfernen sich selbst: Sie können nicht deaktiviert werden.
+Fabricante desconocido|Unknown publisher|Éditeur inconnu|Unbekannter Herausgeber
+Impacto|Impact|Impact|Auswirkung
+Windows midió un retraso de hasta {0} ms en el arranque por este programa.|Windows measured a startup delay of up to {0} ms caused by this program.|Windows a mesuré un retard au démarrage allant jusqu'à {0} ms dû à ce programme.|Windows hat eine Startverzögerung von bis zu {0} ms durch dieses Programm gemessen.
+Aplicando|Applying|Application|Wird angewendet
+Activado|Enabled|Activé|Aktiviert
+Desactivado|Disabled|Désactivé|Deaktiviert
+¿Desactivar {0} al iniciar Windows?|Disable {0} at Windows startup?|Désactiver {0} au démarrage de Windows ?|{0} beim Windows-Start deaktivieren?
+El programa dejará de abrirse al iniciar sesión. No se borra nada: puedes volver a activarlo aquí o en el Administrador de tareas.|The program will stop opening when you sign in. Nothing is deleted: you can enable it again here or in Task Manager.|Le programme ne s'ouvrira plus à l'ouverture de session. Rien n'est supprimé : vous pouvez le réactiver ici ou dans le Gestionnaire des tâches.|Das Programm wird bei der Anmeldung nicht mehr geöffnet. Es wird nichts gelöscht: Du kannst es hier oder im Task-Manager wieder aktivieren.
+Atención: es de Microsoft o de un fabricante de controladores o seguridad. Desactivarlo puede afectar al sonido, el panel táctil, la protección u otras funciones.|Caution: it comes from Microsoft or from a driver or security vendor. Disabling it may affect sound, the touchpad, protection or other features.|Attention : il provient de Microsoft ou d'un fabricant de pilotes ou de sécurité. Le désactiver peut affecter le son, le pavé tactile, la protection ou d'autres fonctions.|Achtung: Es stammt von Microsoft oder einem Treiber- bzw. Sicherheitshersteller. Das Deaktivieren kann Ton, Touchpad, Schutz oder andere Funktionen beeinträchtigen.
+Este cambio necesita permisos de administrador. Reinicia Leaf Core como administrador desde Limpieza o Reparar.|This change needs administrator rights. Restart Leaf Core as administrator from Cleanup or Repair.|Cette modification nécessite des droits d'administrateur. Redémarrez Leaf Core en tant qu'administrateur depuis Nettoyage ou Réparer.|Diese Änderung erfordert Administratorrechte. Starte Leaf Core über Bereinigung oder Reparatur als Administrator neu.
+No se pudo cambiar {0} (error {1}). No se ha modificado nada.|Could not change {0} (error {1}). Nothing was modified.|Impossible de modifier {0} (erreur {1}). Rien n'a été modifié.|{0} konnte nicht geändert werden (Fehler {1}). Es wurde nichts geändert.
+{0} se abrirá al iniciar Windows.|{0} will open when Windows starts.|{0} s'ouvrira au démarrage de Windows.|{0} wird beim Windows-Start geöffnet.
+{0} ya no se abrirá al iniciar Windows.|{0} will no longer open when Windows starts.|{0} ne s'ouvrira plus au démarrage de Windows.|{0} wird beim Windows-Start nicht mehr geöffnet.
+Cambio en el inicio de Windows|Change to Windows startup|Modification du démarrage de Windows|Änderung am Windows-Start
+Registro (usuario)|Registry (user)|Registre (utilisateur)|Registrierung (Benutzer)
+Registro (todos los usuarios)|Registry (all users)|Registre (tous les utilisateurs)|Registrierung (alle Benutzer)
+Registro (una sola vez)|Registry (run once)|Registre (une seule fois)|Registrierung (einmalig)
+Carpeta Inicio (usuario)|Startup folder (user)|Dossier Démarrage (utilisateur)|Autostart-Ordner (Benutzer)
+Carpeta Inicio (todos los usuarios)|Startup folder (all users)|Dossier Démarrage (tous les utilisateurs)|Autostart-Ordner (alle Benutzer)
+Tarea programada|Scheduled task|Tâche planifiée|Geplante Aufgabe
+Alto|High|Élevé|Hoch
+Medio|Medium|Moyen|Mittel
+Bajo|Low|Faible|Niedrig
+Sin datos|No data|Aucune donnée|Keine Daten
+No se pudo determinar qué programa ejecuta.|Could not determine which program it runs.|Impossible de déterminer quel programme il exécute.|Es konnte nicht ermittelt werden, welches Programm ausgeführt wird.
+El programa que ejecuta ya no existe.|The program it runs no longer exists.|Le programme exécuté n'existe plus.|Das ausgeführte Programm existiert nicht mehr.
+Se ejecuta desde una carpeta temporal.|It runs from a temporary folder.|Il s'exécute depuis un dossier temporaire.|Es wird aus einem temporären Ordner ausgeführt.
+Programa sin firma digital en una carpeta de datos de usuario.|Unsigned program in a user data folder.|Programme sans signature numérique dans un dossier de données utilisateur.|Programm ohne digitale Signatur in einem Benutzerdatenordner.
+El mismo programa se inicia desde más de una entrada.|The same program starts from more than one entry.|Le même programme démarre depuis plusieurs entrées.|Dasselbe Programm startet über mehr als einen Eintrag.
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

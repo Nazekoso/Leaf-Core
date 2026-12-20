@@ -1,0 +1,71 @@
+﻿# Drives Monitor > Inicio de Windows through UI Automation. The hooks build's dry run walks the
+# disable/enable flow WITHOUT writing anything; the StartupApproved keys and the logon tasks'
+# states are compared before and after to prove it.
+param([string]$Exe, [string]$Out, [int]$W = 1100, [int]$H = 700)
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Mo { [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+ public struct RECT { public int L, T, R, B; } }
+"@
+if ((Resolve-Path $Exe).Path -notmatch '\\build\\hooks\\') { throw 'Use build\hooks\LeafCore.exe (dry run)' }
+$Out = (New-Item -ItemType Directory -Force $Out).FullName
+$A = [Windows.Automation.AutomationElement]; $TS = [Windows.Automation.TreeScope]::Descendants
+function Snapshot {
+  $s = foreach ($k in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved') {
+    Get-ChildItem $k -ErrorAction SilentlyContinue | % { $key = $_; $key.GetValueNames() | % { "$($key.Name)\$_=" + (($key.GetValue($_) | % { $_.ToString('X2') }) -join '') } } }
+  $s += Get-ScheduledTask -ErrorAction SilentlyContinue | % { "$($_.TaskPath)$($_.TaskName)=$($_.State)" }
+  ($s | Sort-Object) -join "`n" }
+function All { $script:e.FindAll($TS, [Windows.Automation.Condition]::TrueCondition) }
+function Names { All | % { $_.Current.Name } }
+function Press($x) { $p = $null
+  if ($x.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
+  else { $x.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+  Start-Sleep -Milliseconds 700 }
+function ByName($n) { foreach ($x in (All)) { if ($x.Current.Name -ceq $n) { $p = $null
+  if ($x.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { return $x } } }; throw "not found: $n" }
+function Shot($f) { $r = New-Object Mo+RECT; [Mo]::GetWindowRect($script:h, [ref]$r) | Out-Null
+  $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $b.Save("$Out\$f"); $g.Dispose(); $b.Dispose() }
+function Sub { Names | ? { $_ -match 'programas de inicio  ' } | Select-Object -First 1 }
+function Rows { All | ? { $_.Current.Name -like 'Abrir la ubicación de *' } | % { $_.Current.Name.Substring(22) } }
+function Front { if ([Mo]::GetForegroundWindow() -ne $h) { [Mo]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Mo]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [Mo]::SetForegroundWindow($h) | Out-Null; Start-Sleep 0.5
+  [Mo]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Mo]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); Start-Sleep 0.3 }; [Mo]::GetForegroundWindow() -eq $h }
+$before = Snapshot
+try {
+  $env:WT_TEST_STARTUP_DRYRUN = '1'
+  $p = Start-Process $Exe -PassThru; Start-Sleep 2; $p.Refresh(); $script:h = $p.MainWindowHandle
+  [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $H, 0x44) | Out-Null
+  $script:e = $A::FromHandle($h)
+  Press (ByName 'Monitor')
+  for ($i = 0; $i -lt 60 -and -not (Sub); $i++) { Start-Sleep 0.5 }
+  Start-Sleep 1; Shot 'm1_inicio.png'
+  "subtitle: $(Sub)"
+  $rows = @(Rows); "rows: $($rows.Count): $($rows -join ' | ')"
+  foreach ($f in 'Activados', 'Desactivados', 'Para revisar', 'Todos') { Press (ByName $f); "filter $($f): $(@(Rows).Count)" }
+  $box = (All) | ? { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' } | Select-Object -First 1
+  $q = $rows[0].Substring(0, [Math]::Min(4, $rows[0].Length))
+  $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($q); Start-Sleep 0.6
+  "search '$q': $(@(Rows) -join ' | ')"; $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue(''); Start-Sleep 0.5
+  $dis = (All) | ? { $_.Current.Name -like 'Desactivar *' -and $_.Current.IsEnabled } | Select-Object -First 1
+  $target = $dis.Current.Name.Substring(11)
+  Press $dis; Shot 'm2_confirmacion.png'
+  $title = "¿Desactivar $($target) al iniciar Windows?"
+  "confirmation for '$target': $((Names) -contains $title)"
+  Press (ByName 'Cancelar'); "Cancelar closes it: $(-not ((Names) -contains $title))"
+  Press (ByName "Desactivar $target")
+  if (Front) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 0.7; "Esc closes it: $(-not ((Names) -contains $title))" } else { 'Esc not tested: Leaf Core not in front' }
+  Press (ByName "Desactivar $target"); Press (ByName 'Desactivar'); Start-Sleep 1; Shot 'm3_desactivado.png'
+  "after dry-run disable: info='$((Names) | ? { $_ -match 'ya no se abrirá' } | Select-Object -First 1)'  button now 'Activar $target' = $((Names) -contains "Activar $target")"
+  Press (ByName "Activar $target"); Start-Sleep 1
+  "after dry-run enable: info='$((Names) | ? { $_ -match 'se abrirá al iniciar' } | Select-Object -First 1)'"
+  [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, 820, 560, 0x44) | Out-Null; Start-Sleep 1; Shot 'm4_estrecha.png'
+  Stop-Process -Id $p.Id
+} finally {
+  Remove-Item Env:WT_TEST_STARTUP_DRYRUN -ErrorAction SilentlyContinue
+  Get-Process | ? { $_.Path -eq (Resolve-Path $Exe).Path } | Stop-Process -ErrorAction SilentlyContinue
+  "startup keys and logon tasks unchanged: $((Snapshot) -eq $before)"
+}

@@ -518,6 +518,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g.pages[PageCleaner] = MakeCleanerPage();
     g.pages[PageRepair] = MakeRepairPage();
     g.pages[PageUpdater] = MakeUpdaterPage();
+    g.pages[PageMonitor] = MakeMonitorPage();
     g.pages[PageApps] = MakeAppsPage();
     g.pages[PageSettings] = MakeSettingsPage();
     if (!g.pages[g.page]) g.page = PageCleaner;

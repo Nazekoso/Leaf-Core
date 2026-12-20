@@ -41,3 +41,4 @@ std::unique_ptr<Page> MakeRepairPage();
 std::unique_ptr<Page> MakeUpdaterPage();
 std::unique_ptr<Page> MakeSettingsPage();
 std::unique_ptr<Page> MakeAppsPage();
+std::unique_ptr<Page> MakeMonitorPage();
