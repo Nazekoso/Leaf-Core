@@ -24,6 +24,7 @@ struct Sample {
     double gpu = -1;                       // % (busiest engine type), -1 = no data
     uint64_t gpuMemUsed = 0, gpuMemTotal = 0;
     int gpuTemp = -1;                      // °C, -1 = not available
+    double cpuTemp = -1;                   // °C (Tctl/Tdie via PawnIO), -1 = not available
     std::wstring gpuName;
     std::vector<Disk> disks;
     std::vector<Proc> procs;

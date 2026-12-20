@@ -1,4 +1,4 @@
-#include "../core/Host.h"
+﻿#include "../core/Host.h"
 #include "../ui/Ui.h"
 #include "StartupEngine.h"
 #include "SystemEngine.h"
@@ -258,8 +258,9 @@ private:
         std::wstring na = T(L"No disponible");
         RectF c0 = cell(0);
         Metric(ui, c0, L"CPU", Pct(s.cpu), Lang::Fmt(T(L"{0} procesadores lógicos"), { std::to_wstring(s.cores.size()) }),
-               Lang::Fmt(T(L"Temperatura: {0}"), { na }), hCpu_, ui.pal.accent, "mo-cpu");
-        ui.AccHelp(T(L"Windows no ofrece una forma segura de leer la temperatura de la CPU sin instalar un controlador de bajo nivel: Leaf Core no lo hace."));
+               Lang::Fmt(T(L"Temperatura: {0}"), { s.cpuTemp >= 0 ? std::to_wstring((int)std::lround(s.cpuTemp)) + L" \x00B0" L"C" : na }), hCpu_, ui.pal.accent, "mo-cpu");
+        ui.AccHelp(T(s.cpuTemp >= 0 ? L"Temperatura del procesador (Tctl/Tdie), leída del sensor con el controlador PawnIO."
+                                    : L"Para leer la temperatura de la CPU hace falta el controlador PawnIO, instalado aparte, y permisos de administrador. Compatible con procesadores AMD Ryzen."));
         // Per-core bars along the top right of the CPU card.
         if (!s.cores.empty()) {
             float bw = std::min(6.f, (c0.w * 0.42f) / s.cores.size() - 2), bx = c0.r() - 16 - s.cores.size() * (bw + 2);

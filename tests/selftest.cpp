@@ -7,6 +7,7 @@
 #include "../src/modules/AppsEngine.h"
 #include "../src/modules/StartupEngine.h"
 #include "../src/modules/SystemEngine.h"
+#include "../src/modules/CpuTempEngine.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include <cstdio>
@@ -292,6 +293,20 @@ static void TestStartup() {
 }
 
 // Monitor del sistema: instance parsing, Task Manager's GPU rule, and two real samples (read-only).
+static void TestCpuTemp() {
+    wprintf(L"[cputemp]\n");
+    CHECK(std::fabs(CpuTemp::DecodeTctl(360u << 21, 0) - 45.0) < 1e-9);              // 360/8 = 45 °C
+    CHECK(std::fabs(CpuTemp::DecodeTctl((760u << 21) | 0x80000, 0) - 46.0) < 1e-9);   // range select: -49
+    CHECK(std::fabs(CpuTemp::DecodeTctl((760u << 21) | 0x30000, 0) - 46.0) < 1e-9);   // TJ_SEL: -49
+    CHECK(std::fabs(CpuTemp::DecodeTctl(560u << 21, -20) - 50.0) < 1e-9);
+    CHECK(CpuTemp::DecodeTctl(0, 0) == -1 && CpuTemp::DecodeTctl(2000u << 21, 0) == -1);
+    CHECK(CpuTemp::TdieOffset(L"AMD Ryzen 7 9800X3D 8-Core Processor") == 0 && CpuTemp::TdieOffset(L"AMD Ryzen 7 1700X") == -20);
+    CpuTemp::Reader r;   // without PawnIO this must simply be unavailable
+    double t = r.Read();
+    CHECK(r.Available() ? (t == -1 || (t > 0 && t < 125)) : t == -1);
+    wprintf(L"  cpu temperature: %s %.1f\n", r.Available() ? L"PawnIO" : L"unavailable", t);
+}
+
 static void TestEndProcess() {
     SysMon::Proc sv; sv.pid = 900; sv.name = L"svchost.exe"; sv.created = 1;
     CHECK(SysMon::EndBlockReason(sv) != nullptr);
@@ -436,6 +451,7 @@ int wmain() {
     TestStartup();
     TestSysMon();
     TestEndProcess();
+    TestCpuTemp();
     TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

@@ -1,4 +1,5 @@
 #include "SystemEngine.h"
+#include "CpuTempEngine.h"
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <psapi.h>
@@ -111,6 +112,7 @@ struct Sampler::Impl {
     std::wstring luid, gpuName;
     uint64_t gpuTotal = 0;
     Adl adl;
+    CpuTemp::Reader cpuTemp;
     bool primed = false;
 
     Impl() {
@@ -179,6 +181,7 @@ struct Sampler::Impl {
         for (auto& [n, v] : gpuMem.Read()) if (MainGpu(n)) s.gpuMemUsed += (uint64_t)v;
         s.gpuMemTotal = gpuTotal; s.gpuName = gpuName;
         s.gpuTemp = adl.Temp();
+        s.cpuTemp = cpuTemp.Read();
 
         auto idle = diskIdle.Read(), rd = diskRead.Read(), wr = diskWrite.Read();
         for (auto& [n, v] : idle) {
