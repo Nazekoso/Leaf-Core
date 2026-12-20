@@ -40,7 +40,13 @@ try {
   $p = Start-Process $Exe -PassThru; Start-Sleep 2; $p.Refresh(); $script:h = $p.MainWindowHandle
   [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, $W, $H, 0x44) | Out-Null
   $script:e = $A::FromHandle($h)
-  Press (ByName 'Monitor')
+  Press (ByName 'Monitor'); Start-Sleep 3; Shot 'm0_sistema.png'
+  $n = Names
+  "system view: $(($n | ? { $_ -match '^(CPU|Memoria|GPU|Disco): ' }) -join ' / ')"
+  "busiest processes read by Narrator: $(@($n | ? { $_ -match ': CPU .*, memoria ' }).Count)"
+  $p.Refresh(); $c0 = $p.TotalProcessorTime; Start-Sleep 5; $p.Refresh(); "system view CPU ms over 5 s: $([int]($p.TotalProcessorTime - $c0).TotalMilliseconds)"
+  Press (ByName 'Ordenar procesos por Memoria'); Start-Sleep 1.2; "sorted by memory, first: $(($n = Names) | ? { $_ -match ': CPU .*, memoria ' } | Select-Object -First 1)"
+  Press (ByName 'Inicio de Windows')
   for ($i = 0; $i -lt 60 -and -not (Sub); $i++) { Start-Sleep 0.5 }
   Start-Sleep 1; Shot 'm1_inicio.png'
   "subtitle: $(Sub)"
@@ -63,6 +69,9 @@ try {
   Press (ByName "Activar $target"); Start-Sleep 1
   "after dry-run enable: info='$((Names) | ? { $_ -match 'se abrirá al iniciar' } | Select-Object -First 1)'"
   [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 60, 820, 560, 0x44) | Out-Null; Start-Sleep 1; Shot 'm4_estrecha.png'
+  Press (ByName 'Monitor del sistema'); Start-Sleep 2; Shot 'm5_sistema_estrecha.png'
+  Press (ByName 'Limpieza'); Start-Sleep 2
+  $p.Refresh(); $c0 = $p.TotalProcessorTime; Start-Sleep 5; $p.Refresh(); "after leaving Monitor, CPU ms over 5 s: $([int]($p.TotalProcessorTime - $c0).TotalMilliseconds)"
   Stop-Process -Id $p.Id
 } finally {
   Remove-Item Env:WT_TEST_STARTUP_DRYRUN -ErrorAction SilentlyContinue

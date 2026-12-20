@@ -347,6 +347,29 @@ El programa que ejecuta ya no existe.|The program it runs no longer exists.|Le p
 Se ejecuta desde una carpeta temporal.|It runs from a temporary folder.|Il s'exécute depuis un dossier temporaire.|Es wird aus einem temporären Ordner ausgeführt.
 Programa sin firma digital en una carpeta de datos de usuario.|Unsigned program in a user data folder.|Programme sans signature numérique dans un dossier de données utilisateur.|Programm ohne digitale Signatur in einem Benutzerdatenordner.
 El mismo programa se inicia desde más de una entrada.|The same program starts from more than one entry.|Le même programme démarre depuis plusieurs entrées.|Dasselbe Programm startet über mehr als einen Eintrag.
+Monitor del sistema|System monitor|Moniteur système|Systemmonitor
+Inicio de Windows|Windows startup|Démarrage de Windows|Windows-Start
+Leyendo los datos del sistema...|Reading system data...|Lecture des données système...|Systemdaten werden gelesen...
+{0} procesos  \x00B7  se actualiza cada segundo mientras esta vista está abierta|{0} processes  \x00B7  updates every second while this view is open|{0} processus  \x00B7  mise à jour chaque seconde tant que cette vue est ouverte|{0} Prozesse  \x00B7  wird jede Sekunde aktualisiert, solange diese Ansicht geöffnet ist
+No disponible|Not available|Non disponible|Nicht verfügbar
+{0} procesadores lógicos|{0} logical processors|{0} processeurs logiques|{0} logische Prozessoren
+Temperatura: {0}|Temperature: {0}|Température : {0}|Temperatur: {0}
+Windows no ofrece una forma segura de leer la temperatura de la CPU sin instalar un controlador de bajo nivel: Leaf Core no lo hace.|Windows offers no safe way to read the CPU temperature without installing a low-level driver: Leaf Core does not do that.|Windows n'offre aucun moyen sûr de lire la température du processeur sans installer un pilote de bas niveau : Leaf Core ne le fait pas.|Windows bietet keine sichere Möglichkeit, die CPU-Temperatur ohne einen Low-Level-Treiber zu lesen: Leaf Core installiert keinen.
+{0} de {1} en uso|{0} of {1} in use|{0} sur {1} utilisés|{0} von {1} belegt
+Confirmada: {0} de {1}|Committed: {0} of {1}|Validée : {0} sur {1}|Zugesichert: {0} von {1}
+Memoria de vídeo: {0} de {1}|Video memory: {0} of {1}|Mémoire vidéo : {0} sur {1}|Videospeicher: {0} von {1}
+Lectura: {0}|Read: {0}|Lecture : {0}|Lesen: {0}
+Escritura: {0}|Write: {0}|Écriture : {0}|Schreiben: {0}
+Disco {0}: {1} activo|Disk {0}: {1} active|Disque {0} : {1} actif|Datenträger {0}: {1} aktiv
+Ordenar procesos por {0}|Sort processes by {0}|Trier les processus par {0}|Prozesse nach {0} sortieren
+E/S incluye lecturas y escrituras de disco, red y dispositivos. Memoria es la memoria privada del proceso.|I/O includes disk, network and device reads and writes. Memory is the process's private memory.|E/S inclut les lectures et écritures disque, réseau et périphériques. Mémoire est la mémoire privée du processus.|E/A umfasst Lese- und Schreibvorgänge auf Datenträger, Netzwerk und Geräten. Speicher ist der private Speicher des Prozesses.
+{0}: CPU {1}, memoria {2}|{0}: CPU {1}, memory {2}|{0} : processeur {1}, mémoire {2}|{0}: CPU {1}, Speicher {2}
+CPU|CPU|Processeur|CPU
+Memoria|Memory|Mémoire|Arbeitsspeicher
+GPU|GPU|GPU|GPU
+Disco|Disk|Disque|Datenträger
+Proceso|Process|Processus|Prozess
+E/S|I/O|E/S|E/A
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

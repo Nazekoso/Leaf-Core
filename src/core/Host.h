@@ -31,6 +31,7 @@ public:
     virtual ~Page() = default;
     virtual void Draw(Ui& ui, const RectF& area) = 0;
     virtual void OnShow() {}
+    virtual void OnHide() {}                          // another page is shown
     virtual bool Busy() const { return false; }      // an operation is running
     virtual const wchar_t* BusyText() const { return L""; }
     virtual bool OnEscape() { return false; }        // true if the page used Esc (e.g. closed a dialog)

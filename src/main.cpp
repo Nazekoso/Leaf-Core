@@ -172,6 +172,7 @@ void DrawCaption(const RectF& w) {
 void ShowPage(int p) {
     if (p == g.page || p < 0 || p >= PageCount || !g.pages[p]) return;
     if (p == PageSettings) g.prevPage = g.page;   // Ajustes returns to where it was opened from
+    g.pages[g.page]->OnHide();
     g.page = p; g.pages[p]->OnShow(); g.ui.AnimSet(MakeId("pageT"), 0.f);
     g.needFrame = true; g.ui.KeepAnimating();
 }

@@ -6,6 +6,7 @@
 #include "../src/modules/UpdaterEngine.h"
 #include "../src/modules/AppsEngine.h"
 #include "../src/modules/StartupEngine.h"
+#include "../src/modules/SystemEngine.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include <cstdio>
@@ -290,6 +291,27 @@ static void TestStartup() {
     wprintf(L"  (%d startup entries read)\n", (int)list.size());
 }
 
+// Monitor del sistema: instance parsing, Task Manager's GPU rule, and two real samples (read-only).
+static void TestSysMon() {
+    wprintf(L"[sysmon]\n");
+    DWORD pid = 0; std::wstring t, l;
+    CHECK(SysMon::ParseGpuInstance(L"pid_1234_luid_0x00000000_0x0000D1E2_phys_0_eng_0_engtype_3D", pid, t, l) && pid == 1234 && t == L"3D" && l == L"0x00000000_0x0000D1E2");
+    CHECK(!SysMon::ParseGpuInstance(L"luid_0x00000000_0x0000D1E2_phys_0", pid, t, l));
+    CHECK(SysMon::GpuBusiest({ { L"3D", 20 }, { L"3D", 15 }, { L"VideoDecode", 30 }, { L"Copy", 1 } }) == 35);
+    CHECK(SysMon::GpuBusiest({ { L"3D", 80 }, { L"3D", 70 } }) == 100);
+    SysMon::Sampler sm;
+    sm.Take(); Sleep(1000);
+    SysMon::Sample s = sm.Take();
+    CHECK(s.cpu >= 0 && s.cpu <= 100 && !s.cores.empty());
+    CHECK(s.memTotal > 0 && s.memUsed > 0 && s.memUsed <= s.memTotal && s.commitLimit >= s.commitUsed);
+    CHECK(s.procs.size() > 20);
+    bool self = false; for (auto& p : s.procs) if (p.pid == GetCurrentProcessId() && p.mem > 0) self = true;
+    CHECK(self);
+    CHECK(s.gpuTemp == -1 || (s.gpuTemp > 0 && s.gpuTemp < 130));
+    wprintf(L"  cpu %.1f%%  cores %d  ram %llu/%llu MB  gpu '%s' %.1f%%  vram %llu/%llu MB  temp %d  disks %d  procs %d\n", s.cpu, (int)s.cores.size(),
+            s.memUsed >> 20, s.memTotal >> 20, s.gpuName.c_str(), s.gpu, s.gpuMemUsed >> 20, s.gpuMemTotal >> 20, s.gpuTemp, (int)s.disks.size(), (int)s.procs.size());
+}
+
 static void TestUninstallHelpers() {
     using namespace Updater;
     std::wstring f, a;
@@ -374,6 +396,7 @@ int wmain() {
     TestUninstallHelpers();
     TestAppsHelpers(box);
     TestStartup();
+    TestSysMon();
     TestLeafMotion();
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

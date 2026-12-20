@@ -1,16 +1,24 @@
 #include "../core/Host.h"
 #include "../ui/Ui.h"
 #include "StartupEngine.h"
+#include "SystemEngine.h"
+#include <deque>
 #include <shellapi.h>
 #include <thread>
 
-// Monitor: two independent views. "Inicio de Windows" lists what starts with the session and
-// enables/disables it the way Task Manager does (never deleting anything).
+// Monitor: two independent views. "Monitor del sistema" samples CPU, memory, GPU, disks and
+// processes once per second, only while it is on screen. "Inicio de Windows" lists what starts
+// with the session and enables/disables it the way Task Manager does (never deleting anything).
 namespace {
 
 using Startup::Entry;
 
 enum class View { System, Startup };
+enum class PSort { Name, Cpu, Mem, Io, Gpu };
+constexpr size_t kHistory = 60;   // seconds of history in the charts
+
+std::wstring Rate(double bps) { return FormatBytes((uint64_t)std::max(0.0, bps)) + L"/s"; }
+std::wstring Pct(double v) { wchar_t b[16]; swprintf_s(b, v < 10 ? L"%.1f %%" : L"%.0f %%", v); std::wstring r = b; if (Lang::Current() != Lang::En) for (auto& c : r) if (c == L'.') c = L','; return r; }
 enum class SFilter { All, Enabled, Disabled, Suspicious };
 
 const wchar_t* SourceText(Startup::Source s) {
@@ -33,7 +41,13 @@ public:
     bool Busy() const override { return toggling_; }
     const wchar_t* BusyText() const override { return L"Cambio en el inicio de Windows"; }
     bool OnEscape() override { if (confirm_ < 0) return false; confirm_ = -1; return true; }
-    void OnShow() override { if (!loaded_ && !loading_) Load(); }
+    void OnShow() override {
+        shown_ = true;
+        if (view_ == View::System) StartSampling();
+        else if (!loaded_ && !loading_) Load();
+    }
+    void OnHide() override { shown_ = false; StopSampling(); }
+    ~MonitorPage() override { StopSampling(); }
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
@@ -44,15 +58,38 @@ public:
         ui.g.Text(sub, { a.x, a.y + 36, a.w - 80, 20 }, 13.f, ui.pal.textFaint);
         ui.AccText(MakeId("mo-title"), { a.x, a.y, a.w - 80, 36 }, T(L"Monitor"));
         ui.AccText(MakeId("mo-sub"), { a.x, a.y + 36, a.w - 80, 20 }, sub);
-        if (ui.IconButton(MakeId("mo-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !toggling_, T(L"Actualizar lista")))
-            Load();
-        DrawStartup(ui, a, live);
+        std::vector<Ui::SegItem> views = { { T(L"Monitor del sistema"), Glyph::Monitor }, { T(L"Inicio de Windows"), Glyph::Power } };
+        int v = ui.Segmented(MakeId("mo-view"), a.x, a.y + 70, 36, views, (int)view_, live);
+        if (v >= 0 && v != (int)view_) {
+            view_ = (View)v;
+            if (view_ == View::System) StartSampling(); else { StopSampling(); if (!loaded_ && !loading_) Load(); }
+        }
+        RectF b{ a.x, a.y + 50, a.w, a.h - 50 };   // content under the view selector
+        if (view_ == View::Startup) {
+            if (ui.IconButton(MakeId("mo-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !toggling_, T(L"Actualizar lista")))
+                Load();
+            DrawStartup(ui, b, live);
+        } else DrawSystem(ui, b);
         if (confirm_ >= 0) DrawConfirm(ui, area);
     }
 
 private:
+    View view_ = View::System;
+    bool shown_ = false;
+    // System view: latest sample and history, written on the UI thread only.
+    std::shared_ptr<std::atomic<bool>> sampling_;
+    SysMon::Sample cur_;
+    std::vector<double> prevCores_;
+    float ease_ = 1;                  // 0 -> 1 over ~0.4 s after each sample, then the page goes idle
+    bool haveSample_ = false;
+    int sampleSeq_ = 0, easedSeq_ = 0;
+    std::deque<float> hCpu_, hMem_, hGpu_, hDisk_;
+    PSort psort_ = PSort::Cpu;
+    bool pdesc_ = true;
+    float pscroll_ = 0;
+
     std::vector<Entry> items_;
-    std::vector<size_t> view_;
+    std::vector<size_t> rows_;
     std::wstring query_;
     SFilter filter_ = SFilter::All;
     bool loaded_ = false, loading_ = false, toggling_ = false;
@@ -68,6 +105,10 @@ private:
     void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; Host::Announce(Show(info_)); }
 
     std::wstring Subtitle() const {
+        if (view_ == View::System) {
+            if (!haveSample_) return T(L"Leyendo los datos del sistema...");
+            return Lang::Fmt(T(L"{0} procesos  \x00B7  se actualiza cada segundo mientras esta vista está abierta"), { std::to_wstring(cur_.procs.size()) });
+        }
         if (loading_ && items_.empty()) return T(L"Leyendo los programas de inicio...");
         int on = 0, sus = 0;
         for (auto& e : items_) { if (e.enabled) ++on; if (e.suspicious) ++sus; }
@@ -101,7 +142,7 @@ private:
     }
 
     void Refilter() {
-        view_.clear();
+        rows_.clear();
         std::wstring q = Lower(query_);
         while (!q.empty() && q.back() == L' ') q.pop_back();
         for (size_t i = 0; i < items_.size(); ++i) {
@@ -111,11 +152,200 @@ private:
             if (filter_ == SFilter::Suspicious && !e.suspicious) continue;
             if (!q.empty() && Lower(Display(e)).find(q) == std::wstring::npos && Lower(e.publisher).find(q) == std::wstring::npos
                 && Lower(e.command).find(q) == std::wstring::npos) continue;
-            view_.push_back(i);
+            rows_.push_back(i);
         }
-        std::stable_sort(view_.begin(), view_.end(), [&](size_t x, size_t y) { return _wcsicmp(Display(items_[x]).c_str(), Display(items_[y]).c_str()) < 0; });
+        std::stable_sort(rows_.begin(), rows_.end(), [&](size_t x, size_t y) { return _wcsicmp(Display(items_[x]).c_str(), Display(items_[y]).c_str()) < 0; });
         ++listSeq_;
         scrollTarget_ = 0;
+    }
+
+    void StartSampling() {
+        if (sampling_ || !shown_) return;
+        auto run = std::make_shared<std::atomic<bool>>(true);
+        sampling_ = run;
+        std::thread([this, run] {
+            SysMon::Sampler sm;   // PDH query lives on this thread
+            HANDLE wait = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            bool first = true;
+            while (*run) {
+                SysMon::Sample s = sm.Take();
+                if (!*run) break;
+                if (!first) Host::Post([this, run, s = std::move(s)]() mutable { if (*run) Push(std::move(s)); });
+                WaitForSingleObject(wait, first ? 250 : 1000);   // first reading only primes the rates
+                first = false;
+            }
+            CloseHandle(wait);
+        }).detach();
+    }
+    void StopSampling() { if (sampling_) { *sampling_ = false; sampling_.reset(); } }
+
+    void Push(SysMon::Sample s) {
+        prevCores_ = cur_.cores;
+        cur_ = std::move(s);
+        haveSample_ = true;
+        ++sampleSeq_;
+        auto push = [](std::deque<float>& d, float v) { d.push_back(v); while (d.size() > kHistory) d.pop_front(); };
+        double maxDisk = 0; for (auto& d : cur_.disks) maxDisk = std::max(maxDisk, d.active);
+        push(hCpu_, (float)cur_.cpu);
+        push(hMem_, cur_.memTotal ? (float)(100.0 * cur_.memUsed / cur_.memTotal) : 0.f);
+        push(hGpu_, (float)std::max(0.0, cur_.gpu));
+        push(hDisk_, (float)maxDisk);
+    }
+
+    // Chart of the last minute; the newest value eases in instead of jumping.
+    void Spark(Ui& ui, const RectF& r, const std::deque<float>& h, D2D1_COLOR_F c) {
+        ui.g.FillRound(r, 8, WithAlpha(ui.pal.textFaint, 0.06f));
+        for (int i = 1; i < 4; ++i) ui.g.Line(r.x + 4, r.y + r.h * i / 4, r.r() - 4, r.y + r.h * i / 4, WithAlpha(ui.pal.textFaint, 0.10f));
+        if (h.size() < 2) return;
+        float step = (r.w - 8) / (kHistory - 1);
+        float last = h[h.size() - 2] + (h.back() - h[h.size() - 2]) * ease_;
+        auto Y = [&](float v) { return r.b() - 4 - std::clamp(v, 0.f, 100.f) / 100.f * (r.h - 8); };
+        float x0 = r.r() - 4 - (h.size() - 1) * step;
+        for (size_t i = 1; i < h.size(); ++i) {
+            float a = h[i - 1], b = i + 1 == h.size() ? last : h[i];
+            float xa = x0 + (i - 1) * step, xb = x0 + i * step;
+            for (float x = xa; x < xb; x += 2) {   // soft fill under the line
+                float v = a + (b - a) * (x - xa) / (xb - xa);
+                ui.g.FillRect({ x, Y(v), std::min(2.f, xb - x), r.b() - 4 - Y(v) }, WithAlpha(c, 0.10f));
+            }
+            ui.g.Line(xa, Y(a), xb, Y(b), c, 1.8f);
+        }
+    }
+
+    void Metric(Ui& ui, const RectF& c, const wchar_t* title, const std::wstring& big, const std::wstring& l1, const std::wstring& l2,
+                const std::deque<float>& h, D2D1_COLOR_F col, const char* key) {
+        ui.Card(c, 14, 0);
+        ui.g.Text(T(title), { c.x + 16, c.y + 12, c.w - 32, 20 }, 13.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(big, { c.x + 16, c.y + 32, c.w - 32, 34 }, 24.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(l1, { c.x + 16, c.y + 66, c.w - 32, 18 }, 12.f, ui.pal.textFaint);
+        ui.g.Text(l2, { c.x + 16, c.y + 84, c.w - 32, 18 }, 12.f, ui.pal.textFaint);
+        if (c.h >= 160) Spark(ui, { c.x + 12, c.y + 108, c.w - 24, c.h - 120 }, h, col);   // short windows: figures only
+        ui.AccText(MakeId(key, 1), c, std::wstring(T(title)) + L": " + big);
+        ui.AccHelp(l1 + L". " + l2);
+    }
+
+    void DrawSystem(Ui& ui, const RectF& a) {
+        if (!haveSample_) {
+            ui.Spinner(a.x + 12, a.y + 80, 8, ui.pal.accent, 2.f);
+            ui.g.Text(T(L"Leyendo los datos del sistema..."), { a.x + 30, a.y + 68, 400, 24 }, 13.f, ui.pal.textDim);
+            ui.KeepAnimating();
+            return;
+        }
+        const SysMon::Sample& s = cur_;
+        // One normalised ease per sample (values in % would take a second to settle and keep
+        // the window redrawing all the time).
+        if (easedSeq_ != sampleSeq_) { easedSeq_ = sampleSeq_; ui.AnimSet(MakeId("mo-ease"), 0.f); }
+        ease_ = ui.Anim(MakeId("mo-ease"), 1.f, 40.f);   // ~150 ms: few frames per sample
+        float top = a.y + 66;
+        bool wide = a.w >= 900;
+        int cols = wide ? 4 : 2;
+        float gap = 12, cw = (a.w - gap * (cols - 1)) / cols;
+        // Cards give up their charts before the process list disappears.
+        int rowsN = 4 / cols;
+        float chh = std::clamp((a.b() - top - 190 - gap * rowsN) / rowsN, 112.f, wide ? 196.f : 170.f);
+        auto cell = [&](int i) { return RectF{ a.x + (i % cols) * (cw + gap), top + (i / cols) * (chh + gap), cw, chh }; };
+
+        std::wstring na = T(L"No disponible");
+        RectF c0 = cell(0);
+        Metric(ui, c0, L"CPU", Pct(s.cpu), Lang::Fmt(T(L"{0} procesadores lógicos"), { std::to_wstring(s.cores.size()) }),
+               Lang::Fmt(T(L"Temperatura: {0}"), { na }), hCpu_, ui.pal.accent, "mo-cpu");
+        ui.AccHelp(T(L"Windows no ofrece una forma segura de leer la temperatura de la CPU sin instalar un controlador de bajo nivel: Leaf Core no lo hace."));
+        // Per-core bars along the top right of the CPU card.
+        if (!s.cores.empty()) {
+            float bw = std::min(6.f, (c0.w * 0.42f) / s.cores.size() - 2), bx = c0.r() - 16 - s.cores.size() * (bw + 2);
+            for (size_t i = 0; i < s.cores.size(); ++i) {
+                float from = i < prevCores_.size() ? (float)prevCores_[i] : (float)s.cores[i];
+                float v = from + ((float)s.cores[i] - from) * ease_;
+                RectF br{ bx + i * (bw + 2), c0.y + 16, bw, 40 };
+                ui.g.FillRound(br, 2, WithAlpha(ui.pal.textFaint, 0.12f));
+                ui.g.FillRound({ br.x, br.b() - br.h * v / 100.f, bw, br.h * v / 100.f }, 2, WithAlpha(ui.pal.accent, 0.75f));
+            }
+        }
+        Metric(ui, cell(1), L"Memoria", Pct(s.memTotal ? 100.0 * s.memUsed / s.memTotal : 0),
+               Lang::Fmt(T(L"{0} de {1} en uso"), { FormatBytes(s.memUsed), FormatBytes(s.memTotal) }),
+               Lang::Fmt(T(L"Confirmada: {0} de {1}"), { FormatBytes(s.commitUsed), FormatBytes(s.commitLimit) }), hMem_, ui.pal.accent2, "mo-mem");
+        std::wstring temp = s.gpuTemp >= 0 ? std::to_wstring(s.gpuTemp) + L" \x00B0" L"C" : na;
+        Metric(ui, cell(2), L"GPU", s.gpu >= 0 ? Pct(s.gpu) : na,
+               s.gpuMemTotal ? Lang::Fmt(T(L"Memoria de vídeo: {0} de {1}"), { FormatBytes(s.gpuMemUsed), FormatBytes(s.gpuMemTotal) }) : s.gpuName,
+               Lang::Fmt(T(L"Temperatura: {0}"), { temp }), hGpu_, ui.pal.accent3, "mo-gpu");
+        if (!s.gpuName.empty()) ui.AccHelp(s.gpuName);
+        double rd = 0, wr = 0, act = 0; for (auto& d : s.disks) { rd += d.readBps; wr += d.writeBps; act = std::max(act, d.active); }
+        Metric(ui, cell(3), L"Disco", Pct(act), Lang::Fmt(T(L"Lectura: {0}"), { Rate(rd) }), Lang::Fmt(T(L"Escritura: {0}"), { Rate(wr) }),
+               hDisk_, ui.pal.ok, "mo-disk");
+        if (!s.disks.empty()) {
+            std::wstring per;
+            for (auto& d : s.disks) per += Lang::Fmt(T(L"Disco {0}: {1} activo"), { d.name, Pct(d.active) }) + L". ";
+            ui.AccHelp(per);
+        }
+        DrawProcs(ui, { a.x, top + (cols == 4 ? 1 : 2) * (chh + gap) + 2, a.w, a.b() - (top + (cols == 4 ? 1 : 2) * (chh + gap) + 2) });
+    }
+
+    void DrawProcs(Ui& ui, const RectF& r) {
+        if (r.h < 80) return;
+        const SysMon::Sample& s = cur_;
+        std::vector<const SysMon::Proc*> ps;
+        for (auto& p : s.procs) ps.push_back(&p);
+        auto key = [&](const SysMon::Proc* p) { switch (psort_) { case PSort::Cpu: return p->cpu; case PSort::Mem: return (double)p->mem;
+                                                case PSort::Io: return p->ioBps; case PSort::Gpu: return p->gpu; default: return 0.0; } };
+        std::stable_sort(ps.begin(), ps.end(), [&](auto* x, auto* y) {
+            if (psort_ == PSort::Name) { int c = _wcsicmp(x->name.c_str(), y->name.c_str()); return pdesc_ ? c > 0 : c < 0; }
+            double a = key(x), b = key(y);
+            if (a != b) return pdesc_ ? a > b : a < b;
+            return _wcsicmp(x->name.c_str(), y->name.c_str()) < 0;
+        });
+        // Header: click to sort, again to reverse.
+        const float colW = std::min(120.f, r.w * 0.13f);
+        float xs[5] = { r.x + 14, r.r() - 14 - 4 * colW, r.r() - 14 - 3 * colW, r.r() - 14 - 2 * colW, r.r() - 14 - colW };
+        const wchar_t* heads[5] = { L"Proceso", L"CPU", L"Memoria", L"E/S", L"GPU" };
+        for (int i = 0; i < 5; ++i) {
+            RectF hr{ xs[i], r.y, i == 0 ? xs[1] - xs[0] - 8 : colW - 8, 28 };
+            std::wstring label = T(heads[i]);
+            if ((int)psort_ == i) label += pdesc_ ? L" \x2193" : L" \x2191";
+            Id id = MakeId("mo-ph", i);
+            bool hov = ui.Hover(hr);
+            if (hov) ui.wantHand = true;
+            AccNode& n = ui.AccAdd(id, AccRole::Button, Lang::Fmt(T(L"Ordenar procesos por {0}"), { T(heads[i]) }), hr, true);
+            (void)n;
+            bool focused = ui.Focusable(id, hr);
+            if ((hov && ui.released) || ui.FocusActivated(id)) {
+                if ((int)psort_ == i) pdesc_ = !pdesc_; else { psort_ = (PSort)i; pdesc_ = i != 0; }
+                pscroll_ = 0; ui.KeepAnimating();
+            }
+            ui.g.Text(label, hr, 12.f, (int)psort_ == i ? ui.pal.text : ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD, i == 0 ? Align::Left : Align::Right);
+            if (focused) ui.FocusRing(hr, 6);
+        }
+        if (s.procs.empty()) return;
+        ui.AccHelp(T(L"E/S incluye lecturas y escrituras de disco, red y dispositivos. Memoria es la memoria privada del proceso."));
+        RectF list{ r.x, r.y + 32, r.w, r.h - 32 };
+        const float rh = 30;
+        float maxScroll = std::max(0.f, ps.size() * rh - list.h);
+        if (ui.Hover(list)) pscroll_ -= ui.wheel * 90.f;
+        pscroll_ = std::clamp(pscroll_, 0.f, maxScroll);
+        float scroll = ui.Anim(MakeId("mo-pscroll"), pscroll_, 16.f);
+        ui.g.PushClip(list);
+        size_t first = (size_t)std::max(0.f, scroll / rh), last = std::min(ps.size(), first + (size_t)(list.h / rh) + 2);
+        for (size_t i = first; i < last; ++i) {
+            const SysMon::Proc& p = *ps[i];
+            float y = list.y + i * rh - scroll;
+            if (i % 2 == 0) ui.g.FillRound({ list.x, y, list.w, rh }, 6, WithAlpha(ui.pal.textFaint, 0.05f));
+            ui.g.Text(p.name, { xs[0], y, xs[1] - xs[0] - 8, rh }, 12.5f, ui.pal.text);
+            auto hot = [&](double v, double warn) { return v >= warn ? ui.pal.warn : ui.pal.textDim; };
+            ui.g.Text(Pct(p.cpu), { xs[1], y, colW - 8, rh }, 12.f, hot(p.cpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
+            ui.g.Text(FormatBytes(p.mem), { xs[2], y, colW - 8, rh }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
+            ui.g.Text(p.ioBps >= 1 ? Rate(p.ioBps) : L"0", { xs[3], y, colW - 8, rh }, 12.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
+            ui.g.Text(p.gpu >= 0 ? Pct(p.gpu) : L"\x2014", { xs[4], y, colW - 8, rh }, 12.f, hot(p.gpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
+        }
+        ui.g.PopClip();
+        // Narrator: the ten busiest processes of the current order.
+        for (size_t i = 0; i < std::min<size_t>(10, ps.size()); ++i) {
+            const SysMon::Proc& p = *ps[i];
+            ui.AccText(MakeId("mo-proc", i), { list.x, list.y + i * rh - scroll, list.w, rh },
+                       Lang::Fmt(T(L"{0}: CPU {1}, memoria {2}"), { p.name, Pct(p.cpu), FormatBytes(p.mem) }));
+        }
+        if (maxScroll > 0) {
+            float th = std::max(30.f, list.h * list.h / (ps.size() * rh));
+            ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
+        }
     }
 
     void DrawStartup(Ui& ui, const RectF& a, bool live) {
@@ -152,14 +382,14 @@ private:
             ui.KeepAnimating();
             return;
         }
-        if (view_.empty()) {
+        if (rows_.empty()) {
             std::wstring title = T(items_.empty() ? L"Ningún programa se inicia con Windows" : L"Ningún programa coincide");
             ui.g.Text(title, { list.x, list.y + 40, list.w, 24 }, 15.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
             ui.AccText(MakeId("mo-empty"), { list.x, list.y + 40, list.w, 24 }, title);
             return;
         }
         const float rh = 66, gap = 8;
-        float content = view_.size() * (rh + gap), maxScroll = std::max(0.f, content - list.h);
+        float content = rows_.size() * (rh + gap), maxScroll = std::max(0.f, content - list.h);
         if (live && ui.Hover(list)) scrollTarget_ -= ui.wheel * 120.f;
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("mo-scroll"), scrollTarget_, 16.f);
@@ -167,12 +397,12 @@ private:
         ui.SetHitClip(list);
         Id focusBefore = ui.Focused();
         float focusRow = -1;
-        for (size_t k = 0; k < view_.size(); ++k) {
+        for (size_t k = 0; k < rows_.size(); ++k) {
             float y = list.y + k * (rh + gap) - scroll;
             float e = ui.Anim(MakeId("mo-row-in", (uint64_t)listSeq_ * 65536 + k), 1.f, std::max(4.f, 12.f - k * 0.6f));
             float o = ui.g.Opacity(); ui.g.SetOpacity(o * e);
             size_t before = ui.acc.size();
-            DrawRow(ui, view_[k], { list.x + 16 * (1 - e), y, list.w, rh }, live);
+            DrawRow(ui, rows_[k], { list.x + 16 * (1 - e), y, list.w, rh }, live);
             for (size_t n = before; n < ui.acc.size(); ++n) if (ui.acc[n].id == focusBefore) focusRow = (float)k;
             ui.g.SetOpacity(o);
         }
