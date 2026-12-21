@@ -10,7 +10,6 @@ Minimizar|Minimize|Réduire|Minimieren
 Restaurar|Restore|Restaurer|Wiederherstellen
 Maximizar|Maximize|Agrandir|Maximieren
 Cerrar|Close|Fermer|Schließen
-Apariencia e idioma de Leaf Core|Leaf Core appearance and language|Apparence et langue de Leaf Core|Darstellung und Sprache von Leaf Core
 En curso: {0}|In progress: {0}|En cours : {0}|Läuft: {0}
 Hay una operación en curso:\n\n{0}\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?|An operation is in progress:\n\n{0}\n\nIf you close now, the system tool that is running will keep working in the background until it finishes. Close Leaf Core?|Une opération est en cours :\n\n{0}\n\nSi vous fermez maintenant, l'outil système en cours d'exécution continuera en arrière-plan jusqu'à la fin. Fermer Leaf Core ?|Ein Vorgang läuft:\n\n{0}\n\nWenn du jetzt schließt, arbeitet das laufende Systemtool im Hintergrund weiter, bis es fertig ist. Leaf Core schließen?
 No se pudo inicializar Direct2D/DirectComposition en este equipo.|Direct2D/DirectComposition could not be initialized on this PC.|Impossible d'initialiser Direct2D/DirectComposition sur cet ordinateur.|Direct2D/DirectComposition konnte auf diesem PC nicht initialisiert werden.
@@ -523,6 +522,44 @@ GPU|GPU|GPU|GPU
 Disco|Disk|Disque|Datenträger
 Proceso|Process|Processus|Prozess
 E/S|I/O|E/S|E/A
+Apariencia, idioma y actualizaciones de Leaf Core|Leaf Core appearance, language and updates|Apparence, langue et mises à jour de Leaf Core|Darstellung, Sprache und Updates von Leaf Core
+No se pudo conectar con GitHub. Comprueba tu conexión a Internet e inténtalo de nuevo.|Could not connect to GitHub. Check your Internet connection and try again.|Impossible de se connecter à GitHub. Vérifiez votre connexion Internet et réessayez.|Keine Verbindung zu GitHub. Prüfe deine Internetverbindung und versuche es erneut.
+GitHub ha limitado las consultas desde tu conexión. Inténtalo de nuevo dentro de una hora.|GitHub has limited requests from your connection. Try again in an hour.|GitHub a limité les requêtes depuis votre connexion. Réessayez dans une heure.|GitHub hat die Anfragen von deiner Verbindung begrenzt. Versuche es in einer Stunde erneut.
+La información de la actualización no es válida. No se ha instalado nada.|The update information is not valid. Nothing was installed.|Les informations de mise à jour ne sont pas valides. Rien n'a été installé.|Die Update-Informationen sind ungültig. Es wurde nichts installiert.
+La descarga no coincide con la publicada (SHA-256). Se ha descartado y no se ha instalado nada.|The download does not match the published file (SHA-256). It was discarded and nothing was installed.|Le téléchargement ne correspond pas au fichier publié (SHA-256). Il a été supprimé et rien n'a été installé.|Der Download stimmt nicht mit der veröffentlichten Datei überein (SHA-256). Er wurde verworfen und nichts wurde installiert.
+No se pudieron escribir los archivos. Comprueba el espacio libre del disco.|The files could not be written. Check the free disk space.|Impossible d'écrire les fichiers. Vérifiez l'espace disque libre.|Die Dateien konnten nicht geschrieben werden. Prüfe den freien Speicherplatz.
+Windows no dio permiso para actualizar la carpeta de Leaf Core. Sigue la versión que tenías.|Windows did not allow updating the Leaf Core folder. You still have your current version.|Windows n'a pas autorisé la mise à jour du dossier de Leaf Core. Vous conservez votre version actuelle.|Windows hat die Aktualisierung des Leaf-Core-Ordners nicht erlaubt. Deine bisherige Version bleibt erhalten.
+Leaf Core está abierto en otra ventana. Ciérrala e inténtalo de nuevo.|Leaf Core is open in another window. Close it and try again.|Leaf Core est ouvert dans une autre fenêtre. Fermez-la et réessayez.|Leaf Core ist in einem anderen Fenster geöffnet. Schließe es und versuche es erneut.
+La versión nueva no pudo iniciarse. Se mantiene la versión anterior con tus preferencias.|The new version could not start. The previous version was kept, with your preferences.|La nouvelle version n'a pas pu démarrer. La version précédente est conservée, avec vos préférences.|Die neue Version konnte nicht starten. Die vorherige Version bleibt mit deinen Einstellungen erhalten.
+Ya hay otra actualización de Leaf Core en curso.|Another Leaf Core update is already in progress.|Une autre mise à jour de Leaf Core est déjà en cours.|Ein anderes Leaf-Core-Update läuft bereits.
+No se pudo completar la actualización.|The update could not be completed.|La mise à jour n'a pas pu être terminée.|Das Update konnte nicht abgeschlossen werden.
+Instalando la actualización. Leaf Core se cerrará y se volverá a abrir.|Installing the update. Leaf Core will close and open again.|Installation de la mise à jour. Leaf Core va se fermer puis se rouvrir.|Das Update wird installiert. Leaf Core wird geschlossen und wieder geöffnet.
+Descargando la actualización|Downloading the update|Téléchargement de la mise à jour|Update wird heruntergeladen
+Leaf Core {0} instalado|Leaf Core {0} installed|Leaf Core {0} installé|Leaf Core {0} installiert
+Leaf Core está actualizado|Leaf Core is up to date|Leaf Core est à jour|Leaf Core ist aktuell
+Hay una versión nueva de Leaf Core: {0}|A new version of Leaf Core is available: {0}|Une nouvelle version de Leaf Core est disponible : {0}|Eine neue Version von Leaf Core ist verfügbar: {0}
+Nueva versión de Leaf Core|New version of Leaf Core|Nouvelle version de Leaf Core|Neue Version von Leaf Core
+Actualización lista|Update ready|Mise à jour prête|Update bereit
+Instalando la actualización|Installing the update|Installation de la mise à jour|Update wird installiert
+Actualización completada|Update completed|Mise à jour terminée|Update abgeschlossen
+No se pudo actualizar|Could not update|Échec de la mise à jour|Update fehlgeschlagen
+Leaf Core ha pasado de {0} a {1}|Leaf Core went from {0} to {1}|Leaf Core est passé de {0} à {1}|Leaf Core wurde von {0} auf {1} aktualisiert
+Instalada: {0}  \x2192  Disponible: {1}|Installed: {0}  \x2192  Available: {1}|Installée : {0}  \x2192  Disponible : {1}|Installiert: {0}  \x2192  Verfügbar: {1}
+Versión instalada: {0}|Installed version: {0}|Version installée : {0}|Installierte Version: {0}
+Novedades|What's new|Nouveautés|Neuerungen
+{0} % de {1}|{0}% of {1}|{0} % sur {1}|{0} % von {1}
+Se instalará cuando termine la operación en curso.|It will be installed when the current operation finishes.|Elle sera installée à la fin de l'opération en cours.|Es wird installiert, sobald der laufende Vorgang beendet ist.
+Leaf Core se cerrará y se volverá a abrir en unos segundos.|Leaf Core will close and open again in a few seconds.|Leaf Core va se fermer puis se rouvrir dans quelques secondes.|Leaf Core wird in wenigen Sekunden geschlossen und wieder geöffnet.
+Recordar más tarde|Remind me later|Me le rappeler plus tard|Später erinnern
+Actualizar ahora|Update now|Mettre à jour|Jetzt aktualisieren
+Entendido|Got it|Compris|Verstanden
+Reintentar|Try again|Réessayer|Erneut versuchen
+Versión disponible: {0}|Available version: {0}|Version disponible : {0}|Verfügbare Version: {0}
+Leaf Core busca versiones nuevas al abrirse y cada seis horas.|Leaf Core looks for new versions when it opens and every six hours.|Leaf Core recherche les nouvelles versions à l'ouverture et toutes les six heures.|Leaf Core sucht beim Öffnen und alle sechs Stunden nach neuen Versionen.
+Buscar actualizaciones|Check for updates|Rechercher des mises à jour|Nach Updates suchen
+Volver a la versión {0}|Go back to version {0}|Revenir à la version {0}|Zur Version {0} zurückkehren
+Las actualizaciones se descargan de GitHub, se comprueban con SHA-256 y conservan tus preferencias.|Updates are downloaded from GitHub, checked with SHA-256 and keep your preferences.|Les mises à jour sont téléchargées depuis GitHub, vérifiées avec SHA-256 et conservent vos préférences.|Updates werden von GitHub geladen, mit SHA-256 geprüft und behalten deine Einstellungen bei.
+Leaf Core es software libre (licencia MIT), desarrollado con asistencia de inteligencia artificial. Código, licencias y créditos: {0}|Leaf Core is free software (MIT license), developed with artificial intelligence assistance. Code, licenses and credits: {0}|Leaf Core est un logiciel libre (licence MIT), développé avec l'aide de l'intelligence artificielle. Code, licences et crédits : {0}|Leaf Core ist freie Software (MIT-Lizenz), entwickelt mit Unterstützung künstlicher Intelligenz. Code, Lizenzen und Danksagungen: {0}
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

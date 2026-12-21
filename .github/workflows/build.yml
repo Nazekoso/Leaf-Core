@@ -1,0 +1,86 @@
+name: build
+
+# Every push and pull request: build, self-tests and the exe as an artifact.
+# A tag vX.Y.Z-beta.N also publishes a beta Release. A tag without suffix (stable) only leaves a
+# draft: publishing a stable version is always a manual decision.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Translations are complete and generated
+        shell: powershell
+        run: |
+          python tools/lang_table.py
+          git diff --exit-code -- src/core/LangTable.inc
+          if ($LASTEXITCODE) { throw 'run tools/lang_table.py and commit the result' }
+          $m = python tools/lang_keys.py --missing
+          if ($m) { throw "untranslated: $m" }
+      - name: Build
+        shell: powershell
+        run: .\build.ps1
+      - name: Self-tests
+        shell: powershell
+        run: .\build.ps1 -OnlyTests
+      - name: Update test builds
+        shell: powershell
+        run: |
+          .\build.ps1 -TestHooks -TestVersion 0.9.0-beta.1
+          .\build.ps1 -TestHooks -TestVersion 0.9.0-beta.2
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LeafCore
+          path: |
+            dist/LeafCore.exe
+            dist/SHA256SUMS.txt
+            LICENSE
+            THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: LeafCore
+          path: out
+      - name: Publish
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:TAG.Substring(1)
+          $exe = Get-Item out/dist/LeafCore.exe
+          if ($exe.VersionInfo.ProductVersion -ne $version) { throw "tag $env:TAG does not match the exe ($($exe.VersionInfo.ProductVersion)): check src/core/Version.h" }
+          $sum = (Get-Content out/dist/SHA256SUMS.txt).Split(' ')[0]
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $sum) { throw 'SHA-256 mismatch' }
+          # Notes: the section of this version in CHANGELOG.md.
+          $log = [IO.File]::ReadAllText("$PWD/CHANGELOG.md") -replace "`r", ''
+          $m = [regex]::Match($log, '(?ms)^## ' + [regex]::Escape($version) + '\n(.*?)(?=^## |\z)')
+          if (-not $m.Success) { throw "CHANGELOG.md has no section for $version" }
+          [IO.File]::WriteAllText("$PWD/notes.md", $m.Groups[1].Value.Trim() + "`n")
+          Invoke-WebRequest -UseBasicParsing https://github.com/namazso/PawnIO.Modules/archive/refs/tags/0.2.12.zip -OutFile PawnIO.Modules-0.2.12-source.zip
+          Copy-Item res/pawnio/COPYING LGPL-2.1.txt
+          $kind = if ($version.Contains('-')) { '--prerelease' } else { '--draft' }
+          gh release create $env:TAG --verify-tag --title "Leaf Core $version" --notes-file notes.md $kind $exe.FullName out/dist/SHA256SUMS.txt LICENSE THIRD-PARTY-NOTICES.md LGPL-2.1.txt PawnIO.Modules-0.2.12-source.zip
+          if ($LASTEXITCODE) { throw 'gh release create failed' }

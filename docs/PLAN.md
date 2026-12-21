@@ -1,4 +1,6 @@
-﻿# Windows Toolkit (nueva versión): arquitectura y plan
+﻿# Leaf Core: arquitectura y plan
+
+Documento histórico del diseño (el proyecto se llamó Windows Toolkit hasta el 19/12/2026). La compilación, las versiones y las actualizaciones están en [DISTRIBUCION.md](DISTRIBUCION.md).
 
 Proyecto nuevo e independiente. No reutiliza código ni arquitectura de la versión anterior; esta solo sirve de referencia visual. Los tres BAT son la referencia funcional.
 
@@ -37,7 +39,7 @@ src/
     Theme                  claro/oscuro, detección del tema de Windows, color de acento
     Anim                   interpolaciones con easing y muelles; reloj por fotograma
     Worker                 hilos en segundo plano, cancelación, mensajes seguros a la UI
-    Settings               %LOCALAPPDATA%\WindowsToolkit\settings.ini y exclusions.txt
+    Settings               %LOCALAPPDATA%\LeafCore\settings.ini y exclusions.txt
     Elevation              detección de admin y relanzamiento con UAC
     Process                CreateProcess sin ventana, lectura de salida (UTF-8/UTF-16)
   ui/                      widgets propios: Button, Checkbox, InfoBadge(!), Tooltip,
@@ -47,7 +49,7 @@ src/
     Repair                 SFC/DISM secuencial + pantalla
     Updater                análisis WinGet, exclusiones, cola de actualización + pantalla
 tests/                     autopruebas del motor (carpetas temporales falsas, archivos bloqueados)
-dist/WindowsToolkit.exe    entregable
+dist/LeafCore.exe    entregable
 ```
 
 Reglas: la UI nunca bloquea; todo trabajo pesado corre en `Worker` y comunica resultados por mensajes. Se redibuja solo cuando hay animaciones o cambios, para que la CPU esté en reposo cuando la app está quieta.
@@ -81,7 +83,7 @@ Reglas: la UI nunca bloquea; todo trabajo pesado corre en `Worker` y comunica re
 3. **Repair**: ejecución secuencial, captura de salida, códigos de salida, política: si un paso falla se continúa con los siguientes y el resultado final queda "completado con errores".
 4. **Updater**: análisis, exclusiones persistentes, actualización individual y múltiple.
 5. **Pruebas reales** (con tu autorización para cada una) y compilación final estática, verificando dependencias del exe.
-6. **Entrega** de `dist\WindowsToolkit.exe`.
+6. **Entrega** de `dist\LeafCore.exe`.
 
 ## 8. Pruebas seguras
 

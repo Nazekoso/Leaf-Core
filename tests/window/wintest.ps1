@@ -1,4 +1,4 @@
-﻿# Automated native-window checks for a WindowsToolkit build. Opens the app, drives it with real
+﻿# Automated native-window checks for a Leaf Core build. Opens the app, drives it with real
 # mouse input and system commands, samples the screen. Performs no system operation.
 param([string]$Exe, [string]$Name, [string]$Out)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms

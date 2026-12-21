@@ -7,6 +7,8 @@
 #include "ui/Ui.h"
 #include "ui/Access.h"
 #include "modules/SystemEngine.h"
+#include "modules/SelfUpdateEngine.h"
+#include "modules/SelfUpdateUi.h"
 #include <dwmapi.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -24,6 +26,8 @@ namespace {
 enum class Backdrop { None, Mica21H2, Acrylic };
 constexpr int kMinW = 820, kMinH = 540;   // DIPs
 constexpr float kStrip = 44.f;            // caption strip without DWM glass (DIPs)
+constexpr UINT_PTR kUpdateTimer = 1;      // looks for a new version of Leaf Core
+constexpr UINT kUpdateEvery = 6 * 3600 * 1000;
 
 struct App {
     HWND hwnd = nullptr;
@@ -221,7 +225,7 @@ void DrawNav(const RectF& rail) {
         const wchar_t* label = T(items[i].label);
         AccNode& an = ui.AccAdd(id, i == PageSettings ? AccRole::Button : AccRole::Tab, label, r);
         an.selected = g.page == i;
-        if (i == PageSettings) an.help = T(L"Apariencia e idioma de Leaf Core");
+        if (i == PageSettings) an.help = T(L"Apariencia, idioma y actualizaciones de Leaf Core");
         else if (g.pages[i]->Busy()) an.help = Lang::Fmt(T(L"En curso: {0}"), { T(g.pages[i]->BusyText()) });
         bool focused = ui.Focusable(id, r);
         if ((hov && ui.released) || ui.FocusActivated(id)) ShowPage(i);
@@ -282,12 +286,17 @@ void Frame() {
     ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Translation(0, 14.f * (1 - t) * (1 - t)));
     // Pointer coordinates are in the untransformed space; widgets moving 14px during a
     // 200ms fade is visually fine and keeps hit-testing simple.
+    // The update notice floats over the page: under it the page sees no pointer.
+    const float mx = ui.mx, my = ui.my, wheel = ui.wheel;
+    if (SelfUpdateUi::CardRect(ui, content).contains(mx, my)) { ui.mx = ui.my = -1; ui.wheel = 0; }
     g.pages[g.page]->Draw(ui, content);
+    ui.mx = mx; ui.my = my; ui.wheel = wheel;
     ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Identity());
     ui.g.SetOpacity(1.f);
 
     DrawNav(rail);
     DrawCaption(w);
+    SelfUpdateUi::DrawCard(ui, content);
     ui.EndFrame();
     g.gfx.End();
     Access::AfterFrame();
@@ -457,6 +466,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g.needFrame = true;
         return 0;
     }
+    case WM_TIMER:
+        if (wp == kUpdateTimer) { SelfUpdateUi::CheckNow(false); g.needFrame = true; return 0; }
+        break;
     case WM_CLOSE:
         for (auto& p : g.pages) if (p && p->Busy()) {
             std::wstring m = Lang::Fmt(T(L"Hay una operación en curso:\n\n{0}\n\nSi cierras ahora, la herramienta del sistema que se esté ejecutando seguirá trabajando en segundo plano hasta terminar. ¿Cerrar Leaf Core?"),
@@ -489,6 +501,7 @@ void Post(std::function<void()> fn) {
 void Invalidate() { g.needFrame = true; }
 void Announce(const std::wstring& text) { Access::Announce(text); }
 bool IsAdmin() { return g.admin; }
+bool AnyBusy() { for (auto& p : g.pages) if (p && p->Busy()) return true; return false; }
 HWND Window() { return g.hwnd; }
 Season CurrentSeason() { return g.season; }
 void SetSeason(Season s) { ::SetSeason(s); }
@@ -509,6 +522,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g.admin = Sys::IsElevated();
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+#ifdef WT_TEST_HOOKS
+    // LC_TEST_DIR: preferences and updates in a sandbox folder instead of %LOCALAPPDATA%\LeafCore.
+    { wchar_t d[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"LC_TEST_DIR", d, MAX_PATH); if (n && n < MAX_PATH) Settings::OverrideDir(d); }
+#endif
+    if (int code = 0; argv && SelfUpdate::RunHelper(argc, argv, code)) { LocalFree(argv); return code; }
+    std::wstring updatedFrom, shownEvent;   // set by the updater when it starts this process
+    int updateFailed = 0;
+    for (int i = 1; argv && i < argc; ++i) {
+        if (wcsncmp(argv[i], L"--updated-from=", 15) == 0) updatedFrom = argv[i] + 15;
+        else if (wcsncmp(argv[i], L"--shown=", 8) == 0) shownEvent = argv[i] + 8;
+        else if (wcsncmp(argv[i], L"--update-failed=", 16) == 0) updateFailed = _wtoi(argv[i] + 16);
+    }
+#ifdef WT_TEST_HOOKS
+    if (!shownEvent.empty() && GetEnvironmentVariableW(L"LC_TEST_BROKEN", nullptr, 0)) return 99;   // a new version that cannot start
+#endif
     // Elevated helper for one "Finalizar proceso" confirmed in the Monitor: no window, exit code =
     // result. EndProcess re-checks the target itself, so the arguments are not trusted.
     for (int i = 1; argv && i < argc; ++i)
@@ -588,6 +616,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     SetWindowPos(g.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     ShowWindow(g.hwnd, show);
     g.pages[g.page]->OnShow();
+    Frame();
+    // Tells the updater that this version works; without it the previous one comes back.
+    if (HANDLE e = shownEvent.empty() ? nullptr : OpenEventW(EVENT_MODIFY_STATE, FALSE, shownEvent.c_str())) { SetEvent(e); CloseHandle(e); }
+    SelfUpdateUi::Start(updatedFrom, updateFailed);
+    SelfUpdateUi::CheckNow(false);
+    SetTimer(g.hwnd, kUpdateTimer, kUpdateEvery, nullptr);
 
     // Render only while something changes or animates; otherwise block in GetMessage (0% CPU idle).
     MSG m;

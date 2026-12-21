@@ -9,6 +9,7 @@ namespace Host {
     void Invalidate();                 // request a repaint (UI thread)
     void Announce(const std::wstring& text);   // status message read aloud by Narrator
     bool IsAdmin();
+    bool AnyBusy();                    // some page has an operation running
     // Restart elevated on the given page; the current instance closes if UAC is accepted.
     void RestartAsAdmin(int page);
     HWND Window();

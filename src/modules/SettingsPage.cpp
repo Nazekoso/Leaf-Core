@@ -1,7 +1,8 @@
-// Ajustes: two sections, Apariencia (season and light/dark mode) and Idioma. Every change applies
+// Ajustes: Apariencia (season and light/dark mode), Idioma and Actualizaciones. Every change applies
 // and saves at once. "Volver" (or Esc) returns to the section Ajustes was opened from.
 #include "../core/Host.h"
 #include "../ui/Ui.h"
+#include "SelfUpdateUi.h"
 
 namespace {
 
@@ -34,19 +35,19 @@ public:
         ui.g.Text(T(L"Los cambios se aplican y se guardan al momento."), { tx, a.y + 37, a.w - 38, 20 }, 13.f, ui.pal.textFaint);
 
         // Section switcher: a segmented control with a sliding highlight.
-        const wchar_t* secs[2] = { T(L"Apariencia"), T(L"Idioma") };
-        const wchar_t secGlyph[2] = { kPalette, kGlobe };
+        const wchar_t* secs[3] = { T(L"Apariencia"), T(L"Idioma"), T(L"Actualizaciones") };
+        const wchar_t secGlyph[3] = { kPalette, kGlobe, Glyph::Update };
         float sw0 = 0;
         for (auto* t : secs) sw0 = std::max(sw0, ui.g.MeasureText(t, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
         float segW = sw0 + 58, segH = 38;
-        RectF seg{ a.x, a.y + 72, 2 * segW + 8, segH + 8 };
+        RectF seg{ a.x, a.y + 72, 3 * segW + 8, segH + 8 };
         ui.g.FillRound(seg, 12, ui.pal.surface);
         ui.g.StrokeRound(seg, 12, ui.pal.stroke);
         float hx = ui.Anim(MakeId("st-segx"), seg.x + 4 + section_ * segW, 16.f);
         RectF hl{ hx, seg.y + 4, segW, segH };
         ui.g.FillRound(hl, 9, ui.pal.surfaceHi);
         ui.g.StrokeRound(hl, 9, WithAlpha(ui.pal.accent, 0.35f));
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             RectF r{ seg.x + 4 + i * segW, seg.y + 4, segW, segH };
             Id id = MakeId("st-sec", i);
             bool hov = ui.Hover(r);
@@ -72,7 +73,7 @@ public:
         ui.g.SetOpacity(o * t);
         ui.g.dc()->SetTransform(D2D1::Matrix3x2F::Translation((section_ ? 18.f : -18.f) * (1 - t) * (1 - t), 0) * old);
         RectF body{ a.x, seg.b() + 22, a.w, a.b() - seg.b() - 22 };
-        if (section_ == 0) Appearance(ui, body); else Language(ui, body);
+        if (section_ == 0) Appearance(ui, body); else if (section_ == 1) Language(ui, body); else SelfUpdateUi::DrawSettings(ui, body);
         ui.g.dc()->SetTransform(old);
         ui.g.SetOpacity(o);
     }

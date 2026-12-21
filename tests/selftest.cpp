@@ -9,6 +9,8 @@
 #include "../src/modules/SystemEngine.h"
 #include "../src/modules/CpuTempEngine.h"
 #include "../src/modules/DrivesEngine.h"
+#include "../src/modules/SelfUpdateEngine.h"
+#include "../src/core/Version.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include <cstdio>
@@ -520,6 +522,55 @@ static void TestDrives() {
         }
 }
 
+static void TestSelfUpdate(const std::wstring& box) {
+    using namespace SelfUpdate;
+    wprintf(L"[self update]\n");
+    auto cmp = [](const wchar_t* a, const wchar_t* b) { Version x, y; return Parse(a, x) && Parse(b, y) ? Compare(x, y) : 99; };
+    CHECK(cmp(L"0.9.0-beta.1", L"v0.9.0-beta.2") < 0 && cmp(L"0.9.0-beta.10", L"0.9.0-beta.9") > 0);
+    CHECK(cmp(L"1.0.0", L"1.0.0-beta.4") > 0 && cmp(L"0.10.0", L"0.9.9") > 0 && cmp(L"v1.2.3", L"1.2.3+build") == 0);
+    Version v;
+    CHECK(!Parse(L"", v) && !Parse(L"1.2", v) && !Parse(L"1.2.3x", v) && !Parse(L"1.2.3-", v) && !Parse(L"1.-2.3", v) && !Parse(L"latest", v));
+    CHECK(Parse(Current(), v) && IsBeta(L"1.0.0-beta.1") && !IsBeta(L"1.0.0"));
+
+    const std::string hash(64, 'a'), base = "https://github.com/" LC_REPO "/releases/download/";
+    auto rel = [&](std::string tag, bool pre, std::string url, std::string digest, bool draft = false, std::string name = "LeafCore.exe") {
+        return "{\"tag_name\":\"" + tag + "\",\"draft\":" + (draft ? "true" : "false") + ",\"prerelease\":" + (pre ? "true" : "false") +
+               ",\"body\":\"- one\",\"assets\":[{\"name\":\"" + name + "\",\"state\":\"uploaded\",\"size\":100,\"browser_download_url\":\"" + url + "\",\"digest\":" + digest + "}]}"; };
+    const std::string ok = "\"sha256:" + hash + "\"";
+    auto pick = [&](const std::string& items, const wchar_t* cur) { Release r; bool bad; return PickRelease("[" + items + "]", cur, r, bad) && !bad ? r.version : bad ? L"bad" : L""; };
+    const std::string b2 = rel("v0.9.0-beta.2", true, base + "v0.9.0-beta.2/LeafCore.exe", ok), b3 = rel("v0.9.0-beta.3", true, base + "x/LeafCore.exe", ok), s1 = rel("v1.0.0", false, base + "v1.0.0/LeafCore.exe", ok);
+    CHECK(pick(b2 + "," + b3, L"0.9.0-beta.1") == L"0.9.0-beta.3");       // newest, whatever the order
+    CHECK(pick(b3 + "," + s1 + "," + b2, L"0.9.0-beta.1") == L"1.0.0");    // betas move on to the stable version
+    CHECK(pick(b2, L"0.9.0-beta.2") == L"" && pick(b2, L"0.9.0") == L"");  // same version; never back to a beta
+    CHECK(pick(rel("v1.1.0-beta.1", true, base + "x/LeafCore.exe", ok), L"1.0.0") == L"");   // stable users get no betas
+    CHECK(pick(rel("v1.1.0", true, base + "x/LeafCore.exe", ok), L"1.0.0") == L"");
+    CHECK(pick(rel("v2.0.0", false, base + "x/LeafCore.exe", "null"), L"1.0.0") == L"");      // no hash
+    CHECK(pick(rel("v2.0.0", false, base + "x/LeafCore.exe", "\"sha256:zz\""), L"1.0.0") == L"");
+    CHECK(pick(rel("v2.0.0", false, "http://github.com/" LC_REPO "/releases/download/x/LeafCore.exe", ok), L"1.0.0") == L"");
+    CHECK(pick(rel("v2.0.0", false, "https://github.com.evil.example/LeafCore.exe", ok), L"1.0.0") == L"");
+    CHECK(pick(rel("v2.0.0", false, base + "x/LeafCore.exe", ok, true), L"1.0.0") == L"");    // draft
+    CHECK(pick(rel("v2.0.0", false, base + "x/Other.exe", ok, false, "Other.exe"), L"1.0.0") == L"");
+    CHECK(pick("{", L"1.0.0") == L"bad" && pick("", L"1.0.0") == L"");
+    CHECK(PlainNotes(L"## Title\r\n- **Bold** and `code`\r\ntext\r\n* [link](https://x.y) end\r\n- c", 2) == L"\x2022 Bold and code\n\x2022 link end");
+
+    // Replacing the exe: verified copy, atomic rename, nothing touched on any failure.
+    std::wstring dir = box + L"\\upd", src = dir + L"\\new.exe", dst = dir + L"\\app.exe";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    WriteFile(src, 3); WriteFile(dst, 10);
+    const std::wstring sha = Sha256(src), old = Sha256(dst);
+    CHECK(sha == L"cd2eb0837c9b4c962c22d2ff8b5441b7b45805887f051d39bf133b583baf6860");   // "xxx"
+    CHECK(SwapExe(src, dst, std::wstring(64, L'0')) == Result::BadHash && Sha256(dst) == old && !Exists(dst + L".new"));
+    HANDLE lock = CreateFileW(dst.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(SwapExe(src, dst, sha) == Result::InUse && Sha256(dst) == old && !Exists(dst + L".new"));
+    CloseHandle(lock);
+    CHECK(SwapExe(src, dst, sha) == Result::Ok && Sha256(dst) == sha && Exists(src));
+    CHECK(SwapExe(dir + L"\\missing.exe", dst, sha) == Result::Disk && Sha256(dst) == sha);
+    CHECK(PreviousVersion() == L"");
+    HANDLE a = Lock(), b = Lock();   // one update at a time
+    CHECK(a != INVALID_HANDLE_VALUE && b == INVALID_HANDLE_VALUE);
+    CloseHandle(a); b = Lock(); CHECK(b != INVALID_HANDLE_VALUE); CloseHandle(b);
+}
+
 int wmain() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
@@ -539,6 +590,7 @@ int wmain() {
     TestCpuTemp();
     TestLeafMotion();
     TestDrives();
+    TestSelfUpdate(box);
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);
     return g_fail ? 1 : 0;

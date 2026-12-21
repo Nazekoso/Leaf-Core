@@ -1,6 +1,10 @@
-﻿build/
-tools/*/
-dist/*.pdb
-*.obj
-
 build/
+dist/
+respaldos/
+tools/*/
+__pycache__/
+*.obj
+*.pdb
+.vs/
+*.user
+.env
