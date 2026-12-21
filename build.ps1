@@ -46,7 +46,7 @@ if ($TestHooks) {
 }
 & rc.exe /nologo @rcdefs /fo "$o\app.res" "$root\res\app.rc"
 if ($LASTEXITCODE) { throw 'rc failed' }
-# /Brepro and no debug data: the same source and compiler give the same exe, byte by byte.
+# /Brepro and no debug data: the same source, compiler and folder give the same exe, byte by byte.
 & cl.exe @common @defs @opt "/Fo$o\\" "/Fe$out" "$root\src\main.cpp" @core "$o\app.res" /link @libs /SUBSYSTEM:WINDOWS /LTCG /MANIFEST:NO /Brepro
 if ($LASTEXITCODE) { throw 'build failed' }
 

@@ -13,7 +13,7 @@ Requisitos: Windows 10 u 11 de 64 bits y las Build Tools de Visual Studio 2022 (
 
 Si PowerShell bloquea el script, ejecútalo así: `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
 
-La compilación es reproducible: el mismo código con el mismo compilador da el mismo SHA-256. El ejecutable publicado lo compila GitHub Actions, con otra versión del compilador, así que su SHA-256 no coincide con el de tu PC.
+La compilación es repetible: el mismo código, con el mismo compilador y en la misma carpeta, da el mismo SHA-256. En otra carpeta o con otro compilador cambia, así que el ejecutable que publica GitHub Actions no coincide byte a byte con el de tu PC.
 
 `build.ps1` falla si el ejecutable no es x64 o no lleva la versión de `src\core\Version.h`.
 
