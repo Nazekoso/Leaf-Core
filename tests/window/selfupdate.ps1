@@ -2,9 +2,10 @@
 # GitHub Releases API. Everything lives in a sandbox (LC_TEST_DIR): the installed app and the real
 # preferences are not touched. Build first:
 #   .\build.ps1 -TestHooks -TestVersion 0.9.0-beta.1 ; .\build.ps1 -TestHooks -TestVersion 0.9.0-beta.2
-# -Case: ok (update, then go back), badhash, cut, broken (new version cannot start), later, offline, busy
+# -Case: ok (update, then go back), badhash, cut, broken (new version cannot start), later, offline, busy,
+# denied (Windows refuses to write in the app folder).
 # Cases do not share anything, so several can run at the same time.
-param([Parameter(Mandatory)][ValidateSet('ok', 'badhash', 'cut', 'broken', 'later', 'offline', 'busy')][string]$Case,
+param([Parameter(Mandatory)][ValidateSet('ok', 'badhash', 'cut', 'broken', 'later', 'offline', 'busy', 'denied')][string]$Case,
       [string]$Out = "$PSScriptRoot\..\..\build\selfupdate")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
@@ -72,6 +73,7 @@ try {
     return
   }
   if ($Case -eq 'busy') { New-Item -ItemType Directory -Force "$box\data\update" | Out-Null; $lock = [IO.File]::Open("$box\data\update\lock", 'Create', 'Write', 'None') }
+  if ($Case -eq 'denied') { icacls "$box\app" /deny '*S-1-1-0:(WD,AD)' | Out-Null }
   Press 'Actualizar ahora'
   switch ($Case) {
     'ok' {
@@ -90,14 +92,16 @@ try {
       Check ((Hash) -eq $oldHash) 'previous exe back in place'
     }
     default {
-      $msg = @{ badhash = 'La descarga no coincide*'; cut = 'No se pudo conectar*'; busy = 'Ya hay otra*' }[$Case]
+      $msg = @{ badhash = 'La descarga no coincide*'; cut = 'No se pudo conectar*'; busy = 'Ya hay otra*'; denied = 'Windows no dio permiso*' }[$Case]
       Check (Wait-Text $msg) 'error explained'; Shot 'error.png'
       Check ((Hash) -eq $oldHash -and (App)) 'installed exe untouched, app still open'
+      if ($Case -eq 'denied') { Start-Sleep 4 }   # here the app was restarted: it cleans up a moment later
       Check (-not (Get-ChildItem "$box\data\update" -Filter 'LeafCore*' -ErrorAction SilentlyContinue)) 'nothing left behind'
     }
   }
   Check (-not (Get-ChildItem "$box\app" | ? Name -ne 'LeafCore.exe')) 'no extra files next to the app'
 } finally {
+  if ($Case -eq 'denied') { icacls "$box\app" /remove:d '*S-1-1-0' | Out-Null }
   if ($lock) { $lock.Dispose() }
   Get-Process | ? { $_.Path -and $_.Path.StartsWith("$box\") } | Stop-Process -ErrorAction SilentlyContinue
   if ($web) { Stop-Process -Id $web.Id -ErrorAction SilentlyContinue }

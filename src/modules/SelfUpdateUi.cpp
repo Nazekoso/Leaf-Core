@@ -15,7 +15,6 @@ struct State {
     Release rel;                  // valid from Available on
     std::wstring notes, from;     // from: version that was replaced (Done)
     Result err = Result::Ok;
-    bool errInstall = false;      // failed while updating, not while checking
     float progress = 0;
     int shownPct = -1;
     std::shared_ptr<std::atomic<bool>> cancel;
@@ -46,7 +45,7 @@ void Release_Lock() { if (s.lock != INVALID_HANDLE_VALUE) { CloseHandle(s.lock);
 
 void Fail(Result r) {
     Release_Lock();
-    s.st = St::Failed; s.err = r; s.errInstall = true; s.card = true;
+    s.st = St::Failed; s.err = r; s.card = true;
     Host::Announce(T(ErrText(r)));
 }
 
@@ -131,7 +130,7 @@ void CheckNow(bool manual) {
         Host::Post([=] {
             if (r != Result::Ok) {
                 if (!manual) { s.st = before == St::Available ? before : St::Idle; return; }   // offline at startup is not news
-                s.st = St::Failed; s.err = r; s.errInstall = false;
+                s.st = St::Failed; s.err = r;
                 Host::Announce(T(ErrText(r)));
                 return;
             }
@@ -239,7 +238,7 @@ void DrawCard(Ui& ui, const RectF& content) {
 
 void DrawSettings(Ui& ui, const RectF& a) {
     const float w = std::min(a.w, 620.f);
-    RectF c{ a.x, a.y, w, 128 };
+    RectF c{ a.x, a.y, w, 136 };
     ui.Card(c, 14);
     std::wstring cur = Current(), line = Lang::Fmt(T(L"Versión instalada: {0}"), { cur });
     ui.g.Text(line, { c.x + 20, c.y + 16, c.w - 40, 22 }, 15.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -258,11 +257,11 @@ void DrawSettings(Ui& ui, const RectF& a) {
     case St::Failed: st = T(ErrText(s.err)); col = ui.pal.err; break;
     default: st = T(L"Leaf Core busca versiones nuevas al abrirse y cada seis horas."); break;
     }
-    ui.g.Text(st, { c.x + 20, c.y + 42, c.w - 40, 18 }, 12.5f, col);
+    ui.g.Text(st, { c.x + 20, c.y + 41, c.w - 40, 34 }, 12.5f, col, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);   // errors may need two lines
     ui.AccText(MakeId("su-state"), { c.x + 20, c.y + 42, c.w - 40, 18 }, st);
     std::wstring l = avail ? T(L"Actualizar ahora") : T(L"Buscar actualizaciones");
     float bw = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 60;
-    if (ui.Button(MakeId("su-check"), { c.x + 20, c.y + 74, bw, 36 }, l, BtnStyle::Primary, CanCheck(), avail ? Glyph::Download : Glyph::Refresh)) {
+    if (ui.Button(MakeId("su-check"), { c.x + 20, c.y + 82, bw, 36 }, l, BtnStyle::Primary, CanCheck(), avail ? Glyph::Download : Glyph::Refresh)) {
         if (avail) BeginUpdate(); else CheckNow(true);
     }
 
