@@ -13,9 +13,9 @@ Mantenimiento de Windows en una sola aplicación pequeña, sin instalador ni dep
 | Limpieza | Borra archivos temporales y vacía la papelera |
 | Reparar | Ejecuta SFC y DISM paso a paso, y ofrece 22 arreglos para averías concretas de Windows, con copia previa cuando cambian algo |
 | Updater | Busca y actualiza las aplicaciones instaladas (WinGet) |
-| Monitor | CPU, memoria, GPU, discos, procesos y programas de inicio |
+| Monitor | CPU, memoria, GPU, discos, procesos y programas de inicio, con solución para las entradas rotas |
 | Unidades | Salud (SMART), velocidad, mapa de sectores y reparación de cada disco; detección de almacenamiento falso |
-| Aplicaciones | Lista, búsqueda y desinstalación con el asistente de cada aplicación |
+| Aplicaciones | Lista, búsqueda y desinstalación con el asistente de cada aplicación; quita de la lista las que ya no tienen desinstalador, con copia para restaurarlas |
 | Ajustes | Cuatro temas estacionales, modo claro u oscuro, cuatro idiomas y actualizaciones |
 
 ## Instalar
