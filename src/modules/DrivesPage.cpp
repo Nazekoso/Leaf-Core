@@ -129,8 +129,7 @@ private:
         if (live && ui.Hover(list)) scroll_ -= ui.wheel * 120.f;
         scroll_ = std::clamp(scroll_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("dr-scroll"), scroll_, 16.f);
-        ui.PushListClip(list);
-        ui.SetHitClip(list);
+        ui.BeginList(list, scroll, maxScroll);
         const Id focus = ui.Focused();
         float y = list.y - scroll, focusTop = -1, focusH = 0;
         const Disk* open = nullptr;
@@ -147,18 +146,9 @@ private:
             for (size_t n = before; n < ui.acc.size(); ++n) if (focus && ui.acc[n].id == focus) { focusTop = y - list.y + scroll; focusH = h; }
             y += h + gap;
         }
-        ui.ClearHitClip();
-        ui.g.PopClip();
-        if (focusTop >= 0 && focus != lastFocus_) {
-            if (focusTop < scroll_) scroll_ = focusTop;
-            else if (focusTop + focusH > scroll_ + list.h) scroll_ = focusTop + focusH - list.h;
-            scroll_ = std::clamp(scroll_, 0.f, maxScroll);
-        }
+        ui.EndList();
+        if (focusTop >= 0 && focus != lastFocus_) scroll_ = Ui::Reveal(scroll_, focusTop, focusH, list.h, maxScroll);
         lastFocus_ = focus;
-        if (maxScroll > 0) {
-            float th = std::max(30.f, list.h * list.h / content);
-            ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
-        }
         if (open) { const Disk d = *open; detail_.Show(ui, d); }
     }
 

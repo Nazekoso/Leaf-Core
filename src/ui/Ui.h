@@ -27,6 +27,15 @@ namespace Glyph {
         Monitor = 0xE9D9, Power = 0xE7E8, Drive = 0xEDA2, Back = 0xE72B, Forward = 0xE76C, Speed = 0xEC4A, Edit = 0xE70F, Letter = 0xE8AC, Usb = 0xE88E;
 }
 
+// Key of one of a widget's own animations. Hashed, so that it never lands on another widget's id or
+// on the id + n of a page (a disabled button and the switch next to it once shared a value that way).
+enum class Part { Hover, Press, Enabled, Value, Down, Tip, SegX, SegW };
+constexpr Id PartId(Id id, Part p) {
+    uint64_t h = id ^ (((uint64_t)p + 1) * 0x9E3779B97F4A7C15ull);
+    h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ull; h = (h ^ (h >> 27)) * 0x94D049BB133111EBull;
+    return h ^ (h >> 31);
+}
+
 bool SystemAnimations();   // Windows' "animation effects" setting
 
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };
@@ -70,6 +79,7 @@ public:
     // Smoothly approaches target; speed ~ 1/seconds. Snaps on first use.
     float Anim(Id id, float target, float speed = 14.f);
     void AnimSet(Id id, float v) { anims_[id] = v; }
+    float AnimAt(Id id) const { auto it = anims_.find(id); return it == anims_.end() ? -1.f : it->second; }   // for the selftest
 
     bool Hover(const RectF& r) const { return r.contains(mx, my) && hitClip_.contains(mx, my); }
     // Restricts hit-testing (e.g. to a scrolling list's viewport).
@@ -83,7 +93,7 @@ public:
                   const std::wstring& name = L"", float hitRad = 0);   // hitRad: corner radius of extraHit when it is a card, which lights up instead of the box
     void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"", const wchar_t* head = nullptr);   // head: caption of a mono tooltip, translated
     // Bubble shown this frame above everything (drawn in EndFrame, opaque, fades in and out).
-    void ShowTip(Id id, const RectF& anchor, const std::wstring& text, bool mono = false) { tips_.push_back({ id ^ 0x3C3C5A5A, anchor, text, mono }); }
+    void ShowTip(Id id, const RectF& anchor, const std::wstring& text, bool mono = false) { tips_.push_back({ PartId(id, Part::Tip), anchor, text, mono }); }
     // Opaque bubble that opens sideways from `anchor` (right if it fits, else left), never below,
     // kept inside the window. Draw it after the content it belongs to, outside any clip.
     void SideTip(Id id, const RectF& anchor, const std::wstring& text, bool show);
@@ -116,8 +126,14 @@ public:
     static constexpr float kGlow = 8.f;
     float Lit(Id id, bool on) { return Anim(id, on ? 1.f : 0.f, motion_ ? 20.f : 1e6f); }
     void Glow(Id id, const RectF& r, float rad, float lit, const D2D1_COLOR_F* color = nullptr, bool dense = false);
-    // Clip of a scrolling list: the glow of the first and last rows needs room.
-    void PushListClip(const RectF& list) { g.PushClip({ list.x - kGlow, list.y - kGlow, list.w + 2 * kGlow, list.h + 2 * kGlow }); }
+    // Scrolling area. BeginList clips drawing and hit-testing to `list` (plus `bleed` for the glow of
+    // the first and last rows; 0 when something sits right above) and fades the content out at an edge
+    // that hides more of it, the more the further it is scrolled from that end. EndList also draws the
+    // scroll thumb. Reveal() is the scroll offset that shows [top, top + h] of the content clear of the fade.
+    static constexpr float kFade = 20.f;
+    void BeginList(const RectF& list, float scroll, float maxScroll, float bleed = kGlow);
+    void EndList();
+    static float Reveal(float scroll, float top, float h, float viewH, float maxScroll);
     Id Focused() const { return focus_; }
     // Rect of the focused widget this frame, if it registered one.
     const RectF* FocusRect() const { return focusRectValid_ ? &focusRect_ : nullptr; }
@@ -141,6 +157,8 @@ private:
     std::unordered_map<Id, float> anims_;
 
     bool animating_ = false, motion_ = true;
+    RectF list_{};                      // the list being drawn, between BeginList and EndList
+    float listScroll_ = 0, listMax_ = 0;
     float pressX_ = -1, pressY_ = -1;   // where the button went down
     RectF hitClip_{ -1e6f, -1e6f, 2e6f, 2e6f };
     Id active_ = 0;

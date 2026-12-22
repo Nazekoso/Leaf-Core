@@ -51,6 +51,9 @@ public:
 
     void PushClip(const RectF& r) { dc_->PushAxisAlignedClip(r.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
     void PopClip() { dc_->PopAxisAlignedClip(); }
+    // Clip whose content fades to transparent over `len` at the top and bottom: 0 not at all .. 1 fully.
+    void PushFade(const RectF& r, float len, float top, float bottom);
+    void PopFade() { if (fading_) dc_->PopLayer(); else PopClip(); }
     void SetOpacity(float o) { opacity_ = o; }   // multiplies every color drawn
     float Opacity() const { return opacity_; }
     void SetMono(bool m) { mono_ = m; }        // monospace text (for command lines)
@@ -83,6 +86,9 @@ private:
     ComPtr<IDCompositionVisual> visual_;
     ComPtr<IDWriteFactory> dwrite_;
     ComPtr<ID2D1SolidColorBrush> brush_;
+    ComPtr<ID2D1LinearGradientBrush> fade_;   // device-dependent, rebuilt when its stops change
+    float fadeKey_[3] = {};                   // len / height, top, bottom
+    bool fading_ = false;
     std::map<uint64_t, ComPtr<IDWriteTextFormat>> formats_;
     std::wstring iconFont_;
     std::wstring textFont_;

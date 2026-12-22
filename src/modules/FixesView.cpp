@@ -121,8 +121,7 @@ void FixesView::Draw(Ui& ui, const RectF& a, bool live) {
     if (live && ui.Hover(list)) scroll_ -= ui.wheel * 120.f;
     scroll_ = std::clamp(scroll_, 0.f, maxScroll);
     float scroll = ui.Anim(MakeId("fx-scroll"), scroll_, 16.f);
-    ui.PushListClip(list);
-    ui.SetHitClip(list);
+    ui.BeginList(list, scroll, maxScroll);
     Id focus = ui.Focused();
     float focusTop = -1;
     y = list.y - scroll;
@@ -145,18 +144,10 @@ void FixesView::Draw(Ui& ui, const RectF& a, bool live) {
         }
         y += kGap;
     }
-    ui.ClearHitClip();
-    ui.g.PopClip();
-    if (focusTop >= 0 && focus != lastFocus_) {   // follow the focus when it moves, never against the wheel
-        if (focusTop < scroll_) scroll_ = focusTop;
-        else if (focusTop + kRow > scroll_ + list.h) scroll_ = focusTop + kRow - list.h;
-        scroll_ = std::clamp(scroll_, 0.f, maxScroll);
-    }
+    ui.EndList();
+    if (focusTop >= 0 && focus != lastFocus_)   // follow the focus when it moves, never against the wheel
+        scroll_ = Ui::Reveal(scroll_, focusTop, kRow, list.h, maxScroll);
     lastFocus_ = focus;
-    if (maxScroll > 0) {
-        float th = std::max(30.f, list.h * list.h / content);
-        ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
-    }
 }
 
 void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {

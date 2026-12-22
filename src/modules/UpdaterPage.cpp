@@ -276,8 +276,7 @@ private:
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("up-scroll"), scrollTarget_, 16.f);
 
-        ui.PushListClip(list);
-        ui.SetHitClip(list);
+        ui.BeginList(list, scroll, maxScroll);
         Id focusBefore = ui.Focused();
         float focusRow = -1;
         for (size_t i = 0; i < rows_.size(); ++i) {
@@ -290,21 +289,10 @@ private:
             for (size_t k = before; k < ui.acc.size(); ++k) if (ui.acc[k].id == focusBefore) focusRow = (float)i;
             ui.g.SetOpacity(o);
         }
-        ui.ClearHitClip();
-        ui.g.PopClip();
+        ui.EndList();
         // Keyboard focus moved to a row outside the viewport: scroll it into view.
-        if (focusRow >= 0) {
-            float top = focusRow * (rh + gap);
-            if (top < scrollTarget_) scrollTarget_ = top;
-            else if (top + rh > scrollTarget_ + list.h) scrollTarget_ = top + rh - list.h;
-            scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
-        }
+        if (focusRow >= 0) scrollTarget_ = Ui::Reveal(scrollTarget_, focusRow * (rh + gap), rh, list.h, maxScroll);
 
-        if (maxScroll > 0) {
-            float th = std::max(30.f, list.h * list.h / content);
-            float ty = list.y + (list.h - th) * (scroll / maxScroll);
-            ui.g.FillRound({ list.r() + 10, ty, 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
-        }
     }
 
     void DrawRow(Ui& ui, Row& row, const RectF& r, size_t idx, bool live) {

@@ -262,8 +262,7 @@ private:
         if (live && ui.Hover(list)) scrollTarget_ -= ui.wheel * 120.f;
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("ap-scroll"), scrollTarget_, 16.f);
-        ui.PushListClip(list);
-        ui.SetHitClip(list);
+        ui.BeginList(list, scroll, maxScroll);
         Id focusBefore = ui.Focused();
         float focusRow = -1;
         for (size_t k = 0; k < view_.size(); ++k) {
@@ -277,19 +276,8 @@ private:
             for (size_t n = before; n < ui.acc.size(); ++n) if (ui.acc[n].id == focusBefore) focusRow = (float)k;
             ui.g.SetOpacity(o);
         }
-        ui.ClearHitClip();
-        ui.g.PopClip();
-        if (focusRow >= 0) {
-            float top = focusRow * (rh + gap);
-            if (top < scrollTarget_) scrollTarget_ = top;
-            else if (top + rh > scrollTarget_ + list.h) scrollTarget_ = top + rh - list.h;
-            scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
-        }
-        if (maxScroll > 0) {
-            float th = std::max(30.f, list.h * list.h / content);
-            float ty = list.y + (list.h - th) * (scroll / maxScroll);
-            ui.g.FillRound({ list.r() + 10, ty, 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
-        }
+        ui.EndList();
+        if (focusRow >= 0) scrollTarget_ = Ui::Reveal(scrollTarget_, focusRow * (rh + gap), rh, list.h, maxScroll);
     }
 
     bool CanUninstall(const Item& it) const { return !it.a.essential && (it.a.store || !it.a.uninstall.empty()); }

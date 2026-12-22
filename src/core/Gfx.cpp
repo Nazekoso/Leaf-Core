@@ -30,7 +30,7 @@ bool Gfx::Init(HWND hwnd) {
 bool Gfx::CreateDevice() {
     for (auto& la : leafArt_) la = {};
     for (auto& fs : foliage_) for (auto& f : fs) f = {};
-    target_.Reset(); dc_.Reset(); d2dDevice_.Reset(); swap_.Reset(); visual_.Reset(); dcompTarget_.Reset(); dcomp_.Reset(); d3d_.Reset(); brush_.Reset();
+    target_.Reset(); dc_.Reset(); d2dDevice_.Reset(); swap_.Reset(); visual_.Reset(); dcompTarget_.Reset(); dcomp_.Reset(); d3d_.Reset(); brush_.Reset(); fade_.Reset();
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
     if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3d_, nullptr, nullptr);
@@ -138,6 +138,26 @@ void Gfx::StrokeRoundGradient(const RectF& r, float rad, D2D1_COLOR_F a, D2D1_CO
     if (FAILED(dc_->CreateLinearGradientBrush({ { r.x, r.y }, { r.x, r.b() } }, col.Get(), &br))) return;
     RectF q = r.inset(w / 2);
     dc_->DrawRoundedRectangle(D2D1::RoundedRect(q.d2d(), rad, rad), br.Get(), w);
+}
+
+void Gfx::PushFade(const RectF& r, float len, float top, float bottom) {
+    const float k = std::min(0.5f, len / std::max(1.f, r.h)), key[3] = { k, top, bottom };
+    fading_ = top > 0 || bottom > 0;
+    if (fading_ && (!fade_ || memcmp(key, fadeKey_, sizeof(key)) != 0)) {
+        D2D1_GRADIENT_STOP st[10];
+        for (int i = 0; i < 5; ++i) {   // smoothstep: no visible line where the fade ends
+            const float t = i / 4.f, s = 1 - t * t * (3 - 2 * t);
+            st[i] = { t * k, D2D1::ColorF(0, 0, 0, 1 - top * s) };
+            st[9 - i] = { 1 - t * k, D2D1::ColorF(0, 0, 0, 1 - bottom * s) };
+        }
+        ComPtr<ID2D1GradientStopCollection> col;
+        fade_.Reset();
+        if (SUCCEEDED(dc_->CreateGradientStopCollection(st, 10, &col))) dc_->CreateLinearGradientBrush({ {}, {} }, col.Get(), &fade_);
+        memcpy(fadeKey_, key, sizeof(key));
+    }
+    if (!fading_ || !fade_) { fading_ = false; PushClip(r); return; }
+    fade_->SetStartPoint({ 0, r.y }); fade_->SetEndPoint({ 0, r.b() });
+    dc_->PushLayer(D2D1::LayerParameters1(r.d2d(), nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), 1.f, fade_.Get()), nullptr);
 }
 
 void Gfx::RadialGlow(float cx, float cy, float rx, float ry, D2D1_COLOR_F c) {

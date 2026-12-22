@@ -349,8 +349,7 @@ private:
         if (ui.Hover(list)) pscroll_ -= ui.wheel * 90.f;
         pscroll_ = std::clamp(pscroll_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("mo-pscroll"), pscroll_, 16.f);
-        ui.g.PushClip(list);
-        ui.SetHitClip(list);
+        ui.BeginList(list, scroll, maxScroll, 0);   // the header sits right above: fade below it
         size_t first = (size_t)std::max(0.f, scroll / rh), last = std::min(ps.size(), first + (size_t)(list.h / rh) + 2);
         // Every row is a choice for the keyboard and Narrator; only the visible ones are drawn.
         for (size_t i = 0; i < ps.size(); ++i) {
@@ -364,7 +363,7 @@ private:
             n.selected = sel; n.offscreen = !vis;
             if (block) n.help = T(block);
             bool focused = ui.Focusable(rid, row);
-            if (focused && !vis) pscroll_ = std::clamp(i * rh - list.h / 2, 0.f, maxScroll);   // keyboard focus brings the row into view
+            if (focused) pscroll_ = Ui::Reveal(pscroll_, i * rh, rh, list.h, maxScroll);   // keyboard focus brings the row into view
             bool hov = vis && live && ui.Hover(row);
             if (hov) ui.wantHand = true;
             if (live && ((hov && ui.released) || ui.FocusActivated(rid))) Select(p);
@@ -380,12 +379,7 @@ private:
             ui.g.Text(p.gpu >= 0 ? Pct(p.gpu) : L"\x2014", { xs[4], y, colW - 8, rh }, 12.f, hot(p.gpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
             if (focused) ui.FocusRing(row, 7);
         }
-        ui.ClearHitClip();
-        ui.g.PopClip();
-        if (maxScroll > 0) {
-            float th = std::max(30.f, list.h * list.h / (ps.size() * rh));
-            ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
-        }
+        ui.EndList();
     }
 
     // Selected process: details plus its two actions. "Finalizar tarea" is always shown.
@@ -457,8 +451,7 @@ private:
         if (live && ui.Hover(list)) scrollTarget_ -= ui.wheel * 120.f;
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("mo-scroll"), scrollTarget_, 16.f);
-        ui.PushListClip(list);
-        ui.SetHitClip(list);
+        ui.BeginList(list, scroll, maxScroll);
         Id focusBefore = ui.Focused();
         float focusRow = -1;
         tipShow_ = false;
@@ -471,18 +464,8 @@ private:
             for (size_t n = before; n < ui.acc.size(); ++n) if (ui.acc[n].id == focusBefore) focusRow = (float)k;
             ui.g.SetOpacity(o);
         }
-        ui.ClearHitClip();
-        ui.g.PopClip();
-        if (focusRow >= 0) {
-            float top = focusRow * (rh + gap);
-            if (top < scrollTarget_) scrollTarget_ = top;
-            else if (top + rh > scrollTarget_ + list.h) scrollTarget_ = top + rh - list.h;
-            scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
-        }
-        if (maxScroll > 0) {
-            float th = std::max(30.f, list.h * list.h / content);
-            ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * (scroll / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
-        }
+        ui.EndList();
+        if (focusRow >= 0) scrollTarget_ = Ui::Reveal(scrollTarget_, focusRow * (rh + gap), rh, list.h, maxScroll);
         if (tipId_) ui.SideTip(tipId_, tipAnchor_, tipText_, tipShow_ && live);
     }
 

@@ -26,7 +26,7 @@ $common = '/nologo', '/std:c++20', '/EHsc', '/W4', '/permissive-', '/utf-8', '/D
 $libs = 'd3d11.lib', 'dxgi.lib', 'd2d1.lib', 'dwrite.lib', 'dcomp.lib', 'dwmapi.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'gdi32.lib', 'advapi32.lib', 'uxtheme.lib', 'uiautomationcore.lib', 'oleaut32.lib', 'dxguid.lib'
 
 $core = Get-ChildItem "$root\src\core\*.cpp", "$root\src\ui\*.cpp", "$root\src\modules\*.cpp" | ForEach-Object FullName
-$engines = Get-ChildItem "$root\src\core\Sys.cpp", "$root\src\core\Settings.cpp", "$root\src\core\Lang.cpp", "$root\src\modules\*Engine.cpp" | ForEach-Object FullName
+$engines = Get-ChildItem "$root\src\core\Sys.cpp", "$root\src\core\Settings.cpp", "$root\src\core\Lang.cpp", "$root\src\core\Gfx.cpp", "$root\src\ui\Ui.cpp", "$root\src\modules\*Engine.cpp" | ForEach-Object FullName
 
 if ($Tests -or $OnlyTests) {
     $tobj = Join-Path $obj 'tests'; New-Item -ItemType Directory -Force $tobj | Out-Null

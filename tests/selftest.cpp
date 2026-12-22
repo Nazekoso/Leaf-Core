@@ -17,6 +17,7 @@
 #include "../src/core/Version.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
+#include "../src/ui/Ui.h"
 #include <winioctl.h>
 #include <cstdio>
 #include <set>
@@ -336,6 +337,47 @@ static void TestStartup() {
     wprintf(L"  (%d startup entries read)\n", (int)list.size());
 }
 
+// The widget layer, on a real but hidden window: animations settle and lists fade.
+static void TestUi() {
+    wprintf(L"[ui]\n");
+    HWND w = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+    Gfx gfx; CHECK(w && gfx.Init(w));
+    Ui ui(gfx); ui.dt = 0.016f;
+    auto frame = [&](auto draw) { ui.BeginFrame(); gfx.Begin(96); gfx.Clear(D2D1::ColorF(0, 0, 0, 0)); draw(); ui.EndFrame(); gfx.dc()->EndDraw(); };
+    // A startup row: "Desinstalar" (id + 11) disabled beside the switch (id + 13), which used to share a value with it.
+    for (int k = 0; k < 4; ++k) {
+        const Id id = MakeId("row", k); const bool on = k & 1, can = (k & 2) != 0;
+        for (int i = 0; i < 200; ++i) frame([&] { ui.Button(id + 10, { 0, 0, 90, 32 }, L"a", BtnStyle::Secondary, true); ui.Button(id + 11, { 100, 0, 90, 32 }, L"b", BtnStyle::Secondary, can); ui.Switch(id + 13, { 200, 0, 46, 26 }, on, true, L"c"); });
+        CHECK(ui.AnimAt(PartId(id + 13, Part::Value)) == (on ? 1.f : 0.f) && !ui.Animating());
+    }
+    std::set<Id> keys; size_t n = 0;
+    for (Id i = 0; i < 2000; ++i) { keys.insert(MakeId("x") + i); ++n; for (int p = 0; p <= (int)Part::SegW; ++p) { keys.insert(PartId(MakeId("x") + i, (Part)p)); ++n; } }
+    CHECK(keys.size() == n);   // no widget's animation is on another's id
+    // Keyboard: the row ends up clear of the fade, except at the ends, where there is none; and it stays put.
+    CHECK(Ui::Reveal(0, 0, 66, 300, 1000) == 0 && Ui::Reveal(500, 520, 66, 300, 1000) == 520 - Ui::kFade - 4 && Ui::Reveal(0, 280, 66, 300, 1000) == 280 + 66 + Ui::kFade + 4 - 300);
+    CHECK(Ui::Reveal(900, 1234, 66, 300, 1000) == 1000 && Ui::Reveal(100, 200, 66, 300, 1000) == 100);
+    bool stable = true; for (float h : { 66.f, 262.f, 299.f, 300.f, 420.f }) { float s = Ui::Reveal(0, 700, h, 300, 1000); if (Ui::Reveal(s, 700, h, 300, 1000) != s) stable = false; }
+    CHECK(stable);
+    // The fade itself, read back from the picture: list from y = 50 to 250, white content everywhere.
+    auto column = [&](float scroll, float max) {
+        std::vector<int> a(300, -1); ComPtr<ID2D1Bitmap1> cpu; ComPtr<ID2D1Image> img; ComPtr<ID2D1Bitmap1> src;
+        frame([&] { ui.BeginList({ 20, 50, 300, 200 }, scroll, max); gfx.FillRect({ 0, 0, 400, 300 }, D2D1::ColorF(1, 1, 1, 1)); ui.EndList(); });
+        gfx.dc()->GetTarget(&img);
+        if (!img || FAILED(img.As(&src)) || FAILED(gfx.dc()->CreateBitmap({ 400, 300 }, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, src->GetPixelFormat()), &cpu)) || FAILED(cpu->CopyFromBitmap(nullptr, src.Get(), nullptr))) return a;
+        D2D1_MAPPED_RECT m; if (FAILED(cpu->Map(D2D1_MAP_OPTIONS_READ, &m))) return a;
+        for (int y = 0; y < 300; ++y) a[y] = m.bits[y * m.pitch + 100 * 4 + 3];
+        cpu->Unmap(); return a;
+    };
+    auto none = column(0, 0), top = column(0, 500), mid = column(250, 500), end = column(500, 500), few = column(7, 500);
+    CHECK(none[41] == 0 && none[43] == 255 && none[256] == 255 && none[259] == 0);          // nothing to scroll: no fade
+    CHECK(top[43] == 255 && top[150] == 255 && top[256] < 20 && top[225] == 255);           // at the top, only below
+    CHECK(mid[43] < 20 && mid[256] < 20 && mid[56] > 80 && mid[56] < 180 && mid[75] == 255 && mid[225] == 255);
+    CHECK(end[43] < 20 && end[256] == 255 && few[43] > 150 && few[43] < 250);               // it grows with the first pixels scrolled
+    bool smooth = true; for (int y = 43; y < 75; ++y) if (mid[y + 1] < mid[y] || mid[y + 1] - mid[y] > 20) smooth = false;
+    CHECK(smooth);
+    DestroyWindow(w);
+}
+
 // Monitor del sistema: instance parsing, Task Manager's GPU rule, and two real samples (read-only).
 static void TestCpuTemp() {
     wprintf(L"[cputemp]\n");
@@ -430,7 +472,7 @@ static void TestUninstallHelpers() {
 
 static void TestLang() {
     using namespace Lang;
-    for (Id id : { En, Fr, De }) CHECK(MissingRows(id) == 0);   // empty text or placeholders that differ from Spanish
+    for (Lang::Id id : { En, Fr, De }) CHECK(MissingRows(id) == 0);   // empty text or placeholders that differ from Spanish
     SetForTest(En);
     CHECK(std::wstring(T(L"Ajustes")) == L"Settings");
     CHECK(std::wstring(T(L"texto sin traducir")) == L"texto sin traducir");   // unknown text falls back to Spanish
@@ -986,6 +1028,7 @@ int wmain() {
     TestUninstallHelpers();
     TestAppsHelpers(box);
     TestStartup();
+    TestUi();
     TestSysMon();
     TestEndProcess();
     TestCpuTemp();

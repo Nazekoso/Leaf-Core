@@ -323,23 +323,15 @@ void Detail::Draw(Ui& ui, const RectF& area, bool live) {
     if (live && ui.Hover(list)) scroll_[tab_] -= ui.wheel * 120.f;
     scroll_[tab_] = std::clamp(scroll_[tab_], 0.f, maxScroll);
     float sy = ui.Anim(MakeId("dd-scroll", tab_), scroll_[tab_], 16.f);
-    ui.PushListClip(list);
-    ui.SetHitClip(list);
+    ui.BeginList(list, sy, maxScroll);
     RectF in{ list.x, list.y + 4 - sy, list.w, list.h };
     float h = tab_ == 0 ? Overview(ui, d, in, live) : tab_ == 1 ? Health(ui, d, in) : tab_ == 2 ? SpeedTab(ui, d, in, live) : tab_ == 3 ? SurfaceTab(ui, d, in, live) : Tools(ui, d, in, live);
     if (std::fabs(h + 16 - height_[tab_]) > 0.5f) { height_[tab_] = h + 16; ui.KeepAnimating(); }
-    ui.ClearHitClip();
-    ui.g.PopClip();
+    ui.EndList();
     if (ui.Focused() != lastFocus_) {   // Tab reaches what is out of view: bring it in
         lastFocus_ = ui.Focused();
-        if (const RectF* f = ui.FocusRect(); f && f->x >= list.x - 1 && f->y + sy >= list.y && live) {
-            if (f->y < list.y) scroll_[tab_] -= list.y - f->y + 12;
-            else if (f->b() > list.b()) scroll_[tab_] += f->b() - list.b() + 12;
-        }
-    }
-    if (maxScroll > 0) {
-        float th = std::max(30.f, list.h * list.h / height_[tab_]);
-        ui.g.FillRound({ list.r() + 10, list.y + (list.h - th) * std::min(1.f, sy / maxScroll), 4, th }, 2, WithAlpha(ui.pal.textFaint, 0.35f));
+        if (const RectF* f = ui.FocusRect(); f && f->x >= list.x - 1 && f->y + sy >= list.y && live)
+            scroll_[tab_] = Ui::Reveal(scroll_[tab_], f->y - list.y + sy, f->h, list.h, maxScroll);
     }
     ui.g.SetOpacity(o);
 }

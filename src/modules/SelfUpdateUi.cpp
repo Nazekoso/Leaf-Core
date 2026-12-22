@@ -201,9 +201,15 @@ void DrawCard(Ui& ui, const RectF& content) {
     if (s.st == St::Available && !s.notes.empty()) {
         ui.g.Text(T(L"Novedades"), { x, y, w, 18 }, 12.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         RectF r{ x, y + 24, w, c.b() - 64 - (y + 24) };
-        ui.g.PushClip(r);
-        ui.g.Text(s.notes, { r.x, r.y, r.w, 1000 }, 12.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
-        ui.g.PopClip();
+        float nh = 0; ui.g.MeasureText(s.notes, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, r.w, &nh);
+        const float maxScroll = std::max(0.f, nh - r.h);
+        static float notesScroll = 0;
+        if (ui.Hover(r)) notesScroll -= ui.wheel * 60.f;
+        notesScroll = std::clamp(notesScroll, 0.f, maxScroll);
+        const float sy = ui.Anim(MakeId("su-notes"), notesScroll, 16.f);
+        ui.BeginList(r, sy, maxScroll, 0);
+        ui.g.Text(s.notes, { r.x, r.y - sy, r.w, nh + 4 }, 12.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        ui.EndList();
         n.help += L". " + s.notes;
     } else if (s.st == St::Downloading) {
         ui.ProgressBar({ x, y + 8, w, 6 }, ui.Anim(MakeId("su-prog"), s.progress, 12.f), ui.pal.accent);
