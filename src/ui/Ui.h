@@ -27,6 +27,8 @@ namespace Glyph {
         Monitor = 0xE9D9, Power = 0xE7E8, Drive = 0xEDA2, Back = 0xE72B, Forward = 0xE76C, Speed = 0xEC4A, Edit = 0xE70F, Letter = 0xE8AC, Usb = 0xE88E;
 }
 
+bool SystemAnimations();   // Windows' "animation effects" setting
+
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };
 
 // Accessibility description of one widget, rebuilt every frame and exposed to

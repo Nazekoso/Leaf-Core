@@ -134,6 +134,12 @@ private:
         const Id focus = ui.Focused();
         float y = list.y - scroll, focusTop = -1, focusH = 0;
         const Disk* open = nullptr;
+        // "Ver detalles" goes on every card or on none: only if it fits beside the longest name and its "Sanar".
+        details_ = ui.g.MeasureText(T(L"Ver detalles"), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4;
+        const float room = list.w - 78 - 12 - HealWidth(ui) - 12 - details_ - 40;
+        for (auto& d : s_.disks)
+            if (std::max(ui.g.MeasureText(DiskTitle(d), 16.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4 + 12 + PillWidth(ui, T(StateText(Drives::Assess(d.kind, d.h).state))),
+                         ui.g.MeasureText(DiskSub(d), 12.f) + 4) > room) { details_ = 0; break; }
         for (auto& d : s_.disks) {
             float h = CardHeight(d);
             size_t before = ui.acc.size();
@@ -156,6 +162,9 @@ private:
         if (open) { const Disk d = *open; detail_.Show(ui, d); }
     }
 
+    static float HealWidth(Ui& ui) { return std::max(112.f, ui.g.MeasureText(T(L"Sanar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 60); }
+    static float PillWidth(Ui& ui, const std::wstring& t) { return ui.g.MeasureText(t, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22; }
+
     // Returns true when the card is clicked.
     bool DrawDisk(Ui& ui, const Disk& d, const RectF& r, bool live) {
         const Job& j = s_.job;
@@ -165,32 +174,39 @@ private:
         const uint64_t n = (uint64_t)d.number;
         // The button is laid out first: a click on it does not open the panel.
         std::wstring heal = T(L"Sanar");
-        float bw = std::max(112.f, ui.g.MeasureText(heal, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 60), right = r.r() - 48;
+        float bw = HealWidth(ui), right = details_ > 0 ? r.r() - 40 - details_ - 12 : r.r() - 48;
         RectF btn{ right - bw, r.y + 24, bw, 34 };
         const bool hov = live && ui.Hover(r) && !(st.analysed && btn.contains(ui.mx, ui.my));
         const Id id = MakeId("dr-card", n);
         if (hov) ui.wantHand = true;
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 14.f), act = ui.Anim(MakeId("dr-act", n), active ? 1.f : 0.f, 8.f);
-        ui.Card(r, 16, std::max(h * 0.6f, act * 0.5f));
-        if (act > 0.01f) ui.g.StrokeRoundGradient(r, 16, WithAlpha(ui.pal.accent, 0.6f * act), WithAlpha(ui.pal.accent2, 0.3f * act), 1.2f);
         const D2D1_COLOR_F sc = StateColor(ui.pal, as.state);
         std::wstring health = T(StateText(as.state)), title = DiskTitle(d);
         ui.AccAdd(id, AccRole::Button, Lang::Fmt(T(L"{0}, {1}: salud {2}"), { title, T(Drives::KindText(d.kind)), health }), r, live);
+        ui.AccHelp(T(L"Abre los datos y las herramientas de este disco."));
         const bool focused = ui.Focusable(id, r);
         bool clicked = live && ((hov && ui.released && press_ == d.number) || ui.FocusActivated(id));
         if (hov && ui.pressed) press_ = d.number; else if (ui.pressed && !hov && press_ == d.number) press_ = -1;
+        const float speed = SystemAnimations() ? 20.f : 1e6f;   // about 150 ms, or at once
+        float h = ui.Anim(id, hov || focused ? 1.f : 0.f, speed), down = ui.Anim(id + 1, hov && ui.mouseDown && press_ == d.number ? 1.f : 0.f, speed * 1.5f);
+        float act = ui.Anim(MakeId("dr-act", n), active ? 1.f : 0.f, 8.f);
+        ui.Card(r, 16, std::max(h * 0.6f, act * 0.5f));
+        if (down > 0.01f) ui.g.FillRound(r, 16, WithAlpha(ui.pal.accent, 0.10f * down));
+        const float lit = std::max(h, 0.6f * act);
+        if (lit > 0.01f) ui.g.StrokeRoundGradient(r, 16, WithAlpha(ui.pal.accent, lit), WithAlpha(ui.pal.accent2, lit), 1.2f + 0.6f * h);
 
         float cx = r.x + 42, cy = r.y + 41;
         ui.g.FillEllipse(cx, cy, 22, 22, WithAlpha(sc, 0.14f));
         if (active) ui.Spinner(cx, cy, 23, ui.pal.accent, 2.f);
         ui.g.Icon(Glyph::Drive, { cx - 22, cy - 22, 44, 44 }, 18.f, as.state == State::Unknown ? ui.pal.textDim : sc);
-        ui.g.Icon(Glyph::Forward, { r.r() - 40 + 3 * h, r.y + 24, 24, 34 }, 12.f, LerpColor(ui.pal.textFaint, ui.pal.accent, h));
+        const D2D1_COLOR_F go = LerpColor(ui.pal.textDim, ui.pal.accent, h);
+        if (details_ > 0) ui.g.Text(T(L"Ver detalles"), { r.r() - 40 - details_, r.y + 24, details_, 34 }, 12.5f, go, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Icon(Glyph::Forward, { r.r() - 40 + 3 * h, r.y + 24, 24, 34 }, 12.f, go);
         if (st.analysed) {
             if (ui.Button(MakeId("dr-heal", n), btn, heal, HasHealable(st) ? BtnStyle::Primary : BtnStyle::Secondary, live && !j.running && Host::IsAdmin(), Glyph::Health)) AskHeal(ui, ask_, s_, d);
             ui.acc.back().name = heal + L": " + title;
             right = btn.x - 12;
         }
-        float pw = ui.g.MeasureText(health, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22, tx = r.x + 78, tw = right - tx;
+        float pw = PillWidth(ui, health), tx = r.x + 78, tw = right - tx;
         float mw = std::min(ui.g.MeasureText(title, 16.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4, tw - pw - 12);
         ui.g.Text(title, { tx, r.y + 18, mw, 24 }, 16.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.Pill({ tx + mw + 10, r.y + 19, pw, 22 }, health, sc);
@@ -252,6 +268,7 @@ private:
         return clicked;
     }
     int press_ = -1;
+    float details_ = 0;                             // width of "Ver detalles", 0 when it does not fit
 };
 
 }

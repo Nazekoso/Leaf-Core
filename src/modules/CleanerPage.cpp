@@ -204,12 +204,6 @@ private:
     // only while it moves. No progress is invented.
     static float Smoother(float t) { return LeafMotion::Smoother(t); }
 
-    static bool SystemAnimations() {
-        BOOL on = TRUE;
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
-        return on != FALSE;
-    }
-
     void DrawAmbient(Ui& ui, float cx, float cy, float R, float k) {
         enum K { Petal, Blossom, Pollen, Firefly, Star, Glint, Leaflet, Ember, Dust, Snow, Spark, Frost };
         static const K kinds[4][8] = {

@@ -942,6 +942,8 @@ Windows no la reconoce|Not recognized by Windows|Non reconnue par Windows|Von Wi
 Sin analizar. Haz clic para ver toda la información y las herramientas.|Not analyzed. Click to see all the information and the tools.|Non analysé. Cliquez pour voir toutes les informations et les outils.|Nicht analysiert. Klicken Sie, um alle Informationen und Werkzeuge zu sehen.
 Analizar o reparar unidades|Analyze or repair drives|Analyser ou réparer des lecteurs|Laufwerke analysieren oder reparieren
 Borrar|Clear|Effacer|Löschen
+Ver detalles|View details|Voir les détails|Details anzeigen
+Abre los datos y las herramientas de este disco.|Opens the data and tools of this disk.|Ouvre les données et les outils de ce disque.|Öffnet die Daten und Werkzeuge dieses Datenträgers.
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

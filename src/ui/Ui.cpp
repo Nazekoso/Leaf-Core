@@ -1,5 +1,11 @@
 ﻿#include "Ui.h"
 
+bool SystemAnimations() {
+    BOOL on = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
+    return on != FALSE;
+}
+
 void Ui::BeginFrame() {
     animating_ = false;
     wantHand = false;

@@ -939,4 +939,6 @@ const Row kRows[] = {
 { L"Sin analizar. Haz clic para ver toda la información y las herramientas.", L"Not analyzed. Click to see all the information and the tools.", L"Non analysé. Cliquez pour voir toutes les informations et les outils.", L"Nicht analysiert. Klicken Sie, um alle Informationen und Werkzeuge zu sehen." },
 { L"Analizar o reparar unidades", L"Analyze or repair drives", L"Analyser ou réparer des lecteurs", L"Laufwerke analysieren oder reparieren" },
 { L"Borrar", L"Clear", L"Effacer", L"Löschen" },
+{ L"Ver detalles", L"View details", L"Voir les détails", L"Details anzeigen" },
+{ L"Abre los datos y las herramientas de este disco.", L"Opens the data and tools of this disk.", L"Ouvre les données et les outils de ce disque.", L"Öffnet die Daten und Werkzeuge dieses Datenträgers." },
 };
