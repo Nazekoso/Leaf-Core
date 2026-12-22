@@ -185,7 +185,10 @@ Referencia: FixWin 11.2, de The Windows Club (desarrollador: Paras Sidhu). No es
 Motor `FixesEngine` (sin interfaz) y vista `FixesView`, dentro de `RepairPage`. Reglas:
 
 - Cada arreglo pide confirmación y dice qué cambia. Solo se ejecuta uno a la vez.
-- Diagnosticar solo lee: el registro y, para Defender, si existen su servicio y `MpCmdRun.exe`. Si faltan, la fila lo dice y el arreglo no se ofrece ni se aplica.
+- Son 22 arreglos y reparan averías; no cambian preferencias (Sergio, 22/12/2026). Por eso no hay arreglos para acoplar ventanas, notificaciones ni hibernación, y no se señalan un tamaño de paginación puesto a mano ni un icono ocultado por el usuario.
+- Diagnosticar solo lee. Si a este Windows le falta el componente (Defender, Store, búsqueda...), el arreglo no se muestra: no es una avería. Si su servicio está desactivado, se explica y no se ofrece.
+- `memory`: compara la RAM de la placa (SMBIOS) con la que usa Windows y lee `truncatememory`, `removememory` y `numproc` de la entrada de arranque actual en el registro (`HKLM\BCD00000000`), sin interpretar textos de `bcdedit`. Solo quita esos límites, tras `bcdedit /export` y con «Deshacer» del valor exacto. Falta anormal: más de la cuarta parte y más de 1,5 GB; en ese caso, sin límite de arranque, solo explica.
+- `netstuck`: usa el indicador de conectividad de Windows. Va de menos a más y comprueba después de cada paso: cachés DNS y ARP, renovar DHCP (solo si el adaptador lo usa) y reiniciar el adaptador en una sola operación Plug and Play. No cambia configuración. Winsock y TCP/IP quedan como último recurso.
 - Registrar aplicaciones de Windows tiene un máximo de 2 minutos por paquete; después se cancela.
 - Antes de cambiar un valor del registro se guarda en `%LOCALAPPDATA%\LeafCore\arreglos\<id>.undo`. Sin copia no hay cambio. «Deshacer» lo restaura. Si la copia no se puede leer o nombra otros valores, no se cambia nada.
 - El Firewall se exporta antes de restablecerlo. TCP/IP guarda `red.txt` como referencia (sin deshacer automático). Si ya había una copia, se conserva con su fecha en el nombre.

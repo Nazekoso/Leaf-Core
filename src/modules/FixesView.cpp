@@ -106,7 +106,7 @@ void FixesView::Draw(Ui& ui, const RectF& a, bool live) {
     if (!hot.fixes.empty()) sections.push_back(hot);
     for (int g = 0; g < (int)Group::Count; ++g) {
         Section s{ T(GroupName((Group)g)), {}, false };
-        for (int i = 0; i < (int)items_.size(); ++i) if (All()[i].group == (Group)g && items_[i].d.status != Status::Issue && Matches(i)) s.fixes.push_back(i);
+        for (int i = 0; i < (int)items_.size(); ++i) if (All()[i].group == (Group)g && items_[i].d.status != Status::Issue && items_[i].d.status != Status::Absent && Matches(i)) s.fixes.push_back(i);
         if (!s.fixes.empty()) sections.push_back(s);
     }
     if (sections.empty()) {
@@ -168,7 +168,7 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     ui.Card(r, 14, act * 0.6f);
     if (act > 0.01f) ui.g.StrokeRoundGradient(r, 14, WithAlpha(ui.pal.accent, 0.6f * act), WithAlpha(ui.pal.accent2, 0.3f * act), 1.2f);
 
-    const bool unavailable = it.d.status == Status::Unavailable;
+    const bool unavailable = it.d.status == Status::Unavailable || !it.d.fixable;
     // State: the last result wins over the diagnosis.
     std::wstring pill; D2D1_COLOR_F c = ui.pal.accent;
     if (active) pill = T(L"En curso");
@@ -176,7 +176,7 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     else if (it.done && it.undone) { pill = T(L"Deshecho"); c = ui.pal.textDim; }
     else if (it.done && it.last.warn) { pill = T(L"Hecho con avisos"); c = ui.pal.warn; }
     else if (it.done) { pill = T(L"Hecho"); c = ui.pal.ok; }
-    else if (unavailable) { pill = T(L"No disponible"); c = ui.pal.textDim; }
+    else if (it.d.status == Status::Unavailable) { pill = T(L"No disponible"); c = ui.pal.textDim; }
     else if (it.d.status == Status::Issue) { pill = T(L"Detectado"); c = ui.pal.warn; }
     else if (it.d.status == Status::Off) { pill = T(L"A revisar"); c = ui.pal.accent2; }
     else if (it.d.status == Status::Ok) { pill = T(L"Sin problemas"); c = ui.pal.ok; }
@@ -190,7 +190,7 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     std::wstring go = T(L"Arreglar");
     float bw = std::max(104.f, ui.g.MeasureText(go, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 36);
     RectF btn{ r.r() - 18 - bw, cy - 17, bw, 34 };
-    if (ui.Button(MakeId("fx-go", i), btn, go, it.d.status == Status::Issue ? BtnStyle::Primary : BtnStyle::Secondary, live && allowed && !unavailable && running_ < 0)) { ask(false); point_ = protection_; }
+    if (ui.Button(MakeId("fx-go", i), btn, go, it.d.status == Status::Issue && !unavailable ? BtnStyle::Primary : BtnStyle::Secondary, live && allowed && !unavailable && running_ < 0)) { ask(false); point_ = protection_; }
     ui.acc.back().name = go + L": " + T(f.title);
     float right = btn.x - 12;
     if (it.undo) {
@@ -202,7 +202,7 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     float pw = pill.empty() ? 0 : ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
     std::wstring title = T(f.title);
     std::wstring line = active ? Show(now_) : it.done ? Show(it.last.text) : std::wstring(T(f.desc));
-    if (!active && !it.done && unavailable) line = T(it.d.found[0]);
+    if (!active && !it.done && it.d.note) line = Show(it.d.note);
     else if (!active && !it.done && !it.d.found.empty()) {
         line = L"";
         for (auto* w : it.d.found) line += (line.empty() ? L"" : L", ") + std::wstring(T(w));
@@ -215,7 +215,7 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     ui.g.Text(title, { tx, ty, tw, 22 }, 14.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     ui.AccText(MakeId("fx-row", i), r, title);
     ui.AccHelp((pill.empty() ? L"" : Lang::Fmt(T(L"Estado: {0}"), { pill }) + L". ") + line);
-    ui.InfoBadge(MakeId("fx-info", i), tx + tw + 14, ty + 11, f.command, true, Lang::Fmt(T(L"Detalles técnicos: {0}"), { title }), T(L"DETALLES TÉCNICOS"));
+    ui.InfoBadge(MakeId("fx-info", i), tx + tw + 14, ty + 11, it.d.tech + f.command, true, Lang::Fmt(T(L"Detalles técnicos: {0}"), { title }), T(L"DETALLES TÉCNICOS"));
     if (pw) ui.Pill({ tx + tw + 30, ty, pw, 22 }, pill, c);
     if (active) {
         ui.g.Text(line, { tx, ty + 24, right - tx, 18 }, 12.5f, ui.pal.textDim);

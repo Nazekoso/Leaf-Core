@@ -1,4 +1,6 @@
 #include "FixesEngine.h"
+#include "MemoryEngine.h"
+#include "NetEngine.h"
 #include "../core/Settings.h"
 #include "../core/Sys.h"
 #include <comdef.h>
@@ -24,11 +26,11 @@ struct Tech { const char* id; Group group; unsigned flags; wchar_t glyph; const 
 const Tech kTech[] = {
     { "start",     Group::Shell,   A | S,     0xE74C, L"PackageManager.RegisterPackageByFamilyName\nStartMenuExperienceHost, ShellExperienceHost, Client.CBS" },
     { "icons",     Group::Shell,   S,         0xE8B9, L"del iconcache*.db, thumbcache*.db" },
-    { "recycle",   Group::Shell,   A | S,     0xE74D, L"HideDesktopIcons\\NewStartPanel = 0\nPolicies\\NonEnum" },
-    { "folders",   Group::Shell,   A | S,     0xE8B7, L"Explorer\\Advanced: IconsOnly = 0\nPolicies\\Explorer: NoFolderOptions, DisableThumbnails" },
-    { "snap",      Group::Shell,   0,         0xE9A6, L"Control Panel\\Desktop: WindowArrangementActive = 1\nSPI_SETWINARRANGING" },
+    { "recycle",   Group::Shell,   A | S,     0xE74D, L"Policies\\NonEnum" },
+    { "folders",   Group::Shell,   A | S,     0xE8B7, L"Policies\\Explorer: NoFolderOptions, DisableThumbnails" },
     { "shell",     Group::Shell,   A | O | P, 0xE7F4, L"Winlogon: Shell = explorer.exe" },
     { "jfif",      Group::Shell,   A,         0xEB9F, L"MIME\\Database\\Content Type\\image/jpeg: Extension = .jpg" },
+    { "netstuck",  Group::Network, A,         0xE701, L"ipconfig /flushdns, FlushIpNetTable2\nIpRenewAddress (DHCP)\nDICS_PROPCHANGE" },
     { "dns",       Group::Network, 0,         0xE774, L"ipconfig /flushdns" },
     { "proxy",     Group::Network, A,         0xE968, L"netsh winhttp reset proxy" },
     { "winsock",   Group::Network, A | R | P, 0xE839, L"netsh winsock reset" },
@@ -37,14 +39,13 @@ const Tech kTech[] = {
     { "update",    Group::Update,  A | P,     0xE895, L"net stop wuauserv, bits, cryptsvc\nren SoftwareDistribution, catroot2" },
     { "store",     Group::Update,  A,         0xE719, L"wsreset.exe\nRegisterPackageByFamilyName Microsoft.WindowsStore" },
     { "settings",  Group::Update,  A,         0xE713, L"RegisterPackageByFamilyName windows.immersivecontrolpanel" },
+    { "memory",    Group::System,  A | R,     0xEEA0, L"bcdedit /deletevalue {current} truncatememory, removememory, numproc" },
     { "tools",     Group::System,  A | P,     0xE785, L"DisableTaskMgr, DisableCMD, DisableRegistryTools, NoControlPanel, NoRun, RestrictToPermittedSnapins, DisableSR" },
     { "defender",  Group::System,  A | R | P, 0xE83D, L"Policies\\Windows Defender: DisableAntiSpyware, DisableRealtimeMonitoring...\nMpCmdRun.exe -SignatureUpdate" },
     { "search",    Group::System,  A,         0xE721, L"Windows Search: SetupCompletedSuccessfully = 0\nnet stop wsearch, net start wsearch" },
     { "wmi",       Group::System,  A,         0xE950, L"winmgmt /salvagerepository" },
     { "fonts",     Group::System,  A | R,     0xE8D2, L"net stop FontCache\ndel FontCache\\*.dat, FNTCACHE.DAT" },
     { "pagefile",  Group::System,  A | R,     0xE964, L"Memory Management: PagingFiles = ?:\\pagefile.sys" },
-    { "notify",    Group::System,  A | O,     0xEA8F, L"PushNotifications: ToastEnabled = 1\nPolicies\\Explorer: DisableNotificationCenter" },
-    { "hibernate", Group::System,  A,         0xE708, L"powercfg /hibernate on" },
 };
 struct Text { const wchar_t* title; const wchar_t* desc; const wchar_t* effect; };
 const Text kText[] = {   // i18n-table, same order as kTech
@@ -52,21 +53,21 @@ const Text kText[] = {   // i18n-table, same order as kTech
       L"Vuelve a registrar los componentes de Inicio de Windows. No borra aplicaciones ni accesos anclados." },
     { L"Iconos o miniaturas estropeados", L"Iconos en blanco o equivocados y miniaturas que no corresponden al archivo.",
       L"Borra la caché de iconos y miniaturas. Windows la crea de nuevo; tus archivos no se tocan." },
-    { L"Falta la Papelera en el escritorio", L"El icono de la Papelera de reciclaje ha desaparecido.",
-      L"Vuelve a mostrar el icono. No vacía la Papelera." },
-    { L"Sin vistas previas u Opciones de carpeta", L"El Explorador solo muestra iconos genéricos o faltan las Opciones de carpeta.",
-      L"Activa las miniaturas y quita el bloqueo de Opciones de carpeta." },
-    { L"Las ventanas no se acoplan a los bordes", L"Al arrastrar una ventana a un borde de la pantalla no se ajusta.",
-      L"Activa el acoplamiento de ventanas de Windows." },
+    { L"Falta la Papelera en el escritorio", L"Cuando una directiva oculta el icono de la Papelera de reciclaje.",
+      L"Quita la directiva que oculta el icono. No vacía la Papelera." },
+    { L"Sin vistas previas u Opciones de carpeta", L"Cuando una directiva bloquea las miniaturas o las Opciones de carpeta.",
+      L"Quita esos bloqueos. Tus preferencias del Explorador no cambian." },
     { L"El escritorio no aparece al iniciar sesión", L"La pantalla se queda en negro o se abre otro programa en lugar del escritorio.",
       L"Vuelve a poner el Explorador de Windows como escritorio. No lo uses si cambiaste el escritorio a propósito." },
     { L"Las fotos JPG se guardan como JFIF", L"El navegador guarda las imágenes con la extensión .jfif.",
       L"Vuelve a asociar las imágenes JPEG con la extensión .jpg." },
+    { L"Internet se ha quedado pillado", L"La conexión aparece activa, pero no responde o no llega a Internet.",
+      L"Vacía las cachés de red y renueva la dirección IP. Solo si sigue igual, reinicia el adaptador: la conexión se corta unos segundos y vuelve sola. No cambia tu configuración." },
     { L"Algunas páginas web no cargan", L"Una web no abre o lleva a una dirección antigua, pero el resto de Internet funciona.",
       L"Vacía la caché de direcciones (DNS). Es inmediato y no cambia tu configuración." },
     { L"Windows usa un proxy que ya no existe", L"Windows Update o la Store no conectan, aunque el navegador sí funciona.",
       L"Quita el proxy de los servicios de Windows. Si tu empresa usa uno, no lo cambies." },
-    { L"Conectado, pero sin Internet", L"La red aparece conectada y ningún programa consigue conectarse.",
+    { L"Conectado, pero sin Internet", L"Último recurso, si «Internet se ha quedado pillado» no lo resuelve.",
       L"Restablece Winsock. Algunas VPN o filtros de red pueden necesitar reinstalarse." },
     { L"La red sigue fallando", L"Errores de dirección IP o cortes que continúan tras probar los demás arreglos.",
       L"Restablece TCP/IP a sus valores iniciales. Si pusiste una dirección IP o DNS a mano, tendrás que volver a escribirlas; Leaf Core guarda antes una copia de la configuración." },
@@ -78,6 +79,8 @@ const Text kText[] = {   // i18n-table, same order as kTech
       L"Vacía la caché de la Store y vuelve a registrarla. Tus aplicaciones se mantienen. La Store puede abrirse al terminar." },
     { L"La Configuración de Windows no se abre", L"La ventana de Configuración se cierra sola o no aparece.",
       L"Vuelve a registrar la aplicación Configuración. Tus ajustes no cambian." },
+    { L"Windows no usa toda la RAM", L"El equipo tiene más memoria de la que Windows puede usar.",
+      L"Quita del arranque de Windows los límites de memoria y de procesadores. Antes guarda una copia y puedes deshacerlo. Si usas BitLocker, ten a mano la clave de recuperación." },
     { L"Herramientas de Windows bloqueadas", L"«El administrador ha deshabilitado...» al abrir el Administrador de tareas, el Registro u otras herramientas.",
       L"Quita esos bloqueos, que a veces deja el software malicioso. Si el equipo es de tu empresa o centro, no lo cambies. Pasa también un análisis del antivirus." },
     { L"Microsoft Defender está desactivado", L"Una directiva impide que el antivirus de Windows funcione.",
@@ -88,12 +91,8 @@ const Text kText[] = {   // i18n-table, same order as kTech
       L"Windows comprueba el repositorio WMI y solo lo reconstruye si está dañado, conservando los datos legibles." },
     { L"Textos con letras extrañas", L"Letras cortadas, símbolos en lugar de texto o fuentes que no se ven bien.",
       L"Borra la caché de fuentes para que Windows la cree de nuevo. Tus fuentes no se tocan." },
-    { L"Memoria virtual mal configurada", L"Avisos de memoria insuficiente o cierres de programas con la memoria virtual cambiada a mano.",
-      L"Deja que Windows administre la memoria virtual. Se pierde el tamaño puesto a mano, pero puedes deshacerlo." },
-    { L"No llegan las notificaciones", L"Windows no muestra avisos de ninguna aplicación.",
-      L"Activa las notificaciones y el centro de notificaciones." },
-    { L"Falta la opción Hibernar", L"Hibernar no aparece y el inicio rápido no está disponible.",
-      L"Activa la hibernación. El archivo de hibernación ocupa varios GB del disco de Windows." },
+    { L"No hay memoria virtual", L"Windows no tiene archivo de paginación: puede avisar de memoria insuficiente o cerrar programas.",
+      L"Vuelve a crear el archivo de paginación, administrado por Windows. Si lo quitaste a propósito, no lo necesitas." },
 };   // end-table
 static_assert(std::size(kTech) == std::size(kText));
 
@@ -113,14 +112,11 @@ const wchar_t* const kWhat[] = {   // i18n-table
     L"Administrador de tareas", L"Símbolo del sistema", L"Editor del Registro", L"Panel de control y Configuración",
     L"Cuadro Ejecutar", L"Consolas de administración", L"Restaurar sistema", L"Protección en tiempo real", L"Antivirus" };   // end-table
 const Want kWants[] = {
-    { "recycle", false, CV L"Explorer\\HideDesktopIcons\\NewStartPanel", BIN, Op::Dword, 0, nullptr, true, nullptr },
     { "recycle", false, CV L"Policies\\NonEnum", BIN, Op::Remove, 0, nullptr, false, nullptr },
     { "recycle", true,  CV L"Policies\\NonEnum", BIN, Op::Remove, 0, nullptr, false, nullptr },
-    { "folders", false, CV L"Explorer\\Advanced", L"IconsOnly", Op::Dword, 0, nullptr, true, nullptr },
     { "folders", false, CV L"Policies\\Explorer", L"DisableThumbnails", Op::Remove, 0, nullptr, false, nullptr },
     { "folders", false, CV L"Policies\\Explorer", L"NoFolderOptions", Op::Remove, 0, nullptr, false, nullptr },
     { "folders", true,  CV L"Policies\\Explorer", L"NoFolderOptions", Op::Remove, 0, nullptr, false, nullptr },
-    { "snap",    false, L"Control Panel\\Desktop", L"WindowArrangementActive", Op::Str, 0, L"1", true, nullptr },
     { "shell",   true,  L"Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", L"Shell", Op::Str, 0, L"explorer.exe", false, nullptr },
     { "shell",   false, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", L"Shell", Op::Remove, 0, L"explorer.exe", false, nullptr },
     { "jfif",    true,  L"Software\\Classes\\MIME\\Database\\Content Type\\image/jpeg", L"Extension", Op::Str, 0, L".jpg", true, nullptr },
@@ -144,14 +140,11 @@ const Want kWants[] = {
     { "defender", true, DEF L"\\Real-Time Protection", L"DisableOnAccessProtection", Op::Remove, 0, nullptr, false, kWhat[7] },
     { "defender", true, DEF L"\\Real-Time Protection", L"DisableScanOnRealtimeEnable", Op::Remove, 0, nullptr, false, kWhat[7] },
     { "pagefile", true, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", L"PagingFiles", Op::Multi, 0, L"?:\\pagefile.sys", true, nullptr },
-    { "notify",  false, CV L"PushNotifications", L"ToastEnabled", Op::Dword, 1, nullptr, true, nullptr },
-    { "notify",  false, L"Software\\Policies\\Microsoft\\Windows\\Explorer", L"DisableNotificationCenter", Op::Remove, 0, nullptr, false, nullptr },
-    { "notify",  true,  L"Software\\Policies\\Microsoft\\Windows\\Explorer", L"DisableNotificationCenter", Op::Remove, 0, nullptr, false, nullptr },
 };
-const wchar_t* const kNoDefender =   // i18n-table
-    L"Microsoft Defender no está instalado en este equipo y Leaf Core no puede reinstalarlo.";   // end-table
 constexpr const wchar_t* kWinHttpKey = CV L"Internet Settings\\Connections";
-constexpr const wchar_t* kPowerKey = L"SYSTEM\\CurrentControlSet\\Control\\Power";
+// Boot limits: element type (BcdLibraryElementTypes, BcdOSLoaderElementTypes) and bcdedit name.
+struct BootItem { const wchar_t* type; const wchar_t* name; uint64_t Memory::State::* field; };
+const BootItem kBoot[] = { { L"15000007", L"truncatememory", &Memory::State::truncate }, { L"25000031", L"removememory", &Memory::State::remove }, { L"25000061", L"numproc", &Memory::State::cpus } };
 
 std::wstring g_regRoot;
 
@@ -212,7 +205,7 @@ bool Wrong(const Want& w, const Val& v) {
         if (v.type == REG_DWORD) return Num(v, 0) != 0;
         return !Str(v).empty() && !(w.str && SameText(Str(v), w.str));
     case Op::Dword: return Num(v, w.num) != w.num;
-    case Op::Multi: return !SameText(Str(v), w.str);
+    case Op::Multi: return Str(v).empty();   // no page file at all; a size set by hand is a choice
     default: {
         std::wstring s = Str(v);
         return !SameText(s, w.str) && !(SameText(L"explorer.exe", w.str) && SameText(s, (Sys::WindowsDir() + L"\\explorer.exe").c_str()));
@@ -225,6 +218,29 @@ Val Wanted(const Want& w) {
     case Op::Dword: return MakeNum(w.num);
     default: return MakeStr(w.str, w.op == Op::Multi);
     }
+}
+
+// Elements of the boot entry Windows started from. The registry view of the BCD does not depend on
+// the language, unlike the output of bcdedit; it is only read, the changes go through bcdedit.
+std::wstring BootGuid() {
+    static const std::wstring id = [] {
+        struct { GUID id; ULONG firmware; ULONGLONG flags; } info{};
+        using Fn = LONG(NTAPI*)(int, void*, ULONG, ULONG*);
+        auto fn = (Fn)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation");
+        wchar_t b[40]{};
+        if (fn && fn(90 /*SystemBootEnvironmentInformation*/, &info, sizeof(info), nullptr) >= 0) StringFromGUID2(info.id, b, 40);
+        return std::wstring(b);
+    }();
+    return id;
+}
+Memory::State ReadMemory(const Memory::Board& board) {
+    Memory::State s; Memory::ReadSizes(s, board);
+    std::wstring path; HKEY k = nullptr, b = Base(true, BootKey(), path);
+    s.bootReadable = !BootGuid().empty() && !RegOpenKeyExW(b, path.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &k);
+    if (!s.bootReadable) return s;
+    RegCloseKey(k);
+    for (auto& i : kBoot) if (Val v = Read(true, BootKey() + L"\\" + i.type, L"Element"); v.exists && v.data.size() <= 8) memcpy(&(s.*i.field), v.data.data(), v.data.size());
+    return s;
 }
 
 std::wstring StoreDir() {
@@ -278,12 +294,16 @@ bool Journal(int fix, bool machine, const std::wstring& key, const std::wstring&
 // The file is user-writable and is applied elevated: only the values this fix can change are accepted.
 bool Owns(int fix, const std::string& head) {
     for (auto& w : kWants) if (!strcmp(w.fix, kTech[fix].id) && head == Line(w.machine, w.key, w.name)) return true;
+    if (!strcmp(kTech[fix].id, "memory")) {
+        for (auto& b : kBoot) if (head == Line(true, BootKey() + L"\\" + b.type, L"Element")) return true;
+        return false;
+    }
     return !strcmp(kTech[fix].id, "proxy") && head == Line(true, kWinHttpKey, L"WinHttpSettings");
 }
-DWORD UndoJournal(int fix) {
+struct Entry { bool machine; std::wstring key, name; Val v; };
+DWORD UndoJournal(int fix, const std::function<DWORD(const Entry&)>& restore = [](const Entry& x) { return Write(x.machine, x.key, x.name, x.v); }) {
     std::string all;
     if (DWORD e = ReadAll(JournalPath(fix), all)) return e;
-    struct Entry { bool machine; std::wstring key, name; Val v; };
     std::vector<Entry> entries;
     DWORD err = 0; size_t pos = 0;
     while (pos < all.size()) {
@@ -300,7 +320,7 @@ DWORD UndoJournal(int fix) {
         entries.push_back({ f[0] == "HKLM", std::wstring(f[1].begin(), f[1].end()), std::wstring(f[2].begin(), f[2].end()), std::move(v) });
     }
     if (entries.empty()) return ERROR_INVALID_DATA;
-    for (auto& x : entries) if (DWORD r = Write(x.machine, x.key, x.name, x.v); r && !err) err = r;
+    for (auto& x : entries) if (DWORD r = restore(x); r && !err) err = r;
     if (!err) DeleteFileW(JournalPath(fix).c_str());
     return err;
 }
@@ -343,7 +363,24 @@ DWORD StartSvc(const std::wstring& name) {
 }
 void StartAll(std::vector<std::wstring>& v) { for (auto it = v.rbegin(); it != v.rend(); ++it) StartSvc(*it); v.clear(); }
 
-const wchar_t* g_defenderService = nullptr;
+// ---- Missing pieces: some modified Windows come without them, and that is not a fault ----
+
+std::function<Svc(const wchar_t*)> g_services;
+Svc ServiceState(const wchar_t* name) {   // Missing only on a definite "no such service"
+    if (g_services) return g_services(name);
+    Svc r = Svc::Ready;
+    if (SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)) {
+        SC_HANDLE s = OpenServiceW(scm, name, SERVICE_QUERY_CONFIG);
+        if (!s && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST) r = Svc::Missing;
+        if (s) {
+            BYTE b[8192]; DWORD n = 0; auto* c = (QUERY_SERVICE_CONFIGW*)b;
+            if (QueryServiceConfigW(s, c, sizeof(b), &n) && c->dwStartType == SERVICE_DISABLED) r = Svc::Disabled;
+            CloseServiceHandle(s);
+        }
+        CloseServiceHandle(scm);
+    }
+    return r;
+}
 std::wstring MpCmdRun() {   // "" if it is not there
     for (const std::wstring& d : { Str(Read(true, L"Software\\Microsoft\\Windows Defender", L"InstallLocation")), Sys::KnownFolder(FOLDERID_ProgramFiles) + L"\\Windows Defender" }) {
         std::wstring exe = d + (d.empty() || d.back() == L'\\' ? L"" : L"\\") + L"MpCmdRun.exe";
@@ -351,16 +388,17 @@ std::wstring MpCmdRun() {   // "" if it is not there
     }
     return {};
 }
-// Some modified Windows images come without Defender: only a definite "no such service" counts.
-bool DefenderInstalled() {
-    bool gone = false;
-    if (SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)) {
-        SC_HANDLE s = OpenServiceW(scm, g_defenderService ? g_defenderService : L"WinDefend", SERVICE_QUERY_STATUS);
-        gone = !s && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST;
-        if (s) CloseServiceHandle(s);
-        CloseServiceHandle(scm);
-    }
-    return !gone && !MpCmdRun().empty();
+struct Need { const char* fix; const wchar_t* service; bool enabled; };   // enabled: useless while the service is disabled
+const Need kNeeds[] = { { "dns", L"Dnscache", true }, { "firewall", L"mpssvc", true }, { "update", L"wuauserv", true }, { "search", L"WSearch", true },
+                        { "wmi", L"Winmgmt", true }, { "fonts", L"FontCache", false }, { "defender", L"WinDefend", false } };
+Svc Component(const std::string& id) {
+    for (auto& n : kNeeds) if (id == n.fix) if (Svc s = ServiceState(n.service); s == Svc::Missing || (s == Svc::Disabled && n.enabled)) return s;
+    if (id == "defender") return MpCmdRun().empty() ? Svc::Missing : Svc::Ready;
+    const std::wstring win = Sys::WindowsDir(), apps = win + L"\\SystemApps\\";
+    if (id == "store") return NoneMatch({ Sys::KnownFolder(FOLDERID_ProgramFiles) + L"\\WindowsApps\\Microsoft.WindowsStore_*" }) ? Svc::Missing : Svc::Ready;
+    if (id == "settings") return NoneMatch({ win + L"\\ImmersiveControlPanel" }) ? Svc::Missing : Svc::Ready;
+    if (id == "start") return NoneMatch({ apps + L"Microsoft.Windows.StartMenuExperienceHost_*", apps + L"ShellExperienceHost_*", apps + L"MicrosoftWindows.Client.CBS_*" }) ? Svc::Missing : Svc::Ready;
+    return Svc::Ready;
 }
 
 // ---- Files ----
@@ -474,7 +512,8 @@ std::wstring Sys32(const wchar_t* exe) { return Sys::WindowsDir() + L"\\System32
 std::wstring FirewallCopy() { return StoreDir() + L"\\firewall.wfw"; }
 
 #ifdef WT_TEST_HOOKS
-// Dry run for the UI tests: WT_TEST_FIXES_DRYRUN="tools,!defender" reports tools as detected and Defender as missing;
+// Dry run for the UI tests: WT_TEST_FIXES_DRYRUN="tools,!defender,-search" reports tools as
+// detected, Defender as missing and the service of search as disabled;
 // Apply and Undo only pretend, nothing in the system is read for them or changed.
 bool Dry(std::string* ids = nullptr) {
     char b[256]; DWORD n = GetEnvironmentVariableA("WT_TEST_FIXES_DRYRUN", b, 256);
@@ -517,6 +556,79 @@ Outcome ResetUpdate(const std::function<void(LazyText)>& step) {
     if (!moved[0]) return BadCode(err);
     if (!moved[1]) return Warn(Lazy(L"Windows Update se ha restablecido, pero el catálogo de firmas estaba en uso. Si el error continúa, reinicia y repite."));
     return Good(L"Windows Update se ha restablecido. Busca actualizaciones de nuevo.");
+}
+
+const wchar_t* const kDisabled =   // i18n-table
+    L"El servicio de Windows que necesita este arreglo está desactivado en este equipo. Leaf Core no lo activa.";
+const wchar_t* const kAbsent = L"Este equipo no incluye el componente de Windows que repara este arreglo.";   // end-table
+
+// ---- What Diagnose tells about memory and network ----
+
+void Describe(Diagnosis& d, const Memory::State& s, const Memory::Board& b) {
+    auto gb = [](uint64_t mb) { return FormatBytes(mb << 20); };
+    for (auto& m : b.modules) d.tech += (m.slot.empty() ? L"RAM" : m.slot) + L": " + gb(m.mb) + L"\n";
+    if (b.slots) d.tech += L"RAM: " + std::to_wstring(b.modules.size()) + L"/" + std::to_wstring(b.slots) + L"\n";
+    std::wstring limits;
+    for (auto& i : kBoot) if (uint64_t v = s.*i.field) limits += (limits.empty() ? L"" : L", ") + std::wstring(i.name) + L" = " + (i.field == &Memory::State::truncate ? gb(v >> 20) : i.field == &Memory::State::remove ? gb(v) : std::to_wstring(v));
+    switch (Memory::Judge(s)) {
+    case Memory::Cause::Fine:
+        d.status = Status::Ok;
+        d.note = [=] { return Lang::Fmt(T(L"La placa detecta {0} ({1}) y Windows usa {2}. Si instalaste más, la placa no la ve: revisa los módulos y la BIOS."), { gb(s.installedMb), Memory::Summary(b), gb(s.usableMb) }); };
+        break;
+    case Memory::Cause::Limited:
+        d.status = Status::Issue;
+        d.note = [=] { return Lang::Fmt(T(L"El arranque limita Windows: {0}. Usa {1} de {2}."), { limits, gb(s.usableMb), gb(s.installedMb) }); };
+        break;
+    case Memory::Cause::Missing:
+        d.status = Status::Issue; d.fixable = false;
+        if (s.bootReadable) d.note = [=] { return Lang::Fmt(T(L"Windows usa {0} de {1} sin ningún límite propio. Revisa la BIOS, la colocación de los módulos y el máximo de tu edición de Windows."), { gb(s.usableMb), gb(s.installedMb) }); };
+        else d.note = [=] { return Lang::Fmt(T(L"Windows usa {0} de {1}. Abre Leaf Core como administrador para comprobar si lo limita el arranque."), { gb(s.usableMb), gb(s.installedMb) }); };
+    }
+}
+void Describe(Diagnosis& d, const Net::State& s) {
+    const Net::Cause c = Net::Judge(s);
+    d.status = c == Net::Cause::Fine ? Status::Ok : c == Net::Cause::Off ? Status::Off : Status::Issue;
+    d.fixable = c != Net::Cause::Off;
+    switch (c) {
+    case Net::Cause::Fine: d.note = s.internet == 1 ? Lazy(L"Windows confirma que hay salida a Internet.") : Pattern(L"{0} está bien configurado. Este equipo no comprueba la salida a Internet.", s.name); break;
+    case Net::Cause::Off: d.note = Lazy(L"No hay ninguna red conectada. Revisa el cable, el Wi-Fi o el modo avión."); break;
+    case Net::Cause::NoAddress: d.note = Pattern(L"{0} no ha recibido una dirección IP del router.", s.name); break;
+    case Net::Cause::NoGateway: d.note = Pattern(L"{0} no tiene puerta de enlace, así que no puede salir a Internet.", s.name); break;
+    case Net::Cause::NoDns: d.note = Pattern(L"{0} no tiene servidores DNS.", s.name); break;
+    case Net::Cause::NoInternet: d.note = Pattern(L"{0} está conectado, pero sin salida a Internet.", s.name); break;
+    }
+}
+
+Outcome RepairMemory(int fix) {
+    const Memory::State s = ReadMemory({});
+    if (!s.bootReadable) return BadCode(ERROR_ACCESS_DENIED);
+    if (Memory::Judge(s) != Memory::Cause::Limited) return Good(L"No había nada que cambiar: ya estaba correcto.");
+    // A whole copy of the boot data as well as the exact values, before anything is touched.
+    const std::wstring exe = Sys32(L"bcdedit.exe"), copy = StoreDir() + L"\\arranque.bcd";
+    const auto noCopy = [] { return Bad(Lazy(L"No se pudo guardar la copia previa, así que no se ha cambiado nada.")); };
+    if (!KeepOlder(copy) || !Tool(exe, L"/export \"" + copy + L"\"").ok) return noCopy();
+    for (auto& i : kBoot) if (s.*i.field && !Journal(fix, true, BootKey() + L"\\" + i.type, L"Element", Read(true, BootKey() + L"\\" + i.type, L"Element"))) return noCopy();
+    for (auto& i : kBoot) if (s.*i.field) if (Cmd c = Tool(exe, L"/deletevalue " + BootGuid() + L" " + i.name); !c.ok) return BadCode(c.code);
+    const Memory::State now = ReadMemory({});
+    if (now.truncate || now.remove || now.cpus) return BadCode(ERROR_WRITE_FAULT);
+    return Good(L"Arreglo aplicado. Reinicia Windows para terminar.");
+}
+DWORD UndoBoot(const Entry& x) {
+    const std::wstring args = BootSetArgs(x.key.substr(x.key.rfind(L'\\') + 1), x.v.data);
+    return args.empty() ? ERROR_INVALID_DATA : Tool(Sys32(L"bcdedit.exe"), args).code;
+}
+
+Outcome RepairNetwork(const std::function<void(LazyText)>& step) {
+    Net::Result r = Net::Repair(Net::RealOps(), [&](Net::Step s) {
+        step(Lazy(s == Net::Step::Flush ? L"Vaciando las cachés de red..." : s == Net::Step::Renew ? L"Renovando la dirección IP..." : L"Reiniciando el adaptador de red..."));
+    });
+    if (r.before == Net::Cause::Fine) return Good(L"Windows ya tenía conexión. Solo se han vaciado las cachés de red.");
+    switch (r.solved) {
+    case Net::Step::Flush: return Good(L"Resuelto al vaciar las cachés de red.");
+    case Net::Step::Renew: return Good(L"Resuelto al renovar la dirección IP.");
+    case Net::Step::Restart: return Good(L"Resuelto al reiniciar el adaptador de red.");
+    default: return Bad(Lazy(L"Sigue sin Internet. Reinicia el router; si no basta, prueba «Conectado, pero sin Internet» y después «La red sigue fallando»."));
+    }
 }
 
 struct Wmi {
@@ -564,24 +676,48 @@ const wchar_t* GroupName(Group g) {   // i18n-table
 }
 
 void OverrideRegistry(const std::wstring& root) { g_regRoot = root; }
-void OverrideDefenderService(const wchar_t* name) { g_defenderService = name; }
+void OverrideServices(std::function<Svc(const wchar_t*)> f) { g_services = std::move(f); }
+std::wstring BootKey() { return L"BCD00000000\\Objects\\" + BootGuid() + L"\\Elements"; }
+std::wstring BootSetArgs(const std::wstring& type, const std::vector<BYTE>& data) {
+    if (data.empty() || data.size() > 8) return {};
+    uint64_t v = 0; memcpy(&v, data.data(), data.size());
+    for (auto& i : kBoot) if (type == i.type) return L"/set " + BootGuid() + L" " + i.name + L" " + std::to_wstring(v);
+    return {};
+}
+bool NoneMatch(std::initializer_list<std::wstring> patterns) {
+    for (auto& p : patterns) {
+        WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW(p.c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) { FindClose(h); return false; }
+        if (DWORD e = GetLastError(); e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) return false;
+    }
+    return true;
+}
 
 Diagnosis Diagnose(int fix) {
     Diagnosis d;
     const std::string id = kTech[fix].id;
 #ifdef WT_TEST_HOOKS
     if (std::string ids; Dry(&ids)) {
-        if (ids.find(",!" + id + ",") != std::string::npos) { d.status = Status::Unavailable; d.found = { kNoDefender }; }
-        else if (ids.find("," + id + ",") != std::string::npos) { d.status = Status::Issue; if (id == "tools") d.found = { kWhat[0], kWhat[2] }; }
+        const bool hit = ids.find("," + id + ",") != std::string::npos;
+        if (ids.find(",!" + id + ",") != std::string::npos) { d.status = Status::Absent; d.note = Lazy(kAbsent); }
+        else if (ids.find(",-" + id + ",") != std::string::npos) { d.status = Status::Unavailable; d.note = Lazy(kDisabled); }
+        else if (id == "memory") {
+            Memory::State s; s.installedMb = 32768; s.usableMb = hit ? 16290 : 32690; s.bootReadable = true; s.truncate = hit ? 16ull << 30 : 0;
+            Describe(d, s, { { { L"DIMM_A2", 16384 }, { L"DIMM_B2", 16384 } }, 4 });
+        }
+        else if (id == "netstuck") { Net::State s; s.linked = s.address = s.gateway = s.dns = true; s.internet = !hit; s.name = L"Ethernet"; Describe(d, s); }
+        else if (hit) { d.status = Status::Issue; if (id == "tools") d.found = { kWhat[0], kWhat[2] }; }
         else for (auto& w : kWants) if (id == w.fix) d.status = Status::Ok;
         return d;
     }
 #endif
-    if (id == "defender" && !DefenderInstalled()) { d.status = Status::Unavailable; d.found = { kNoDefender }; return d; }
-    if (id == "hibernate") {
-        d.status = Num(Read(true, kPowerKey, L"HibernateEnabled"), 1) ? Status::Ok : Status::Off;
+    if (Svc c = Component(id); c != Svc::Ready) {
+        d.status = c == Svc::Missing ? Status::Absent : Status::Unavailable;
+        d.note = Lazy(c == Svc::Missing ? kAbsent : kDisabled);
         return d;
     }
+    if (id == "memory") { Memory::Board b = Memory::ReadBoard(); Describe(d, ReadMemory(b), b); return d; }
+    if (id == "netstuck") { Describe(d, Net::Read()); return d; }
     if (id == "proxy") {   // WinHTTP settings: the flags are the third DWORD, 2 = named proxy
         Val v = Read(true, kWinHttpKey, L"WinHttpSettings");
         d.status = v.data.size() > 12 && (v.data[8] & 2) ? Status::Off : Status::Ok;
@@ -657,20 +793,20 @@ Outcome Undo(int fix) {
         DeleteFileW(FirewallCopy().c_str());
         return good();
     }
-    DWORD e = UndoJournal(fix);
+    DWORD e = !strcmp(kTech[fix].id, "memory") ? UndoJournal(fix, UndoBoot) : UndoJournal(fix);
     if (e) return BadCode(e);
-    if (!strcmp(kTech[fix].id, "snap")) SystemParametersInfoW(SPI_SETWINARRANGING, Str(Read(false, L"Control Panel\\Desktop", L"WindowArrangementActive")) != L"0", nullptr, SPIF_SENDCHANGE);
     if (kTech[fix].flags & S) ShellPause pause;
     return good();
 }
 
 Outcome Apply(int fix, const std::function<void(LazyText)>& step) {
     const std::string id = kTech[fix].id;
-    if (auto d = Diagnose(fix); d.status == Status::Unavailable) return Bad(Lazy(d.found[0]));
+    if (auto d = Diagnose(fix); d.status == Status::Absent || d.status == Status::Unavailable || !d.fixable) return Bad(d.note);
 #ifdef WT_TEST_HOOKS
     if (Dry()) {
         step(Lazy(L"Aplicando el arreglo...")); Sleep(1500);
         for (auto& w : kWants) if (id == w.fix) g_dryUndo[fix] = true;
+        if (id == "memory") g_dryUndo[fix] = true;
         return id == "tcpip" ? BadCode(5) : Good(L"Arreglo aplicado.");
     }
 #endif
@@ -678,8 +814,9 @@ Outcome Apply(int fix, const std::function<void(LazyText)>& step) {
     const std::wstring netsh = Sys32(L"netsh.exe"), win = Sys::WindowsDir();
 
     if (id == "recycle" || id == "folders") return RegistryFix(fix, L"Arreglo aplicado.", [] { ShellPause pause; });
-    if (id == "snap") return RegistryFix(fix, L"Arreglo aplicado.", [] { SystemParametersInfoW(SPI_SETWINARRANGING, TRUE, nullptr, SPIF_SENDCHANGE); });
-    if (id == "shell" || id == "notify") return RegistryFix(fix, L"Arreglo aplicado. Cierra sesión y vuelve a entrar.");
+    if (id == "memory") return RepairMemory(fix);
+    if (id == "netstuck") return RepairNetwork(step);
+    if (id == "shell") return RegistryFix(fix, L"Arreglo aplicado. Cierra sesión y vuelve a entrar.");
     if (id == "jfif" || id == "tools") return RegistryFix(fix, L"Arreglo aplicado.");
     if (id == "pagefile") return RegistryFix(fix, L"Arreglo aplicado. Reinicia Windows para terminar.");
 
@@ -786,11 +923,6 @@ Outcome Apply(int fix, const std::function<void(LazyText)>& step) {
         if (!stopped) return BadCode(ERROR_SERVICE_REQUEST_TIMEOUT);
         if (!n && failed) return BadCode(ERROR_SHARING_VIOLATION);
         return Good(L"Arreglo aplicado. Reinicia Windows para terminar.");
-    }
-    if (id == "hibernate") {
-        Cmd c = Tool(Sys32(L"powercfg.exe"), L"/hibernate on");
-        if (c.ok) return Good(L"Arreglo aplicado.");
-        return Bad(Lazy(L"Este equipo no admite la hibernación."));
     }
     return BadCode(ERROR_NOT_SUPPORTED);
 }

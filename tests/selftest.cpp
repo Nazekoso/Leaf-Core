@@ -10,6 +10,8 @@
 #include "../src/modules/CpuTempEngine.h"
 #include "../src/modules/DrivesEngine.h"
 #include "../src/modules/FixesEngine.h"
+#include "../src/modules/MemoryEngine.h"
+#include "../src/modules/NetEngine.h"
 #include "../src/modules/SelfUpdateEngine.h"
 #include "../src/core/Version.h"
 #include "../src/modules/LeafMotion.h"
@@ -576,6 +578,53 @@ static void TestSelfUpdate(const std::wstring& box) {
 // Stands for a Windows deployment that never answers.
 static winrt::Windows::Foundation::IAsyncOperation<int> Slow(std::chrono::milliseconds t) { auto c = co_await winrt::get_cancellation_token(); c.enable_propagation(); co_await winrt::resume_after(t); co_return 7; }
 
+static void TestMemoryAndNetwork() {
+    wprintf(L"[memory and network]\n");
+    {   // SMBIOS: two modules, an empty slot, one given in the extended field, and cut tables.
+        using namespace Memory;
+        std::vector<BYTE> t(8, 0);
+        auto device = [&](WORD size, DWORD ext, const char* slot) {
+            BYTE d[0x22]{}; d[0] = 17; d[1] = sizeof(d); memcpy(d + 0x0C, &size, 2); d[0x10] = 2; memcpy(d + 0x1C, &ext, 4);
+            t.insert(t.end(), d, d + sizeof(d)); for (const char* s : { "Bank", slot }) t.insert(t.end(), s, s + strlen(s) + 1); t.push_back(0);
+        };
+        device(16384, 0, "DIMM_A1"); device(0, 0, "DIMM_A2"); device(0x7FFF, 32768, "DIMM_B1");
+        const BYTE end[] = { 127, 4, 0, 0, 0, 0 }; t.insert(t.end(), end, end + 6);
+        DWORD len = (DWORD)t.size() - 8; memcpy(t.data() + 4, &len, 4);
+        Board b = ParseSmbios(t.data(), t.size());
+        CHECK(b.slots == 3 && b.modules.size() == 2 && b.modules[0].slot == L"DIMM_A1" && b.modules[0].mb == 16384 && b.modules[1].slot == L"DIMM_B1" && b.modules[1].mb == 32768);
+        bool safe = true; for (size_t n = 0; n < t.size(); ++n) { std::vector<BYTE> cutTable(t.begin(), t.begin() + n); safe &= ParseSmbios(cutTable.data(), n).slots <= 3; }
+        CHECK(safe);
+        auto judge = [](uint64_t installed, uint64_t usable, uint64_t trunc = 0, uint64_t rem = 0, uint64_t cpus = 0) { State s; s.installedMb = installed; s.usableMb = usable; s.truncate = trunc; s.remove = rem; s.cpus = cpus; return Judge(s); };
+        CHECK(judge(32768, 32690) == Cause::Fine && judge(16384, 13900) == Cause::Fine && judge(8192, 6144) == Cause::Fine && judge(0, 8000) == Cause::Fine);   // normal reservations
+        CHECK(judge(32768, 16290) == Cause::Missing && judge(8192, 3300) == Cause::Missing);
+        CHECK(judge(32768, 16290, 16ull << 30) == Cause::Limited && judge(32768, 32690, 64ull << 30) == Cause::Fine && judge(32768, 30000, 0, 2048) == Cause::Limited && judge(32768, 32690, 0, 0, 4) == Cause::Limited);
+    }
+    using namespace Net;
+    State good; good.linked = good.address = good.gateway = good.dns = good.dhcp = good.hardware = true; good.internet = 1;
+    auto with = [&](auto change) { State s = good; s.internet = 0; change(s); return s; };
+    const State dead = with([](State&) {});
+    CHECK(Judge(good) == Cause::Fine && Judge(dead) == Cause::NoInternet && Judge(with([](State& s) { s.internet = -1; })) == Cause::Fine);
+    CHECK(Judge(with([](State& s) { s.linked = false; })) == Cause::Off && Judge(with([](State& s) { s.address = false; })) == Cause::NoAddress);
+    CHECK(Judge(with([](State& s) { s.gateway = false; })) == Cause::NoGateway && Judge(with([](State& s) { s.dns = false; })) == Cause::NoDns && Judge(with([](State& s) { s.linked = false; s.internet = 1; })) == Cause::Fine);
+    // The repair stops at the first step that works, and skips the ones that do not apply.
+    auto run = [&](State start, Step cure, std::string& log) {
+        State now = start; log.clear();
+        auto act = [&](char c, Step s) { return [&, c, s](const State&) { log += c; if (s == cure) now = good; }; };
+        Ops o; o.read = [&] { return now; }; o.settle = [&](int) { return now; };
+        o.flush = act('f', Step::Flush); o.renew = act('r', Step::Renew); o.restart = act('a', Step::Restart);
+        return Repair(o, [](Step) {});
+    };
+    std::string log; Result r = run(dead, Step::Flush, log);
+    CHECK(r.solved == Step::Flush && log == "f");
+    r = run(dead, Step::Renew, log); CHECK(r.solved == Step::Renew && log == "fr");
+    r = run(dead, Step::Restart, log); CHECK(r.solved == Step::Restart && r.after == Cause::Fine && log == "fra");
+    r = run(dead, Step::None, log); CHECK(r.solved == Step::None && r.after == Cause::NoInternet && log == "fra");
+    r = run(with([](State& s) { s.dhcp = false; }), Step::Restart, log); CHECK(r.solved == Step::Restart && log == "fa");   // a fixed address is not renewed
+    r = run(with([](State& s) { s.hardware = false; }), Step::None, log); CHECK(log == "fr");                              // a virtual adapter is not restarted
+    r = run(with([](State& s) { s.linked = false; }), Step::None, log); CHECK(r.before == Cause::Off && log.empty());
+    r = run(good, Step::None, log); CHECK(r.before == Cause::Fine && log == "f");                                          // working: never more than the caches
+}
+
 // Every registry access goes to a private key under HKCU: the real settings are never read or written.
 static void TestFixes(const std::wstring& box) {
     using namespace Fixes;
@@ -590,10 +639,10 @@ static void TestFixes(const std::wstring& box) {
     auto str = [&](const wchar_t* k, const wchar_t* n) { wchar_t v[256]{}; DWORD s = sizeof(v); return RegGetValueW(HKEY_CURRENT_USER, full(k).c_str(), n, RRF_RT_REG_SZ | RRF_RT_REG_MULTI_SZ, nullptr, v, &s) ? std::wstring(L"<none>") : std::wstring(v); };
     const wchar_t* sys = L"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", *cmd = L"HKLM\\Software\\Policies\\Microsoft\\Windows\\System";
     const wchar_t* logon = L"HKLM\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", *mem = L"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management";
-    const int tools = Find("tools"), shell = Find("shell"), page = Find("pagefile"), snap = Find("snap"), dns = Find("dns");
+    const int tools = Find("tools"), shell = Find("shell"), page = Find("pagefile"), folders = Find("folders"), memory = Find("memory"), stuck = Find("netstuck"), dns = Find("dns");
 
     // The table: unique ids, and every text present in the four languages.
-    CHECK(tools >= 0 && shell >= 0 && page >= 0 && snap >= 0 && dns >= 0 && Find("nope") < 0);
+    CHECK(tools >= 0 && shell >= 0 && page >= 0 && folders >= 0 && memory >= 0 && stuck >= 0 && dns >= 0 && Find("nope") < 0);
     bool unique = true, texts = true;
     for (int i = 0; i < (int)All().size(); ++i) { unique &= Find(All()[i].id) == i; for (auto* t : { All()[i].title, All()[i].desc, All()[i].effect }) texts &= t && Lang::Has(t); }
     CHECK(unique && texts);
@@ -602,13 +651,21 @@ static void TestFixes(const std::wstring& box) {
     const wchar_t* def = L"HKLM\\Software\\Policies\\Microsoft\\Windows Defender";
     CreateDirectoryW(dir.c_str(), nullptr); CreateDirectoryW((dir + L"\\mp").c_str(), nullptr); WriteFile(dir + L"\\mp\\MpCmdRun.exe", 1);
     CHECK(setStr(L"HKLM\\Software\\Microsoft\\Windows Defender", L"InstallLocation", dir + L"\\mp"));
-    OverrideDefenderService(L"RpcSs");
+    Svc state = Svc::Ready;
+    OverrideServices([&](const wchar_t*) { return state; });
     CHECK(Diagnose(defender).status == Status::Ok && setNum(def, L"DisableAntiSpyware", 1) && Diagnose(defender).status == Status::Issue);
-    OverrideDefenderService(L"LeafCoreNoSuchService");
-    CHECK(Diagnose(defender).status == Status::Unavailable && Diagnose(defender).found.size() == 1 && Lang::Has(Diagnose(defender).found[0]));
-    Outcome no = Apply(defender, [](LazyText) {});   // refuses before touching anything
-    CHECK(!no.ok && Show(no.text) == T(Diagnose(defender).found[0]) && num(def, L"DisableAntiSpyware") == 1 && !CanUndo(defender));
-    OverrideDefenderService(L"RpcSs");
+    // A piece this Windows does not have is not a fault: nothing is offered and Apply touches nothing.
+    state = Svc::Missing;
+    bool absent = true;
+    for (const char* id : { "defender", "search", "update", "firewall", "wmi", "fonts", "dns" }) absent &= Diagnose(Find(id)).status == Status::Absent && Diagnose(Find(id)).note;
+    CHECK(absent);
+    // Apply is only called on this one: with the private registry and the fake exe a bug here could not touch the PC.
+    CHECK(!Apply(defender, [](LazyText) {}).ok && num(def, L"DisableAntiSpyware") == 1 && !CanUndo(defender));
+    // A disabled service is a choice: explained, not offered. Defender and the font cache do not depend on it.
+    state = Svc::Disabled;
+    CHECK(Diagnose(Find("search")).status == Status::Unavailable && Diagnose(Find("search")).note && Diagnose(defender).status == Status::Issue && Diagnose(Find("fonts")).status == Status::NoCheck);
+    state = Svc::Ready;
+    CHECK(NoneMatch({ dir + L"\\nothing*", dir + L"\\none\\x*" }) && !NoneMatch({ dir + L"\\nothing*", dir + L"\\m*" }));
     RegDeleteTreeW(HKEY_CURRENT_USER, full(def).c_str());
     // An operation that does not end is cancelled at the limit; one that ends gives its result.
     auto slow = Slow(std::chrono::seconds(30)); ULONGLONG t0 = GetTickCount64();
@@ -617,7 +674,7 @@ static void TestFixes(const std::wstring& box) {
     CHECK(WaitOrCancel(quick, std::chrono::seconds(10)) && quick.GetResults() == 7);
     // A clean system: nothing detected, nothing changed, nothing to undo.
     bool clean = true;
-    for (int i = 0; i < (int)All().size(); ++i) { auto s = Diagnose(i).status; clean &= s == Status::Ok || s == Status::NoCheck; }
+    for (int i = 0; i < (int)All().size(); ++i) { if (i == memory || i == stuck) continue; auto s = Diagnose(i).status; clean &= s != Status::Issue && s != Status::Off; }   // those two read this PC
     DWORD err = 1;
     CHECK(clean && Diagnose(dns).status == Status::NoCheck);
     CHECK(ApplyRegistry(tools, &err) == 0 && err == 0 && !CanUndo(tools));
@@ -637,16 +694,29 @@ static void TestFixes(const std::wstring& box) {
     CHECK(setStr(logon, L"Shell", Sys::WindowsDir() + L"\\explorer.exe") && Diagnose(shell).status == Status::Ok);
     CHECK(setStr(logon, L"Shell", L"evil.exe") && Diagnose(shell).status == Status::Issue && ApplyRegistry(shell, &err) == 1 && str(logon, L"Shell") == L"explorer.exe");
     CHECK(Undo(shell).ok && str(logon, L"Shell") == L"evil.exe");
-    // Page file: a size set by hand is a preference, kept byte by byte (several strings).
-    CHECK(setStr(mem, L"PagingFiles", std::wstring(L"C:\\pagefile.sys 1024 2048\0D:\\pagefile.sys 0 0\0", 46), REG_MULTI_SZ) && Diagnose(page).status == Status::Off);
-    BYTE was[256], now[256]; DWORD a = sizeof(was), b = sizeof(now);
-    RegGetValueW(HKEY_CURRENT_USER, full(mem).c_str(), L"PagingFiles", RRF_RT_ANY, nullptr, was, &a);
-    CHECK(ApplyRegistry(page, &err) == 1 && str(mem, L"PagingFiles") == L"?:\\pagefile.sys" && Diagnose(page).status == Status::Ok);
-    CHECK(Undo(page).ok && RegGetValueW(HKEY_CURRENT_USER, full(mem).c_str(), L"PagingFiles", RRF_RT_ANY, nullptr, now, &b) == 0 && a == b && !memcmp(was, now, a));
+    // Page file: a size set by hand is a choice and is left alone; only having none is reported.
+    CHECK(setStr(mem, L"PagingFiles", std::wstring(L"C:\\pagefile.sys 1024 2048\0D:\\pagefile.sys 0 0\0", 46), REG_MULTI_SZ) && Diagnose(page).status == Status::Ok && ApplyRegistry(page, &err) == 0);
+    CHECK(setStr(mem, L"PagingFiles", L"", REG_MULTI_SZ) && Diagnose(page).status == Status::Off && ApplyRegistry(page, &err) == 1 && str(mem, L"PagingFiles") == L"?:\\pagefile.sys");
+    CHECK(Undo(page).ok && str(mem, L"PagingFiles") == L"" && Diagnose(page).status == Status::Off);
     // No journal, no change.
-    CHECK(setStr(L"HKCU\\Control Panel\\Desktop", L"WindowArrangementActive", L"0") && Diagnose(snap).status == Status::Off);
-    CreateDirectoryW((dir + L"\\arreglos\\snap.undo.tmp").c_str(), nullptr);   // blocks writing the journal
-    CHECK(ApplyRegistry(snap, &err) == -1 && err != 0 && str(L"HKCU\\Control Panel\\Desktop", L"WindowArrangementActive") == L"0");
+    const wchar_t* expl = L"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer";
+    CHECK(setNum(expl, L"NoFolderOptions", 1) && Diagnose(folders).status == Status::Issue);
+    CreateDirectoryW((dir + L"\\arreglos\\folders.undo.tmp").c_str(), nullptr);   // blocks writing the journal
+    CHECK(ApplyRegistry(folders, &err) == -1 && err != 0 && num(expl, L"NoFolderOptions") == 1);
+    // Boot limits: read from a private copy of the boot entry's key, never from the real one.
+    const std::wstring boot = L"HKLM\\" + BootKey();
+    auto setBoot = [&](const wchar_t* type, uint64_t v) { return RegSetKeyValueW(HKEY_CURRENT_USER, full((boot + L"\\" + type).c_str()).c_str(), L"Element", REG_BINARY, &v, 8) == 0; };
+    CHECK(BootKey().size() == wcslen(L"BCD00000000\\Objects\\") + 38 + wcslen(L"\\Elements") && setBoot(L"25000020", 1) && Diagnose(memory).status != Status::NoCheck);
+    CHECK(setBoot(L"15000007", 1ull << 30) && setBoot(L"25000061", 2));
+    auto lim = Diagnose(memory);
+    CHECK(lim.status == Status::Issue && lim.fixable && Show(lim.note).find(L"truncatememory") != std::wstring::npos && Show(lim.note).find(L"numproc = 2") != std::wstring::npos);
+    const uint64_t t1 = 0x40000000; const BYTE* tb = (const BYTE*)&t1; const std::wstring args = BootSetArgs(L"15000007", { tb, tb + 8 });
+    CHECK(args.starts_with(L"/set {") && args.ends_with(L"} truncatememory 1073741824") && BootSetArgs(L"12000004", { tb, tb + 8 }).empty() && BootSetArgs(L"15000007", {}).empty());
+    // A forged copy cannot reach another boot value: it is refused before bcdedit is run (and this one names none it could set).
+    HANDLE fh = CreateFileW((dir + L"\\arreglos\\memory.undo").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    std::string bad = "HKLM|BCD00000000\\Objects\\{x}\\Elements\\12000004|Element|3|0000004000000000\n"; DWORD wrote = 0;
+    ::WriteFile(fh, bad.data(), (DWORD)bad.size(), &wrote, nullptr); CloseHandle(fh);
+    CHECK(!Undo(memory).ok && CanUndo(memory));
     // A copy that cannot be read is an error, and it is kept: neither undo nor a second fix may lose it.
     const std::wstring undo = dir + L"\\arreglos\\tools.undo";
     CHECK(ApplyRegistry(tools, &err) == 2);
@@ -662,7 +732,7 @@ static void TestFixes(const std::wstring& box) {
     forge("");
     CHECK(!Undo(tools).ok);
     DeleteFileW(undo.c_str());
-    OverrideRegistry(L""); OverrideDefenderService(nullptr);
+    OverrideRegistry(L""); OverrideServices({});
     RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
     Settings::OverrideDir(box + L"\\cfg");
 
@@ -715,6 +785,7 @@ int wmain() {
     TestCpuTemp();
     TestLeafMotion();
     TestDrives();
+    TestMemoryAndNetwork();
     TestFixes(box);
     TestSelfUpdate(box);
     RemoveTree(box);
