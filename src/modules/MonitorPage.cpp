@@ -183,8 +183,16 @@ private:
             std::vector<int> of; for (auto& e : list) of.push_back(Startup::MatchApp(e, apps));
             Host::Post([this, gen, saved = std::move(saved), list = std::move(list), apps = std::move(apps), of = std::move(of)]() mutable {
                 if (gen != gen_) return;
-                items_ = std::move(list); apps_ = std::move(apps); appOf_ = std::move(of); saved_ = std::move(saved); unAsk_ = fix_ = -1; removeAsk_.clear();
-                loading_ = false; loaded_ = true; confirm_ = -1;
+                // A dialog opened while the list was being read stays, unless its entry is gone or fine now.
+                auto key = [this](int i) { return i >= 0 && i < (int)items_.size() ? items_[i].Key() : std::wstring(); };
+                const std::wstring fix = key(fix_), un = key(unAsk_), off = key(confirm_);
+                items_ = std::move(list); apps_ = std::move(apps); appOf_ = std::move(of); saved_ = std::move(saved);
+                loading_ = false; loaded_ = true;
+                auto at = [this](const std::wstring& k) { int i = k.empty() ? -1 : (int)items_.size() - 1; while (i >= 0 && items_[i].Key() != k) --i; return i; };
+                fix_ = at(fix); unAsk_ = at(un); confirm_ = at(off);
+                if (fix_ >= 0 && !items_[fix_].suspicious) fix_ = -1;
+                if (confirm_ >= 0 && !items_[confirm_].enabled) confirm_ = -1;
+                for (auto& x : removeAsk_) if (at(x.Key()) < 0) { removeAsk_.clear(); break; }   // the rest is checked again before acting
                 Refilter();
                 Host::Announce(Subtitle());
             });

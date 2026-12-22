@@ -76,6 +76,8 @@ try {
   $n = @(Names | ? { $_ -like (F 'Opciones para {0}' '*') }).Count
   Check "marked apps: $n" ($n -eq 9)
   foreach ($x in 'Mew de prueba', 'Con carpeta', 'Avast de antes', 'Con otro desinstalador') { Check "$x : Solucionar, no Desinstalar" ((Has (F 'Solucionar {0}' $x)) -and -not (Has (F 'Desinstalar {0}' $x))) }
+  Press (L 'Actualizar lista'); Press (F 'Solucionar {0}' 'Mew de prueba'); Start-Sleep 5; Check 'a dialog opened while the list is read stays open' (Has (L 'Quitar de la lista'))
+  Press (L 'Quitar de la lista'); Press (L 'Cancelar')
   # Each reason and what it offers.
   Press (F 'Solucionar {0}' 'Mew de prueba'); Shot '10_desinstalador_no_existe'
   Check 'gone: reason, command, folder and "Quitar de la lista"' ((Tip 'Mew de prueba' 'D:\LeafCoreNope\Mew\unins000.exe') -and (Tip 'Mew de prueba' (L 'ya no existe')) -and (Has (L 'Quitar de la lista')))

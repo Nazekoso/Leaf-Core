@@ -69,6 +69,7 @@ try {
   Mouse ($r.L + 400) ($r.B - 120); Shot '01_lista_arriba'; Wheel (-3); Shot '02_lista_medio'; Wheel (-40); Shot '03_lista_final'; Wheel 60
   $n = @(Names | ? { $_ -like (F 'Opciones para {0}' '*') }).Count
   Check "marked entries: $n" ($n -eq 11)
+  Press (L 'Actualizar lista'); Press (F 'Opciones para {0}' 'Programa viejo'); Start-Sleep 6; Check 'a dialog opened while the list is read stays open' (Has (L 'Eliminar entrada')); Press (L 'Cancelar')
   Dialog 'Programa viejo' '10_no_existe' 'El programa que ejecuta ya no existe.'
   Check 'no "mark as reviewed" for a dead entry' (-not (Has (L 'Marcar como revisado')))
   Check 'Cancelar has the focus' ((Find (L 'Cancelar')).Current.HasKeyboardFocus)

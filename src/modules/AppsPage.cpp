@@ -218,9 +218,14 @@ private:
             std::vector<Apps::Saved> saved = Apps::ListSaved();
             Host::Post([this, gen, items = std::move(items), saved = std::move(saved)]() mutable {
                 if (gen != gen_) return;
+                const std::wstring open = fix_ >= 0 && fix_ < (int)items_.size() ? items_[fix_].a.Key() : L"";
                 items_ = std::move(items); saved_ = std::move(saved);
                 loading_ = false; loaded_ = true;
-                CloseFix(); un_.clear(); removeAsk_.clear();
+                // A dialog opened while the list was being read stays, unless its app is gone or fine now.
+                auto at = [this](const std::wstring& key) { int i = (int)items_.size() - 1; while (i >= 0 && items_[i].a.Key() != key) --i; return i; };
+                if (const int i = open.empty() ? -1 : at(open); i >= 0 && items_[i].review.why != Apps::Why::None) fix_ = i; else if (fix_ >= 0) CloseFix();
+                if (!un_.empty() && at(un_[0].Key()) < 0) un_.clear();
+                for (auto& x : removeAsk_) if (at(x.a.Key()) < 0) { removeAsk_.clear(); break; }   // the rest is checked again before acting
                 Refilter();
                 Host::Announce(Subtitle());
                 Measure(gen);
