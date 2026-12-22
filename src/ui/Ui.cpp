@@ -355,7 +355,7 @@ void Ui::Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c) {
     g.Text(text, r, 11.5f, c, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
 }
 
-bool Ui::TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& placeholder, const std::wstring& name, bool enabled) {
+bool Ui::TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& placeholder, const std::wstring& name, bool enabled, wchar_t icon) {
     bool changed = false;
     if (enabled && setValId_ == id) { text = setVal_.substr(0, 200); changed = true; }
     bool hov = enabled && Hover(r);
@@ -372,7 +372,7 @@ bool Ui::TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& 
     float f = Anim(id, has ? 1.f : 0.f, 14.f), h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
     g.FillRound(r, 10, LerpColor(pal.surface, pal.surfaceHi, std::max(f, h * 0.6f)));
     g.StrokeRound(r, 10, LerpColor(pal.stroke, WithAlpha(pal.accent, 0.7f), f), 1.f + f * 0.5f);
-    g.Icon(Glyph::Search, { r.x + 6, r.y, 26, r.h }, 13.f, LerpColor(pal.textFaint, pal.accent, f));
+    g.Icon(icon, { r.x + 6, r.y, 26, r.h }, 13.f, LerpColor(pal.textFaint, pal.accent, f));
     RectF tr{ r.x + 34, r.y, r.w - 34 - (text.empty() ? 10.f : 34.f), r.h };
     if (text.empty()) g.Text(placeholder, tr, 13.f, WithAlpha(pal.textFaint, enabled ? 1.f : 0.5f));
     else {
@@ -385,7 +385,7 @@ bool Ui::TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& 
     }
     if (has && text.empty()) g.FillRect({ tr.x, r.y + r.h / 2 - 9, 1.5f, 18 }, pal.accent);
     if (focused) FocusRing(r, 10);
-    if (!text.empty() && IconButton(id + 2, { r.r() - 32, r.y + (r.h - 28) / 2, 28, 28 }, Glyph::Close, pal.textDim, enabled, T(L"Borrar búsqueda"))) {
+    if (!text.empty() && IconButton(id + 2, { r.r() - 32, r.y + (r.h - 28) / 2, 28, 28 }, Glyph::Close, pal.textDim, enabled, T(icon == Glyph::Search ? L"Borrar búsqueda" : L"Borrar"))) {
         text.clear(); changed = true; SetFocus(id, false);
     }
     if (changed) animating_ = true;

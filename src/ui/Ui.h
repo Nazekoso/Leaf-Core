@@ -24,7 +24,7 @@ namespace Glyph {
         Restore = 0xE923, Close = 0xE8BB, Package = 0xE7B8, Scan = 0xE7C3, Health = 0xE95E, Download = 0xE896,
         Windows = 0xE74C, Gear = 0xE713, Info = 0xE946, Admin = 0xE7EF, Cancel = 0xE711, Sparkle = 0xEA99,
         Search = 0xE721, Apps = 0xE71D, Store = 0xE719, OpenFolder = 0xE838, SortUp = 0xE74A, SortDown = 0xE74B,
-        Monitor = 0xE9D9, Power = 0xE7E8, Drive = 0xEDA2;
+        Monitor = 0xE9D9, Power = 0xE7E8, Drive = 0xEDA2, Back = 0xE72B, Forward = 0xE76C, Speed = 0xEC4A, Edit = 0xE70F, Letter = 0xE8AC, Usb = 0xE88E;
 }
 
 enum class BtnStyle { Primary, Secondary, Subtle, Danger };
@@ -95,7 +95,7 @@ public:
     void Pill(const RectF& r, const std::wstring& text, D2D1_COLOR_F c);
     // One-line text box (search fields): typing appends, Backspace removes the last character,
     // the clear button empties it. Returns true when the text changed this frame.
-    bool TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& placeholder, const std::wstring& name, bool enabled = true);
+    bool TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& placeholder, const std::wstring& name, bool enabled = true, wchar_t icon = Glyph::Search);
     // Segmented control (one choice of several, sliding highlight). Returns the index chosen
     // this frame, or -1. Width in *outW.
     struct SegItem { std::wstring label; wchar_t glyph; };

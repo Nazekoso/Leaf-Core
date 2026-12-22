@@ -208,3 +208,18 @@ Descartado de FixWin:
 | Solucionadores de problemas | Windows los ha trasladado: se abre su página en Configuración |
 
 Pruebas: `selftest` usa un registro aislado y carpetas falsas; `tests\window\fixes.ps1` maneja la interfaz en modo simulado.
+
+## 11. Unidades: panel y herramientas de cada disco (encargo de Sergio, 22/12/2026)
+
+«Analizar» examina todos los discos; después cada uno tiene su «Sanar». Un clic en el disco abre su panel: Resumen, Salud, Velocidad, Sectores y Herramientas. FixWin no tiene apartado de discos ni usa CHKDSK: estas herramientas son propias.
+
+Motores: `DrivesEngine` (inventario, SMART, comprobaciones de Windows) y `DriveToolsEngine` (herramientas). Vistas: `DrivesPage` (lista) y `DriveDetail` (panel). La lógica trabaja sobre `BlockDev`, así que las pruebas usan discos simulados.
+
+- **«Sanar» nunca pierde datos**: conecta el disco, quita el modo de solo lectura, recupera el sector de arranque de la partición desde su copia, repara el sistema de archivos y optimiza. En la unidad de Windows, la reparación queda para el próximo reinicio.
+- **Sectores ilegibles**: se vuelven a leer; lo que responde se conserva y el resto se escribe con ceros para que el disco lo reasigne. Su contenido se pierde y se avisa de los archivos afectados.
+- **Almacenamiento falso**: se escriben marcas al principio y en 128 puntos, se busca dónde aparecen y se devuelve lo que había. Si es falso, «Ajustar» crea una tabla MBR con una partición del tamaño real (GPT guarda una copia al final, donde no hay nada). El chip sigue anunciando su capacidad falsa: no se puede cambiar desde Windows.
+- **Dejar como nuevo**: rápido (particiones y formato) o completo (escribe y comprueba cada sector antes). El daño físico no se arregla: se aparta y se dice.
+- **Doble confirmación** en todo lo que pueda perder datos: una casilla, o escribir BORRAR si se borra el disco.
+- **Protecciones**: no se borra el disco de Windows, el de arranque, el de la memoria virtual, el que contiene Leaf Core ni los que forman un conjunto; si no se puede comprobar, tampoco. Antes de escribir se comprueba que el disco sigue siendo el mismo (modelo, serie, firmware y tamaño) y se bloquean sus volúmenes: con un archivo abierto no se empieza.
+
+Pruebas: `selftest` (discos simulados), `tests\window\vhd.ps1` (herramientas reales sobre un disco virtual temporal) y `tests\window\drives.ps1` (interfaz, en modo simulado). Ninguna escribe en discos reales, salvo el archivo temporal de la prueba de velocidad si se lanza a mano.

@@ -84,29 +84,9 @@ SSD SATA|SATA SSD|SSD SATA|SATA-SSD
 SSD NVMe|NVMe SSD|SSD NVMe|NVMe-SSD
 SSD|SSD|SSD|SSD
 Tipo desconocido|Unknown type|Type inconnu|Unbekannter Typ
-Salud, espacio y mantenimiento de tus discos.|Health, space and maintenance of your disks.|Santé, espace et entretien de vos disques.|Zustand, Speicherplatz und Wartung Ihrer Laufwerke.
-SANANDO...|HEALING...|RÉPARATION...|WIRD GEHEILT...
-SANAR UNIDADES|HEAL DRIVES|SOIGNER LES LECTEURS|LAUFWERKE HEILEN
-Diagnostica, repara con tu permiso, optimiza y verifica todas las unidades compatibles.|Diagnoses, repairs with your permission, optimizes and verifies every compatible drive.|Diagnostique, répare avec votre accord, optimise et vérifie tous les lecteurs compatibles.|Diagnostiziert, repariert mit Ihrer Zustimmung, optimiert und prüft alle kompatiblen Laufwerke.
 La salud de los discos y su mantenimiento necesitan permisos de administrador.|Disk health and maintenance need administrator rights.|La santé et l'entretien des disques nécessitent des droits d'administrateur.|Laufwerkszustand und Wartung erfordern Administratorrechte.
-Leyendo el estado de las unidades...|Reading the state of the drives...|Lecture de l'état des lecteurs...|Zustand der Laufwerke wird gelesen...
-Leyendo la salud de {0}|Reading the health of {0}|Lecture de la santé de {0}|Zustand von {0} wird gelesen
-Salud: la unidad muestra señales de fallo. Haz una copia de seguridad cuanto antes.|Health: the drive shows signs of failure. Back it up as soon as possible.|Santé : le lecteur montre des signes de défaillance. Sauvegardez-le au plus vite.|Zustand: Das Laufwerk zeigt Anzeichen eines Ausfalls. Sichern Sie es so bald wie möglich.
-Salud: hay indicadores que conviene vigilar.|Health: some indicators are worth watching.|Santé : certains indicateurs sont à surveiller.|Zustand: Einige Werte sollten beobachtet werden.
-Salud: correcta.|Health: good.|Santé : bonne.|Zustand: gut.
-Esperando tu confirmación para reparar...|Waiting for your confirmation to repair...|En attente de votre confirmation pour réparer...|Warten auf Ihre Bestätigung zur Reparatur...
-Hay unidades que necesitan reparación. Confirma cómo continuar.|Some drives need repair. Confirm how to continue.|Des lecteurs doivent être réparés. Confirmez comment continuer.|Einige Laufwerke müssen repariert werden. Bestätigen Sie, wie es weitergehen soll.
 Comprobando el resultado...|Checking the result...|Vérification du résultat...|Ergebnis wird geprüft...
-Sanado detenido.|Healing stopped.|Soin arrêté.|Heilung gestoppt.
-Sanado detenido: las operaciones ya hechas se mantienen.|Healing stopped: the operations already done are kept.|Soin arrêté : les opérations déjà effectuées sont conservées.|Heilung gestoppt: Bereits ausgeführte Vorgänge bleiben erhalten.
-Sanado terminado: 1 punto requiere tu atención.|Healing finished: 1 item needs your attention.|Soin terminé : 1 point demande votre attention.|Heilung beendet: 1 Punkt erfordert Ihre Aufmerksamkeit.
-Sanado terminado: {0} puntos requieren tu atención.|Healing finished: {0} items need your attention.|Soin terminé : {0} points demandent votre attention.|Heilung beendet: {0} Punkte erfordern Ihre Aufmerksamkeit.
-Sanado terminado: queda trabajo pendiente del próximo reinicio.|Healing finished: some work waits for the next restart.|Soin terminé : du travail attend le prochain redémarrage.|Heilung beendet: Einige Arbeiten warten auf den nächsten Neustart.
-Sanado terminado: todas las unidades están en buen estado.|Healing finished: all drives are in good shape.|Soin terminé : tous les lecteurs sont en bon état.|Heilung beendet: Alle Laufwerke sind in gutem Zustand.
-Fase {0} de 4: {1}|Phase {0} of 4: {1}|Phase {0} sur 4 : {1}|Phase {0} von 4: {1}
 Detener|Stop|Arrêter|Stoppen
-Deteniendo al terminar la operación en curso...|Stopping when the current operation ends...|Arrêt à la fin de l'opération en cours...|Wird nach dem laufenden Vorgang gestoppt...
-Termina la operación en curso y no empieza ninguna más.|Finishes the current operation and starts no more.|Termine l'opération en cours et n'en lance plus aucune.|Beendet den laufenden Vorgang und startet keinen weiteren.
 Buscando unidades...|Looking for drives...|Recherche des lecteurs...|Laufwerke werden gesucht...
 No se encontró ninguna unidad.|No drive was found.|Aucun lecteur trouvé.|Kein Laufwerk gefunden.
 {0}, {1}: salud {2}|{0}, {1}: health {2}|{0}, {1} : santé {2}|{0}, {1}: Zustand {2}
@@ -125,56 +105,29 @@ Disco local|Local disk|Disque local|Lokaler Datenträger
 Windows|Windows|Windows|Windows
 {0}: se repara ahora. Durante unos segundos no se podrá usar; cierra los archivos abiertos en esa unidad.|{0}: repaired now. It will be unavailable for a few seconds; close any files open on that drive.|{0} : réparé maintenant. Il sera indisponible quelques secondes ; fermez les fichiers ouverts sur ce lecteur.|{0}: wird jetzt repariert. Es ist einige Sekunden nicht verfügbar; schließen Sie geöffnete Dateien auf diesem Laufwerk.
 {0}: se reparará en el próximo reinicio. Leaf Core no reiniciará el equipo.|{0}: repaired at the next restart. Leaf Core will not restart the computer.|{0} : réparé au prochain redémarrage. Leaf Core ne redémarrera pas l'ordinateur.|{0}: wird beim nächsten Neustart repariert. Leaf Core startet den Computer nicht neu.
-Una de estas unidades muestra señales de fallo: haz una copia de seguridad antes de reparar.|One of these drives shows signs of failure: back it up before repairing.|L'un de ces lecteurs montre des signes de défaillance : sauvegardez-le avant de réparer.|Eines dieser Laufwerke zeigt Anzeichen eines Ausfalls: Sichern Sie es vor der Reparatur.
 No se borra ni se formatea nada.|Nothing is deleted or formatted.|Rien n'est supprimé ni formaté.|Nichts wird gelöscht oder formatiert.
-¿Reparar las unidades con errores?|Repair the drives with errors?|Réparer les lecteurs avec des erreurs ?|Laufwerke mit Fehlern reparieren?
-El análisis encontró errores en el sistema de archivos.|The scan found file system errors.|L'analyse a trouvé des erreurs dans le système de fichiers.|Die Prüfung hat Fehler im Dateisystem gefunden.
-Omitir|Skip|Ignorer|Überspringen
-Sanar unidades|Heal drives|Soigner les lecteurs|Laufwerke heilen
-Diagnóstico|Diagnosis|Diagnostic|Diagnose
-Reparación|Repair|Réparation|Reparatur
-Optimización|Optimization|Optimisation|Optimierung
-Verificación|Verification|Vérification|Überprüfung
 {0} Windows ya tiene programada su comprobación al reiniciar.|{0} Windows already has its check scheduled for the next restart.|{0} Windows a déjà programmé sa vérification au redémarrage.|{0} Windows hat die Prüfung bereits für den Neustart geplant.
-{0} sistema de archivos {1}: no admite la comprobación en línea.|{0} {1} file system: online checking is not supported.|{0} système de fichiers {1} : la vérification en ligne n'est pas prise en charge.|{0} Dateisystem {1}: Onlineprüfung wird nicht unterstützt.
 Comprobando el sistema de archivos de {0}|Checking the file system of {0}|Vérification du système de fichiers de {0}|Dateisystem von {0} wird geprüft
-{0} no se pudo comprobar (error {1}).|{0} could not be checked (error {1}).|{0} n'a pas pu être vérifié (erreur {1}).|{0} konnte nicht geprüft werden (Fehler {1}).
 {0} sistema de archivos sin errores.|{0} file system without errors.|{0} système de fichiers sans erreur.|{0} Dateisystem ohne Fehler.
 {0} se encontraron errores y Windows los corrigió sin desmontar la unidad.|{0} errors were found and Windows fixed them without dismounting the drive.|{0} des erreurs ont été trouvées et Windows les a corrigées sans démonter le lecteur.|{0} Fehler wurden gefunden und von Windows ohne Trennen des Laufwerks behoben.
 {0} hay errores que necesitan una reparación sin conexión.|{0} has errors that need an offline repair.|{0} contient des erreurs qui nécessitent une réparation hors ligne.|{0} hat Fehler, die eine Offline-Reparatur erfordern.
 {0} hay errores que necesitan una reparación breve.|{0} has errors that need a short repair.|{0} contient des erreurs qui nécessitent une courte réparation.|{0} hat Fehler, die eine kurze Reparatur erfordern.
-{0} ya había otra comprobación en curso.|{0} another check was already running.|{0} une autre vérification était déjà en cours.|{0} Eine andere Prüfung lief bereits.
 {0} la comprobación no pudo completarse; vuelve a intentarlo más tarde.|{0} the check could not finish; try again later.|{0} la vérification n'a pas pu aboutir ; réessayez plus tard.|{0} Die Prüfung konnte nicht abgeschlossen werden; versuchen Sie es später erneut.
-{0} reparación omitida: los errores siguen ahí.|{0} repair skipped: the errors remain.|{0} réparation ignorée : les erreurs subsistent.|{0} Reparatur übersprungen: Die Fehler bleiben bestehen.
-Programando la reparación de {0} para el próximo reinicio|Scheduling the repair of {0} for the next restart|Programmation de la réparation de {0} au prochain redémarrage|Reparatur von {0} wird für den nächsten Neustart geplant
 {0} se reparará en el próximo reinicio de Windows.|{0} will be repaired at the next Windows restart.|{0} sera réparé au prochain redémarrage de Windows.|{0} wird beim nächsten Windows-Neustart repariert.
 {0} no se pudo programar la reparación (error {1}).|{0} the repair could not be scheduled (error {1}).|{0} la réparation n'a pas pu être programmée (erreur {1}).|{0} Die Reparatur konnte nicht geplant werden (Fehler {1}).
 Reparando {0} (inaccesible unos segundos)|Repairing {0} (unavailable for a few seconds)|Réparation de {0} (indisponible quelques secondes)|{0} wird repariert (einige Sekunden nicht verfügbar)
 {0} errores reparados.|{0} errors repaired.|{0} erreurs réparées.|{0} Fehler repariert.
 {0} no se pudo reparar ahora; se reparará en el próximo reinicio.|{0} could not be repaired now; it will be repaired at the next restart.|{0} n'a pas pu être réparé maintenant ; il le sera au prochain redémarrage.|{0} konnte jetzt nicht repariert werden; die Reparatur erfolgt beim nächsten Neustart.
 {0} no se pudo reparar (error {1}).|{0} could not be repaired (error {1}).|{0} n'a pas pu être réparé (erreur {1}).|{0} konnte nicht repariert werden (Fehler {1}).
-{0} optimización omitida: tipo de unidad no compatible.|{0} optimization skipped: drive type not supported.|{0} optimisation ignorée : type de lecteur non pris en charge.|{0} Optimierung übersprungen: Laufwerkstyp nicht unterstützt.
-{0} optimización omitida para no forzar una unidad con señales de fallo.|{0} optimization skipped so as not to strain a drive showing signs of failure.|{0} optimisation ignorée pour ne pas solliciter un lecteur qui montre des signes de défaillance.|{0} Optimierung übersprungen, um ein Laufwerk mit Ausfallanzeichen nicht zu belasten.
 Analizando la fragmentación de {0}|Analyzing the fragmentation of {0}|Analyse de la fragmentation de {0}|Fragmentierung von {0} wird analysiert
 {0} no necesita desfragmentarse.|{0} does not need defragmenting.|{0} n'a pas besoin d'être défragmenté.|{0} muss nicht defragmentiert werden.
 {0} no se pudo analizar la fragmentación.|{0} the fragmentation could not be analyzed.|{0} la fragmentation n'a pas pu être analysée.|{0} Die Fragmentierung konnte nicht analysiert werden.
 Desfragmentando {0} (puede tardar)|Defragmenting {0} (may take a while)|Défragmentation de {0} (peut prendre du temps)|{0} wird defragmentiert (kann dauern)
 {0} desfragmentada.|{0} defragmented.|{0} défragmenté.|{0} defragmentiert.
 {0} no se pudo desfragmentar (código {1}).|{0} could not be defragmented (code {1}).|{0} n'a pas pu être défragmenté (code {1}).|{0} konnte nicht defragmentiert werden (Code {1}).
-{0} ya optimizada hoy: no hace falta TRIM.|{0} already optimized today: no TRIM needed.|{0} déjà optimisé aujourd'hui : TRIM inutile.|{0} heute bereits optimiert: kein TRIM nötig.
-{0} ya optimizada hace {1} días: no hace falta TRIM.|{0} already optimized {1} days ago: no TRIM needed.|{0} déjà optimisé il y a {1} jours : TRIM inutile.|{0} vor {1} Tagen bereits optimiert: kein TRIM nötig.
 Enviando TRIM a {0}|Sending TRIM to {0}|Envoi du TRIM à {0}|TRIM wird an {0} gesendet
 {0} TRIM completado.|{0} TRIM completed.|{0} TRIM terminé.|{0} TRIM abgeschlossen.
 {0} no se pudo completar el TRIM (código {1}).|{0} the TRIM could not be completed (code {1}).|{0} le TRIM n'a pas pu aboutir (code {1}).|{0} TRIM konnte nicht abgeschlossen werden (Code {1}).
-Comprobando de nuevo {0}|Checking {0} again|Nouvelle vérification de {0}|{0} wird erneut geprüft
-{0} verificada: ya no hay errores.|{0} verified: no errors remain.|{0} vérifié : plus aucune erreur.|{0} geprüft: Keine Fehler mehr.
-{0} siguen quedando errores tras la reparación.|{0} errors remain after the repair.|{0} des erreurs subsistent après la réparation.|{0} Nach der Reparatur bleiben Fehler bestehen.
-Unidades analizadas|Drives analyzed|Lecteurs analysés|Analysierte Laufwerke
-Problemas encontrados|Problems found|Problèmes trouvés|Gefundene Probleme
-Problemas corregidos|Problems fixed|Problèmes corrigés|Behobene Probleme
-Operaciones completadas|Operations completed|Opérations terminées|Abgeschlossene Vorgänge
-Requieren atención|Need attention|Demandent attention|Erfordern Aufmerksamkeit
-Pendientes de reinicio|Pending restart|En attente de redémarrage|Warten auf Neustart
 Buena|Good|Bonne|Gut
 Vigilar|Watch|À surveiller|Beobachten
 Requiere atención|Needs attention|Demande attention|Erfordert Aufmerksamkeit
@@ -719,6 +672,276 @@ Reparación completa|Full repair|Réparation complète|Vollreparatur
 Arreglos|Fixes|Corrections|Korrekturen
 Elige lo que falla. Cada arreglo explica qué cambia y pide confirmación.|Choose what is failing. Each fix explains what it changes and asks first.|Choisissez ce qui ne va pas. Chaque correction explique ce qu'elle change et demande confirmation.|Wähle, was nicht funktioniert. Jede Korrektur erklärt, was sie ändert, und fragt vorher.
 Arreglo de Windows|Windows fix|Correction de Windows|Windows-Korrektur
+{0}: terminado.|{0}: finished.|{0} : terminé.|{0}: fertig.
+Analizando|Analyzing|Analyse en cours|Analyse läuft
+{0} no se pudo comprobar: {1}|{0} could not be checked: {1}|{0} n'a pas pu être vérifié : {1}|{0} konnte nicht geprüft werden: {1}
+{0} limpieza menor completada: no había errores graves.|{0} minor clean-up done: there were no serious errors.|{0} nettoyage mineur terminé : aucune erreur grave.|{0} kleine Bereinigung abgeschlossen: keine schweren Fehler.
+{0} no se pudieron corregir todos los errores.|{0} not all errors could be fixed.|{0} toutes les erreurs n'ont pas pu être corrigées.|{0} nicht alle Fehler konnten behoben werden.
+{0} optimización detenida.|{0} optimization stopped.|{0} optimisation arrêtée.|{0} Optimierung gestoppt.
+Sanando|Healing|Réparation en cours|Wird geheilt
+Conectando el disco...|Bringing the disk online...|Connexion du disque...|Datenträger wird verbunden...
+No se pudo cambiar el estado del disco: {0}|The disk state could not be changed: {0}|L'état du disque n'a pas pu être modifié : {0}|Der Zustand des Datenträgers konnte nicht geändert werden: {0}
+El disco vuelve a estar conectado y admite escritura.|The disk is online again and can be written to.|Le disque est de nouveau connecté et accessible en écriture.|Der Datenträger ist wieder verbunden und beschreibbar.
+Recuperando la partición {0}|Recovering partition {0}|Récupération de la partition {0}|Partition {0} wird wiederhergestellt
+{0} no se pudo recuperar: {1}|{0} could not be recovered: {1}|{0} n'a pas pu être récupérée : {1}|{0} konnte nicht wiederhergestellt werden: {1}
+{0} partición recuperada con sus archivos.|{0} partition recovered with its files.|{0} partition récupérée avec ses fichiers.|{0} Partition mit ihren Dateien wiederhergestellt.
+Reparando {0}|Repairing {0}|Réparation de {0}|{0} wird repariert
+error {0}|error {0}|erreur {0}|Fehler {0}
+Sin problemas: el disco se lee bien y sus archivos están en orden.|No problems: the disk reads well and its files are in order.|Aucun problème : le disque se lit bien et ses fichiers sont en ordre.|Keine Probleme: Der Datenträger ist gut lesbar und seine Dateien sind in Ordnung.
+(y {0} más)|(and {0} more)|(et {0} de plus)|(und {0} weitere)
+BORRAR|ERASE|EFFACER|LÖSCHEN
+Se perderá todo lo que haya en este disco, en todas sus particiones. No se puede deshacer.|Everything on this disk will be lost, on all its partitions. This cannot be undone.|Tout le contenu de ce disque sera perdu, sur toutes ses partitions. C'est irréversible.|Alles auf diesem Datenträger geht verloren, auf allen Partitionen. Das kann nicht rückgängig gemacht werden.
+Escribe {0} para confirmar.|Type {0} to confirm.|Saisissez {0} pour confirmer.|Geben Sie zur Bestätigung {0} ein.
+Si algo falla a mitad, por ejemplo un corte de luz o un cable suelto, se pueden perder archivos de este disco.|If something fails halfway, such as a power cut or a loose cable, files on this disk may be lost.|En cas de problème en cours de route, comme une coupure de courant ou un câble débranché, des fichiers de ce disque peuvent être perdus.|Wenn zwischendurch etwas ausfällt, etwa durch Stromausfall oder ein loses Kabel, können Dateien auf diesem Datenträger verloren gehen.
+Última confirmación|Final confirmation|Dernière confirmation|Letzte Bestätigung
+Antes de empezar|Before you start|Avant de commencer|Bevor es losgeht
+Tengo una copia de mis archivos o no los necesito|I have a copy of my files or I do not need them|J'ai une copie de mes fichiers ou je n'en ai pas besoin|Ich habe eine Kopie meiner Dateien oder brauche sie nicht
+Continuar|Continue|Continuer|Weiter
+Conecta el disco y le quita el modo de solo lectura.|Brings the disk online and removes its read-only mode.|Connecte le disque et retire son mode lecture seule.|Verbindet den Datenträger und hebt seinen Schreibschutz auf.
+{0} recupera la partición con la copia que guarda el propio disco. Los sectores dañados se guardan antes en un archivo.|{0} recovers the partition from the copy the disk itself keeps. The damaged sectors are saved to a file first.|{0} récupère la partition avec la copie conservée par le disque lui-même. Les secteurs endommagés sont d'abord enregistrés dans un fichier.|{0} stellt die Partition aus der Kopie wieder her, die der Datenträger selbst aufbewahrt. Die beschädigten Sektoren werden vorher in einer Datei gesichert.
+Desfragmenta las unidades que lo necesiten.|Defragments the drives that need it.|Défragmente les lecteurs qui en ont besoin.|Defragmentiert die Laufwerke, die es brauchen.
+Optimiza el disco con TRIM.|Optimizes the disk with TRIM.|Optimise le disque avec TRIM.|Optimiert den Datenträger mit TRIM.
+Este disco muestra señales de fallo: haz una copia de seguridad antes de reparar.|This disk shows signs of failure: back it up before repairing.|Ce disque montre des signes de défaillance : sauvegardez-le avant de réparer.|Dieser Datenträger zeigt Anzeichen eines Ausfalls: Sichern Sie ihn vor der Reparatur.
+Quedan problemas que necesitan otra herramienta: ábrelo y entra en Herramientas.|Some problems need another tool: open the disk and go to Tools.|Certains problèmes nécessitent un autre outil : ouvrez le disque, puis Outils.|Einige Probleme brauchen ein anderes Werkzeug: Öffnen Sie den Datenträger und dort „Werkzeuge“.
+No hay nada que reparar.|There is nothing to repair.|Il n'y a rien à réparer.|Es gibt nichts zu reparieren.
+¿Sanar este disco?|Heal this disk?|Réparer ce disque ?|Diesen Datenträger heilen?
+Sanar|Heal|Réparer|Heilen
+Volver a la lista|Back to the list|Retour à la liste|Zurück zur Liste
+Este disco ya no está conectado.|This disk is no longer connected.|Ce disque n'est plus connecté.|Dieser Datenträger ist nicht mehr verbunden.
+SANAR|HEAL|RÉPARER|HEILEN
+ANALIZAR|ANALYZE|ANALYSER|ANALYSIEREN
+Resumen|Overview|Résumé|Übersicht
+Salud|Health|Santé|Zustand
+Velocidad|Speed|Vitesse|Tempo
+Sectores|Sectors|Secteurs|Sektoren
+Herramientas|Tools|Outils|Werkzeuge
+Sí|Yes|Oui|Ja
+No|No|Non|Nein
+Última operación|Last operation|Dernière opération|Letzter Vorgang
+Estado|Status|État|Status
+Todavía no se ha analizado. El análisis no borra nada; si Windows encuentra un fallo menor, lo corrige al momento.|Not analyzed yet. The analysis deletes nothing; if Windows finds a minor fault, it fixes it on the spot.|Pas encore analysé. L'analyse n'efface rien ; si Windows trouve une erreur mineure, il la corrige aussitôt.|Noch nicht analysiert. Die Analyse löscht nichts; findet Windows einen kleinen Fehler, behebt es ihn sofort.
+Número de serie|Serial number|Numéro de série|Seriennummer
+Firmware|Firmware|Micrologiciel|Firmware
+Conexión|Connection|Connexion|Anschluss
+Capacidad|Capacity|Capacité|Kapazität
+Tabla de particiones|Partition table|Table de partitions|Partitionstabelle
+Ninguna|None|Aucune|Keine
+Particiones|Partitions|Partitions|Partitionen
+Tamaño de sector|Sector size|Taille de secteur|Sektorgröße
+Admite TRIM|Supports TRIM|Prend en charge TRIM|Unterstützt TRIM
+Solo lectura|Read-only|Lecture seule|Schreibgeschützt
+Conectado en Windows|Online in Windows|Connecté dans Windows|In Windows verbunden
+Capacidad comprobada|Verified capacity|Capacité vérifiée|Geprüfte Kapazität
+Sin comprobar|Not checked|Non vérifiée|Nicht geprüft
+Real|Genuine|Réelle|Echt
+Falsa: {0} reales|Fake: {0} real|Fausse : {0} réels|Gefälscht: {0} echt
+Particiones con archivos|Partitions with files|Partitions avec fichiers|Partitionen mit Dateien
+No reconocida|Not recognized|Non reconnue|Nicht erkannt
+Es un disco virtual: no tiene datos de salud.|It is a virtual disk: it has no health data.|C'est un disque virtuel : il n'a pas de données de santé.|Es ist ein virtueller Datenträger: Er hat keine Zustandsdaten.
+Este disco o su adaptador no comparten los datos de salud (SMART). La lectura de sectores sí funciona.|This disk or its adapter does not share its health data (SMART). Reading its sectors does work.|Ce disque ou son adaptateur ne partage pas ses données de santé (SMART). La lecture des secteurs fonctionne.|Dieser Datenträger oder sein Adapter gibt keine Zustandsdaten (SMART) weiter. Das Lesen der Sektoren funktioniert.
+Encendidos|Power-ons|Mises sous tension|Einschaltvorgänge
+Datos leídos|Data read|Données lues|Gelesene Daten
+Reserva disponible|Available spare|Réserve disponible|Verfügbare Reserve
+Errores no corregidos|Uncorrected errors|Erreurs non corrigées|Nicht korrigierte Fehler
+Apagados inesperados|Unexpected shutdowns|Arrêts inattendus|Unerwartete Abschaltungen
+Entradas de error|Error log entries|Entrées d'erreur|Fehlereinträge
+Sectores ilegibles|Unreadable sectors|Secteurs illisibles|Unlesbare Sektoren
+Tabla SMART|SMART table|Table SMART|SMART-Tabelle
+Atributo|Attribute|Attribut|Attribut
+Actual|Current|Actuel|Aktuell
+Peor|Worst|Pire|Schlechtester
+Umbral|Threshold|Seuil|Grenzwert
+Valor|Value|Valeur|Wert
+Atributo {0}|Attribute {0}|Attribut {0}|Attribut {0}
+Ocupado {0} %  \x00B7  Respuesta {1} ms|Busy {0} %  \x00B7  Response {1} ms|Occupé {0} %  \x00B7  Réponse {1} ms|Ausgelastet {0} %  \x00B7  Antwort {1} ms
+Actividad ahora|Activity now|Activité actuelle|Aktivität jetzt
+Prueba de velocidad|Speed test|Test de vitesse|Geschwindigkeitstest
+Lectura seguida|Sequential read|Lecture séquentielle|Sequenzielles Lesen
+Escritura seguida|Sequential write|Écriture séquentielle|Sequenzielles Schreiben
+Lectura aleatoria 4K|Random read 4K|Lecture aléatoire 4K|Zufälliges Lesen 4K
+Escritura aleatoria 4K|Random write 4K|Écriture aléatoire 4K|Zufälliges Schreiben 4K
+Medir velocidad|Measure speed|Mesurer la vitesse|Tempo messen
+No se pudo medir: {0}|Could not measure: {0}|Mesure impossible : {0}|Messung nicht möglich: {0}
+Prueba detenida.|Test stopped.|Test arrêté.|Test gestoppt.
+Medido en {0}. Tiempo de respuesta: {1} ms.|Measured on {0}. Response time: {1} ms.|Mesuré sur {0}. Temps de réponse : {1} ms.|Gemessen auf {0}. Antwortzeit: {1} ms.
+Solo lectura: no hay espacio libre donde escribir la prueba. Tiempo de respuesta: {0} ms.|Read only: there is no free space to write the test. Response time: {0} ms.|Lecture seulement : pas d'espace libre pour écrire le test. Temps de réponse : {0} ms.|Nur Lesen: Es gibt keinen freien Platz für den Schreibtest. Antwortzeit: {0} ms.
+Dura menos de un minuto en la mayoría de los discos. Crea un archivo temporal en el espacio libre y lo borra al terminar.|Takes less than a minute on most disks. It creates a temporary file in the free space and deletes it when done.|Dure moins d'une minute sur la plupart des disques. Crée un fichier temporaire dans l'espace libre et le supprime à la fin.|Dauert bei den meisten Datenträgern unter einer Minute. Legt im freien Speicher eine temporäre Datei an und löscht sie danach.
+La lectura se interrumpió: {0}|Reading was interrupted: {0}|La lecture a été interrompue : {0}|Das Lesen wurde unterbrochen: {0}
+{0} leídos, sin errores|{0} read, no errors|{0} lus, aucune erreur|{0} gelesen, keine Fehler
+{0} leídos, {1} ilegibles|{0} read, {1} unreadable|{0} lus, {1} illisibles|{0} gelesen, {1} unlesbar
+Mapa de sectores|Sector map|Carte des secteurs|Sektorkarte
+Marca|Brand|Marque|Marke
+Lectura|Read|Lecture|Lesen
+Escritura|Write|Écriture|Schreiben
+Bien|Good|Bon|Gut
+Lento|Slow|Lent|Langsam
+Ilegible|Unreadable|Illisible|Unlesbar
+Sin leer|Not read|Non lu|Nicht gelesen
+Lectura rápida|Quick read|Lecture rapide|Schnelles Lesen
+Lectura completa|Full read|Lecture complète|Vollständiges Lesen
+Solo lee, no cambia nada. La rápida mira unos 600 puntos; la completa lee todo el disco y puede tardar horas en los grandes.|Only reads, changes nothing. Quick looks at some 600 places; full reads the whole disk and can take hours on large ones.|Lit seulement, ne change rien. La rapide regarde environ 600 points ; la complète lit tout le disque et peut durer des heures.|Liest nur und ändert nichts. Schnell prüft rund 600 Stellen; vollständig liest alles und kann bei großen Datenträgern Stunden dauern.
+Hay zonas que responden despacio. Puede ser otra tarea usando el disco; si se repite siempre en el mismo sitio, es desgaste.|Some areas respond slowly. It may be another task using the disk; if it is always the same place, it is wear.|Certaines zones répondent lentement. Une autre tâche utilise peut-être le disque ; si c'est toujours au même endroit, c'est de l'usure.|Einige Bereiche antworten langsam. Vielleicht nutzt ein anderer Vorgang den Datenträger; ist es immer dieselbe Stelle, ist es Verschleiß.
+Lo que había en los sectores ilegibles ya no se puede leer. Repararlos hace que el disco los sustituya por otros de reserva; no recupera su contenido.|What was in the unreadable sectors can no longer be read. Repairing them makes the disk replace them with spare ones; it does not recover their contents.|Le contenu des secteurs illisibles ne peut plus être lu. Les réparer fait que le disque les remplace par des secteurs de réserve ; cela ne récupère pas leur contenu.|Der Inhalt der unlesbaren Sektoren ist nicht mehr lesbar. Beim Reparieren ersetzt der Datenträger sie durch Reservesektoren; der Inhalt wird nicht wiederhergestellt.
+Archivo afectado: {0}|Affected file: {0}|Fichier touché : {0}|Betroffene Datei: {0}
+Y {0} archivos más.|And {0} more files.|Et {0} autres fichiers.|Und {0} weitere Dateien.
+Puede haber otros archivos afectados que no se pueden identificar.|There may be other affected files that cannot be identified.|D'autres fichiers touchés ne peuvent peut-être pas être identifiés.|Möglicherweise sind weitere Dateien betroffen, die sich nicht bestimmen lassen.
+Hay demasiados sectores ilegibles para enumerarlos: este disco está fallando. Copia lo que puedas y sustitúyelo.|There are too many unreadable sectors to list: this disk is failing. Copy what you can and replace it.|Il y a trop de secteurs illisibles pour les énumérer : ce disque est en train de lâcher. Copiez ce que vous pouvez et remplacez-le.|Es gibt zu viele unlesbare Sektoren: Dieser Datenträger fällt aus. Kopieren Sie, was geht, und ersetzen Sie ihn.
+Reparar sectores|Repair sectors|Réparer les secteurs|Sektoren reparieren
+¿Reparar los sectores ilegibles?|Repair the unreadable sectors?|Réparer les secteurs illisibles ?|Unlesbare Sektoren reparieren?
+Leaf Core intenta leerlos otra vez. Los que respondan se conservan; el resto se sobrescribe con ceros para que el disco los sustituya.|Leaf Core tries to read them again. The ones that answer are kept; the rest are overwritten with zeros so the disk replaces them.|Leaf Core essaie de les relire. Ceux qui répondent sont conservés ; les autres sont remplis de zéros pour que le disque les remplace.|Leaf Core versucht, sie erneut zu lesen. Was antwortet, bleibt erhalten; der Rest wird mit Nullen überschrieben, damit der Datenträger sie ersetzt.
+Los archivos que usaban esos sectores quedarán dañados. Copia antes lo que necesites.|Files that used those sectors will be damaged. Copy what you need first.|Les fichiers qui utilisaient ces secteurs seront endommagés. Copiez d'abord ce dont vous avez besoin.|Dateien, die diese Sektoren nutzten, werden beschädigt sein. Kopieren Sie vorher, was Sie brauchen.
+El disco no se podrá usar mientras tanto.|The disk cannot be used in the meantime.|Le disque sera inutilisable pendant ce temps.|Der Datenträger ist währenddessen nicht nutzbar.
+Windows está usando este disco. En Herramientas puedes programar la reparación para el próximo reinicio.|Windows is using this disk. In Tools you can schedule the repair for the next restart.|Windows utilise ce disque. Dans Outils, vous pouvez programmer la réparation au prochain redémarrage.|Windows nutzt diesen Datenträger. Unter „Werkzeuge“ können Sie die Reparatur für den nächsten Neustart planen.
+Reparar sin borrar|Repair without erasing|Réparer sans effacer|Reparieren ohne Löschen
+Este disco no tiene ninguna unidad que se pueda usar ahora.|This disk has no drive that can be used right now.|Ce disque n'a aucun lecteur utilisable pour le moment.|Dieser Datenträger hat derzeit kein nutzbares Laufwerk.
+Windows está en esta unidad: se hará en el próximo reinicio, antes de que arranque. Leaf Core no reiniciará el equipo.|Windows is on this drive: it will be done at the next restart, before it starts. Leaf Core will not restart the computer.|Windows est sur ce lecteur : ce sera fait au prochain redémarrage, avant son lancement. Leaf Core ne redémarrera pas l'ordinateur.|Windows liegt auf diesem Laufwerk: Es geschieht beim nächsten Neustart, bevor Windows lädt. Leaf Core startet den Computer nicht neu.
+La unidad no se podrá usar hasta que termine. Cierra los archivos que tengas abiertos en ella.|The drive cannot be used until it finishes. Close any files you have open on it.|Le lecteur sera inutilisable jusqu'à la fin. Fermez les fichiers ouverts dessus.|Das Laufwerk ist bis zum Ende nicht nutzbar. Schließen Sie alle darauf geöffneten Dateien.
+Reparar el sistema de archivos de {0}|Repair the file system of {0}|Réparer le système de fichiers de {0}|Dateisystem von {0} reparieren
+Corrige carpetas, nombres y espacio mal anotados. Úsalo si hay archivos que no se abren o Windows avisa de errores.|Fixes wrong records of folders, names and space. Use it if files do not open or Windows warns of errors.|Corrige les dossiers, noms et espaces mal enregistrés. À utiliser si des fichiers ne s'ouvrent pas ou si Windows signale des erreurs.|Korrigiert falsche Einträge zu Ordnern, Namen und Speicher. Verwenden Sie es, wenn Dateien sich nicht öffnen oder Windows Fehler meldet.
+¿Reparar {0}?|Repair {0}?|Réparer {0} ?|{0} reparieren?
+No se puede detener a mitad.|It cannot be stopped halfway.|Impossible de l'arrêter en cours de route.|Es kann nicht zwischendurch gestoppt werden.
+Rescatar datos de sectores dañados en {0}|Rescue data from damaged sectors on {0}|Sauver les données des secteurs endommagés de {0}|Daten aus beschädigten Sektoren auf {0} retten
+Lee toda la unidad, recupera lo que aún responde y aparta las zonas dañadas para que Windows no las use. Puede tardar horas.|Reads the whole drive, recovers what still answers and sets the damaged areas aside so Windows does not use them. It can take hours.|Lit tout le lecteur, récupère ce qui répond encore et écarte les zones endommagées pour que Windows ne les utilise plus. Peut durer des heures.|Liest das ganze Laufwerk, rettet, was noch antwortet, und sperrt beschädigte Bereiche für Windows. Kann Stunden dauern.
+Rescatar|Rescue|Sauver|Retten
+¿Rescatar los datos de {0}?|Rescue the data on {0}?|Sauver les données de {0} ?|Daten auf {0} retten?
+Puede tardar horas y no se puede detener a mitad.|It can take hours and cannot be stopped halfway.|Cela peut durer des heures et ne peut pas être arrêté en cours de route.|Es kann Stunden dauern und nicht zwischendurch gestoppt werden.
+Si el disco está fallando, copia antes tus archivos importantes: leerlo entero lo fuerza.|If the disk is failing, copy your important files first: reading all of it puts it under strain.|Si le disque est en train de lâcher, copiez d'abord vos fichiers importants : le lire en entier le sollicite.|Wenn der Datenträger ausfällt, kopieren Sie zuerst wichtige Dateien: Vollständiges Lesen belastet ihn.
+Recuperar una partición que Windows pide formatear|Recover a partition Windows asks to format|Récupérer une partition que Windows demande de formater|Partition wiederherstellen, die Windows formatieren will
+Repara el arranque de la partición con la copia que guarda el propio disco. Los archivos no se tocan.|Repairs the start of the partition with the copy the disk itself keeps. Files are not touched.|Répare le début de la partition avec la copie conservée par le disque. Les fichiers ne sont pas touchés.|Repariert den Anfang der Partition mit der Kopie auf dem Datenträger. Dateien bleiben unberührt.
+Recuperar|Recover|Récupérer|Wiederherstellen
+El análisis no ha encontrado ninguna partición en ese estado que se pueda recuperar.|The analysis found no partition in that state that can be recovered.|L'analyse n'a trouvé aucune partition dans cet état qui soit récupérable.|Die Analyse fand keine Partition in diesem Zustand, die sich wiederherstellen lässt.
+Analiza antes el disco para saber si hace falta.|Analyze the disk first to see whether it is needed.|Analysez d'abord le disque pour savoir si c'est nécessaire.|Analysieren Sie zuerst den Datenträger, um zu sehen, ob es nötig ist.
+Conectar el disco y permitir escritura|Bring the disk online and allow writing|Connecter le disque et autoriser l'écriture|Datenträger verbinden und Schreiben erlauben
+Windows lo tiene desconectado o en solo lectura, algo habitual en servidores.|Windows has it offline or read-only, which is common on servers.|Windows l'a mis hors connexion ou en lecture seule, ce qui est courant sur les serveurs.|Windows hat ihn offline oder schreibgeschützt gesetzt, was auf Servern üblich ist.
+Conectar|Bring online|Connecter|Verbinden
+Mostrar una partición sin letra|Show a partition without a letter|Afficher une partition sans lettre|Partition ohne Buchstaben anzeigen
+Hay una partición con archivos que no aparece en el Explorador. Se le asigna una letra libre.|There is a partition with files that does not appear in File Explorer. It gets a free letter.|Une partition avec des fichiers n'apparaît pas dans l'Explorateur. Une lettre libre lui est attribuée.|Eine Partition mit Dateien erscheint nicht im Explorer. Sie erhält einen freien Buchstaben.
+Mostrar|Show|Afficher|Anzeigen
+Asignando una letra...|Assigning a letter...|Attribution d'une lettre...|Buchstabe wird zugewiesen...
+No se pudo asignar una letra: {0}|A letter could not be assigned: {0}|Impossible d'attribuer une lettre : {0}|Es konnte kein Buchstabe zugewiesen werden: {0}
+La partición aparece ahora como {0}|The partition now appears as {0}|La partition apparaît maintenant comme {0}|Die Partition erscheint jetzt als {0}
+Optimizar {0}|Optimize {0}|Optimiser {0}|{0} optimieren
+Desfragmenta la unidad si Windows lo recomienda.|Defragments the drive if Windows recommends it.|Défragmente le lecteur si Windows le recommande.|Defragmentiert das Laufwerk, wenn Windows es empfiehlt.
+Avisa al SSD de qué espacio está libre (TRIM) para que mantenga su velocidad.|Tells the SSD which space is free (TRIM) so it keeps its speed.|Indique au SSD l'espace libre (TRIM) pour qu'il garde sa vitesse.|Teilt der SSD mit, welcher Speicher frei ist (TRIM), damit sie schnell bleibt.
+Optimizar|Optimize|Optimiser|Optimieren
+No es recomendable en este tipo de disco o en su estado actual.|Not recommended on this type of disk or in its current state.|Déconseillé sur ce type de disque ou dans son état actuel.|Bei diesem Datenträgertyp oder in seinem Zustand nicht empfohlen.
+Almacenamiento falso|Fake storage|Stockage falsifié|Gefälschter Speicher
+Comprobar la capacidad real|Check the real capacity|Vérifier la capacité réelle|Echte Kapazität prüfen
+Detecta memorias y discos que anuncian más espacio del que tienen. Escribe unas marcas de prueba y después devuelve lo que había.|Detects drives that claim more space than they have. It writes some test marks and then puts back what was there.|Détecte les clés et disques qui annoncent plus d'espace qu'ils n'en ont. Écrit des marques de test, puis remet ce qu'il y avait.|Erkennt Sticks und Datenträger, die mehr Platz angeben, als sie haben. Schreibt Testmarken und stellt danach das Vorherige wieder her.
+Comprobar|Check|Vérifier|Prüfen
+¿Comprobar la capacidad real?|Check the real capacity?|Vérifier la capacité réelle ?|Echte Kapazität prüfen?
+Se escriben marcas en unas zonas del disco y se mira si siguen ahí. Al terminar se devuelve lo que había.|Marks are written in some areas of the disk to see whether they stay there. What was there is put back at the end.|Des marques sont écrites à certains endroits du disque pour voir si elles y restent. À la fin, le contenu d'origine est remis.|An einigen Stellen werden Marken geschrieben und geprüft, ob sie bleiben. Am Ende wird das Vorherige wiederhergestellt.
+El disco no se podrá usar mientras tanto. No lo desconectes.|The disk cannot be used in the meantime. Do not unplug it.|Le disque sera inutilisable pendant ce temps. Ne le débranchez pas.|Der Datenträger ist währenddessen nicht nutzbar. Trennen Sie ihn nicht.
+Ajustar a su capacidad real|Set it to its real capacity|Ajuster à sa capacité réelle|Auf die echte Kapazität einstellen
+Borra el disco y crea una sola partición de {0}, su tamaño real. Funcionará bien en cualquier equipo mientras nadie lo vuelva a particionar.|Erases the disk and creates a single partition of {0}, its real size. It will work well on any computer as long as nobody partitions it again.|Efface le disque et crée une seule partition de {0}, sa taille réelle. Il fonctionnera sur tout ordinateur tant que personne ne le repartitionne.|Löscht den Datenträger und erstellt eine einzige Partition von {0}, seiner echten Größe. Er funktioniert an jedem Computer, solange ihn niemand neu partitioniert.
+Ajustar|Set|Ajuster|Einstellen
+Comprueba antes la capacidad real. Solo se activa si es falsa.|Check the real capacity first. This is only enabled if it is fake.|Vérifiez d'abord la capacité réelle. Activé seulement si elle est fausse.|Prüfen Sie zuerst die echte Kapazität. Nur aktiv, wenn sie gefälscht ist.
+¿Borrar el disco y ajustar su capacidad?|Erase the disk and set its capacity?|Effacer le disque et ajuster sa capacité ?|Datenträger löschen und Kapazität einstellen?
+Se borra todo el disco y se crea una partición de {0}.|The whole disk is erased and a partition of {0} is created.|Tout le disque est effacé et une partition de {0} est créée.|Der ganze Datenträger wird gelöscht und eine Partition von {0} erstellt.
+Los archivos que se guardaron más allá de esa capacidad ya estaban perdidos.|Files saved beyond that capacity were already lost.|Les fichiers enregistrés au-delà de cette capacité étaient déjà perdus.|Dateien jenseits dieser Kapazität waren bereits verloren.
+El propio disco seguirá anunciando su capacidad falsa: eso está en su chip y no se puede cambiar desde Windows. No lo uses para nada importante.|The disk itself will still claim its fake capacity: that is in its chip and cannot be changed from Windows. Do not use it for anything important.|Le disque lui-même continuera d'annoncer sa fausse capacité : c'est dans sa puce et Windows ne peut pas le changer. Ne l'utilisez pour rien d'important.|Der Datenträger selbst meldet weiterhin seine falsche Kapazität: Sie steckt im Chip und lässt sich von Windows aus nicht ändern. Nutzen Sie ihn für nichts Wichtiges.
+Borrar y ajustar|Erase and set|Effacer et ajuster|Löschen und einstellen
+Dejar como nuevo (borra todo el disco)|Make it like new (erases the whole disk)|Remettre à neuf (efface tout le disque)|Wie neu machen (löscht den ganzen Datenträger)
+Se borra todo el contenido del disco.|Everything on the disk is erased.|Tout le contenu du disque est effacé.|Der gesamte Inhalt des Datenträgers wird gelöscht.
+Se borra todo el contenido del disco, incluidas estas unidades: {0}|Everything on the disk is erased, including these drives: {0}|Tout le contenu du disque est effacé, y compris ces lecteurs : {0}|Der gesamte Inhalt wird gelöscht, einschließlich dieser Laufwerke: {0}
+Después se escribe y se comprueba cada sector. En discos grandes puede tardar muchas horas.|Then every sector is written and checked. On large disks it can take many hours.|Ensuite, chaque secteur est écrit et vérifié. Sur les grands disques, cela peut durer de nombreuses heures.|Danach wird jeder Sektor beschrieben und geprüft. Bei großen Datenträgern kann das viele Stunden dauern.
+Si quedan zonas dañadas se apartan, pero el disco seguirá siendo poco fiable: el daño físico no se arregla con programas.|Any damaged areas left are set aside, but the disk will still be unreliable: software cannot fix physical damage.|Les zones encore endommagées sont écartées, mais le disque restera peu fiable : un logiciel ne répare pas un dommage physique.|Verbleibende beschädigte Bereiche werden gesperrt, doch der Datenträger bleibt unzuverlässig: Software behebt keine physischen Schäden.
+Al terminar tendrá una sola partición vacía y lista para usar.|It will end up with a single empty partition, ready to use.|À la fin, il aura une seule partition vide, prête à l'emploi.|Am Ende hat er eine einzige leere, einsatzbereite Partition.
+¿Borrar todo el disco?|Erase the whole disk?|Effacer tout le disque ?|Den ganzen Datenträger löschen?
+Borrar todo|Erase everything|Tout effacer|Alles löschen
+Rápido|Quick|Rapide|Schnell
+Borra las particiones, crea una nueva y le da formato. Resuelve particiones dañadas que no se pueden recuperar.|Deletes the partitions, creates a new one and formats it. Solves damaged partitions that cannot be recovered.|Supprime les partitions, en crée une nouvelle et la formate. Résout les partitions endommagées irrécupérables.|Löscht die Partitionen, erstellt eine neue und formatiert sie. Hilft bei beschädigten, nicht wiederherstellbaren Partitionen.
+Borrar...|Erase...|Effacer...|Löschen...
+Completo|Full|Complet|Vollständig
+Además escribe y comprueba cada sector: el disco sustituye los dañados por los de reserva y se detecta la capacidad falsa.|It also writes and checks every sector: the disk replaces damaged ones with spares, and fake capacity is detected.|Écrit et vérifie aussi chaque secteur : le disque remplace les secteurs endommagés par ceux de réserve et la fausse capacité est détectée.|Beschreibt und prüft zusätzlich jeden Sektor: Der Datenträger ersetzt beschädigte durch Reservesektoren, und gefälschte Kapazität wird erkannt.
+Leyendo el disco...|Reading the disk...|Lecture du disque...|Datenträger wird gelesen...
+Buscando los archivos afectados...|Looking for the affected files...|Recherche des fichiers touchés...|Betroffene Dateien werden gesucht...
+Midiendo la velocidad|Measuring speed|Mesure de la vitesse|Tempo wird gemessen
+Es mejor no usar el disco durante la prueba.|It is best not to use the disk during the test.|Il vaut mieux ne pas utiliser le disque pendant le test.|Nutzen Sie den Datenträger während des Tests am besten nicht.
+Rescatando datos|Rescuing data|Sauvetage des données|Daten werden gerettet
+Reparando el sistema de archivos|Repairing the file system|Réparation du système de fichiers|Dateisystem wird repariert
+Trabajando en {0}. No desconectes el disco.|Working on {0}. Do not unplug the disk.|Travail en cours sur {0}. Ne débranchez pas le disque.|{0} wird bearbeitet. Trennen Sie den Datenträger nicht.
+Optimizando|Optimizing|Optimisation en cours|Wird optimiert
+Reparando sectores|Repairing sectors|Réparation des secteurs|Sektoren werden repariert
+No desconectes el disco.|Do not unplug the disk.|Ne débranchez pas le disque.|Trennen Sie den Datenträger nicht.
+No se pudieron reparar: {0}|They could not be repaired: {0}|Réparation impossible : {0}|Reparatur nicht möglich: {0}
+{0} recuperados sin perder nada.|{0} recovered without losing anything.|{0} récupérés sans rien perdre.|{0} ohne Verlust wiederhergestellt.
+{0} reparados: vuelven a leerse, pero su contenido anterior se ha perdido.|{0} repaired: readable again, but their previous contents are lost.|{0} réparés : de nouveau lisibles, mais leur ancien contenu est perdu.|{0} repariert: wieder lesbar, der frühere Inhalt ist aber verloren.
+{0} siguen fallando. Es daño físico: copia tus archivos y sustituye el disco.|{0} still fail. It is physical damage: copy your files and replace the disk.|{0} échouent encore. C'est un dommage physique : copiez vos fichiers et remplacez le disque.|{0} schlagen weiter fehl. Das ist ein physischer Schaden: Kopieren Sie Ihre Dateien und ersetzen Sie den Datenträger.
+Reparación detenida.|Repair stopped.|Réparation arrêtée.|Reparatur gestoppt.
+Comprobando la capacidad real|Checking the real capacity|Vérification de la capacité réelle|Echte Kapazität wird geprüft
+La capacidad es real: {0}. Para comprobar además cada sector, usa «Completo».|The capacity is genuine: {0}. To check every sector as well, use “Full”.|La capacité est réelle : {0}. Pour vérifier aussi chaque secteur, utilisez « Complet ».|Die Kapazität ist echt: {0}. Um auch jeden Sektor zu prüfen, nutzen Sie „Vollständig“.
+Almacenamiento falso: anuncia {0}, pero solo guarda {1}. Lo que pase de ahí se pierde.|Fake storage: it claims {0} but only holds {1}. Anything beyond that is lost.|Stockage falsifié : il annonce {0}, mais ne garde que {1}. Tout ce qui dépasse est perdu.|Gefälschter Speicher: gibt {0} an, speichert aber nur {1}. Alles darüber hinaus geht verloren.
+No parece falso, sino dañado: falla en zonas sueltas. Haz una lectura completa en Sectores.|It does not look fake but damaged: it fails in scattered places. Run a full read in Sectors.|Il ne semble pas falsifié mais endommagé : il échoue à divers endroits. Lancez une lecture complète dans Secteurs.|Er wirkt nicht gefälscht, sondern beschädigt: Er versagt an einzelnen Stellen. Starten Sie unter „Sektoren“ ein vollständiges Lesen.
+Comprobación detenida.|Check stopped.|Vérification arrêtée.|Prüfung gestoppt.
+No se pudo comprobar: {0}|Could not check: {0}|Vérification impossible : {0}|Prüfung nicht möglich: {0}
+El disco no dejó devolver todo lo que había: revisa tus archivos.|The disk did not allow everything to be put back: check your files.|Le disque n'a pas permis de tout remettre : vérifiez vos fichiers.|Der Datenträger ließ nicht alles wiederherstellen: Prüfen Sie Ihre Dateien.
+Ajustando la capacidad|Setting the capacity|Ajustement de la capacité|Kapazität wird eingestellt
+Dejando el disco como nuevo|Making the disk like new|Remise à neuf du disque|Datenträger wird wie neu gemacht
+Disco listo: una partición vacía de {0} en {1}|Disk ready: one empty partition of {0} on {1}|Disque prêt : une partition vide de {0} sur {1}|Datenträger bereit: eine leere Partition von {0} auf {1}
+La comprobación se detuvo antes de terminar: no se sabe si todo el disco funciona.|The check was stopped before finishing: it is not known whether the whole disk works.|La vérification a été arrêtée avant la fin : on ne sait pas si tout le disque fonctionne.|Die Prüfung wurde vorzeitig gestoppt: Ob der ganze Datenträger funktioniert, ist nicht bekannt.
+Se ha escrito y leído entero sin un solo error.|It was fully written and read without a single error.|Il a été entièrement écrit et lu sans aucune erreur.|Er wurde vollständig beschrieben und gelesen, ohne einen einzigen Fehler.
+La capacidad era falsa: anuncia {0}. Se ha ajustado a la real.|The capacity was fake: it claims {0}. It has been set to the real one.|La capacité était fausse : il annonce {0}. Elle a été ajustée à la réelle.|Die Kapazität war gefälscht: Er gibt {0} an. Sie wurde auf die echte eingestellt.
+Hay {0} con daño físico, que Windows no usará. No guardes nada importante en este disco.|There is {0} with physical damage, which Windows will not use. Do not keep anything important on this disk.|{0} sont physiquement endommagés et Windows ne les utilisera pas. Ne gardez rien d'important sur ce disque.|{0} sind physisch beschädigt und werden von Windows nicht genutzt. Speichern Sie nichts Wichtiges auf diesem Datenträger.
+Operación detenida antes de cambiar nada.|Operation stopped before changing anything.|Opération arrêtée avant toute modification.|Vorgang gestoppt, bevor etwas geändert wurde.
+No se pudo terminar: {0}|Could not finish: {0}|Impossible de terminer : {0}|Konnte nicht abgeschlossen werden: {0}
+hay archivos abiertos en el disco. Ciérralos y vuelve a intentarlo.|there are open files on the disk. Close them and try again.|des fichiers sont ouverts sur le disque. Fermez-les et réessayez.|auf dem Datenträger sind Dateien geöffnet. Schließen Sie sie und versuchen Sie es erneut.
+Windows no permite el acceso al disco.|Windows does not allow access to the disk.|Windows ne permet pas l'accès au disque.|Windows erlaubt keinen Zugriff auf den Datenträger.
+el disco está protegido contra escritura.|the disk is write-protected.|le disque est protégé en écriture.|der Datenträger ist schreibgeschützt.
+el disco ha cambiado o se ha desconectado. Actualiza la lista.|the disk has changed or was unplugged. Refresh the list.|le disque a changé ou a été débranché. Actualisez la liste.|der Datenträger hat sich geändert oder wurde getrennt. Aktualisieren Sie die Liste.
+el disco ha dejado de responder.|the disk has stopped responding.|le disque ne répond plus.|der Datenträger antwortet nicht mehr.
+el disco tiene un fallo físico.|the disk has a physical fault.|le disque a une panne physique.|der Datenträger hat einen physischen Fehler.
+Escribiendo y comprobando todo el disco...|Writing and checking the whole disk...|Écriture et vérification de tout le disque...|Der ganze Datenträger wird beschrieben und geprüft...
+Preparando el disco...|Preparing the disk...|Préparation du disque...|Datenträger wird vorbereitet...
+Comprobando lo escrito ({0} MB/s)...|Checking what was written ({0} MB/s)...|Vérification de l'écriture ({0} Mo/s)...|Geschriebenes wird geprüft ({0} MB/s)...
+Escribiendo todo el disco ({0} MB/s)...|Writing the whole disk ({0} MB/s)...|Écriture de tout le disque ({0} Mo/s)...|Der ganze Datenträger wird beschrieben ({0} MB/s)...
+Creando la partición...|Creating the partition...|Création de la partition...|Partition wird erstellt...
+Dando formato...|Formatting...|Formatage...|Wird formatiert...
+Partición sin letra:|Partition without a letter:|Partition sans lettre :|Partition ohne Buchstaben:
+Leyendo muestras de todo el disco...|Reading samples from the whole disk...|Lecture d'échantillons de tout le disque...|Stichproben des ganzen Datenträgers werden gelesen...
+Windows arranca o funciona desde este disco: Leaf Core no puede borrarlo.|Windows starts or runs from this disk: Leaf Core cannot erase it.|Windows démarre ou fonctionne depuis ce disque : Leaf Core ne peut pas l'effacer.|Windows startet oder läuft von diesem Datenträger: Leaf Core kann ihn nicht löschen.
+Windows usa este disco para la memoria virtual: Leaf Core no puede borrarlo.|Windows uses this disk for virtual memory: Leaf Core cannot erase it.|Windows utilise ce disque pour la mémoire virtuelle : Leaf Core ne peut pas l'effacer.|Windows nutzt diesen Datenträger für den virtuellen Speicher: Leaf Core kann ihn nicht löschen.
+Leaf Core se está ejecutando desde este disco: cópialo a otro para poder usar estas herramientas.|Leaf Core is running from this disk: copy it to another one to use these tools.|Leaf Core s'exécute depuis ce disque : copiez-le sur un autre pour utiliser ces outils.|Leaf Core läuft von diesem Datenträger: Kopieren Sie es auf einen anderen, um diese Werkzeuge zu nutzen.
+Este disco forma parte de un conjunto con otros: gestiónalo desde Windows.|This disk is part of a set with others: manage it from Windows.|Ce disque fait partie d'un ensemble : gérez-le depuis Windows.|Dieser Datenträger gehört zu einem Verbund: Verwalten Sie ihn in Windows.
+No se pudo comprobar si Windows necesita este disco, así que no se puede borrar.|It could not be checked whether Windows needs this disk, so it cannot be erased.|Impossible de vérifier si Windows a besoin de ce disque, il ne peut donc pas être effacé.|Es ließ sich nicht prüfen, ob Windows diesen Datenträger braucht, daher kann er nicht gelöscht werden.
+Windows tiene este disco desconectado.|Windows has this disk offline.|Windows a mis ce disque hors connexion.|Windows hat diesen Datenträger offline gesetzt.
+Windows tiene este disco en modo de solo lectura.|Windows has this disk in read-only mode.|Windows a mis ce disque en lecture seule.|Windows hat diesen Datenträger schreibgeschützt.
+El disco no admite escritura: revisa su pestaña de bloqueo. Si no tiene, se ha protegido solo porque está fallando.|The disk does not accept writing: check its lock switch. If it has none, it has locked itself because it is failing.|Le disque refuse l'écriture : vérifiez son verrou. S'il n'en a pas, il s'est protégé parce qu'il est en train de lâcher.|Der Datenträger nimmt nichts mehr an: Prüfen Sie seinen Schreibschutzschalter. Hat er keinen, hat er sich wegen eines Defekts selbst gesperrt.
+{0} Windows pide formatearla, pero se puede recuperar con sus archivos.|{0} Windows asks to format it, but it can be recovered with its files.|{0} Windows demande de la formater, mais elle est récupérable avec ses fichiers.|{0} Windows will sie formatieren, sie lässt sich aber mit ihren Dateien wiederherstellen.
+{0} Windows no reconoce su contenido. No la formatees si necesitas sus archivos.|{0} Windows does not recognize its contents. Do not format it if you need its files.|{0} Windows ne reconnaît pas son contenu. Ne la formatez pas si vous avez besoin de ses fichiers.|{0} Windows erkennt den Inhalt nicht. Formatieren Sie sie nicht, wenn Sie die Dateien brauchen.
+{0} está cifrada con BitLocker: desbloquéala para poder comprobarla.|{0} is encrypted with BitLocker: unlock it to check it.|{0} est chiffrée avec BitLocker : déverrouillez-la pour la vérifier.|{0} ist mit BitLocker verschlüsselt: Entsperren Sie sie, um sie zu prüfen.
+{0} hay errores en el sistema de archivos.|{0} there are file system errors.|{0} il y a des erreurs dans le système de fichiers.|{0} es gibt Fehler im Dateisystem.
+Hay partes del disco que no se pueden leer.|Parts of the disk cannot be read.|Certaines parties du disque sont illisibles.|Teile des Datenträgers sind nicht lesbar.
+El disco muestra señales de fallo. Haz una copia de seguridad cuanto antes.|The disk shows signs of failure. Back it up as soon as possible.|Le disque montre des signes de défaillance. Sauvegardez-le au plus vite.|Der Datenträger zeigt Anzeichen eines Ausfalls. Sichern Sie ihn so bald wie möglich.
+Hay indicadores de salud que conviene vigilar.|Some health indicators are worth watching.|Certains indicateurs de santé sont à surveiller.|Einige Zustandswerte sollten beobachtet werden.
+Windows marca la unidad como dañada.|Windows marks the drive as unhealthy.|Windows signale le lecteur comme défectueux.|Windows stuft das Laufwerk als fehlerhaft ein.
+Windows recomienda vigilar la unidad.|Windows recommends watching the drive.|Windows recommande de surveiller le lecteur.|Windows empfiehlt, das Laufwerk zu beobachten.
+Errores de lectura|Read errors|Erreurs de lecture|Lesefehler
+Tiempo de arranque del motor|Spin-up time|Temps de démarrage du moteur|Anlaufzeit des Motors
+Arranques del motor|Motor starts|Démarrages du moteur|Motorstarts
+Errores de búsqueda|Seek errors|Erreurs de positionnement|Positionierungsfehler
+Reintentos de arranque|Spin-up retries|Nouvelles tentatives de démarrage|Anlaufversuche
+Desgaste|Wear|Usure|Verschleiß
+Bloques de reserva usados|Used spare blocks|Blocs de réserve utilisés|Verbrauchte Reserveblöcke
+Fallos de programación|Program failures|Échecs de programmation|Programmierfehler
+Fallos de borrado|Erase failures|Échecs d'effacement|Löschfehler
+Errores de conexión SATA|SATA link errors|Erreurs de liaison SATA|SATA-Verbindungsfehler
+Errores de extremo a extremo|End-to-end errors|Erreurs de bout en bout|Ende-zu-Ende-Fehler
+Órdenes sin respuesta|Command timeouts|Commandes sans réponse|Befehle ohne Antwort
+Golpes detectados|Shocks detected|Chocs détectés|Erkannte Stöße
+Aparcados del cabezal|Head parkings|Parcages de la tête|Kopfparkvorgänge
+Errores corregidos|Corrected errors|Erreurs corrigées|Korrigierte Fehler
+Reasignaciones|Reallocations|Réallocations|Neuzuweisungen
+Errores del cable|Cable errors|Erreurs de câble|Kabelfehler
+Salud, velocidad y reparación de tus discos.|Health, speed and repair of your disks.|Santé, vitesse et réparation de vos disques.|Zustand, Tempo und Reparatur Ihrer Datenträger.
+Lee la salud y una muestra de los sectores de cada disco y comprueba su sistema de archivos. No borra nada.|Reads the health and a sample of the sectors of each disk and checks its file system. It deletes nothing.|Lit la santé et un échantillon des secteurs de chaque disque et vérifie son système de fichiers. N'efface rien.|Liest Zustand und Stichproben der Sektoren jedes Datenträgers und prüft sein Dateisystem. Löscht nichts.
+Lectura ahora|Reading now|Lecture actuelle|Liest gerade
+Escritura ahora|Writing now|Écriture actuelle|Schreibt gerade
+Cifrada con BitLocker|Encrypted with BitLocker|Chiffrée avec BitLocker|Mit BitLocker verschlüsselt
+Windows no la reconoce|Not recognized by Windows|Non reconnue par Windows|Von Windows nicht erkannt
+Sin analizar. Haz clic para ver toda la información y las herramientas.|Not analyzed. Click to see all the information and the tools.|Non analysé. Cliquez pour voir toutes les informations et les outils.|Nicht analysiert. Klicken Sie, um alle Informationen und Werkzeuge zu sehen.
+Analizar o reparar unidades|Analyze or repair drives|Analyser ou réparer des lecteurs|Laufwerke analysieren oder reparieren
+Borrar|Clear|Effacer|Löschen
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]

@@ -4,9 +4,9 @@
 #include <vector>
 
 // Unidades: physical disks with their volumes and health (ATA SMART / NVMe health log), plus the
-// safe maintenance operations "Sanar unidades" runs. Everything here uses Windows' own interfaces:
-// storage IOCTLs, the Storage Management API (MSFT_Volume, the same as Repair-Volume) and
-// defrag.exe (Optimize Drives). Nothing formats, deletes, or touches partitions.
+// file system checks and the optimisation. Everything here uses Windows' own interfaces: storage
+// IOCTLs, the Storage Management API (MSFT_Volume, the same as Repair-Volume), chkdsk.exe and
+// defrag.exe. Nothing here formats, deletes, or touches partitions: see DriveToolsEngine.
 namespace Drives {
 
 enum class Kind { Unknown, Hdd, SataSsd, NvmeSsd, OtherSsd };
@@ -18,7 +18,13 @@ struct Volume {
     uint64_t total = 0, free = 0;
     bool system = false;          // holds Windows: repairs need a restart
     int dirty = -1;               // NTFS dirty bit: 1 set, 0 clear, -1 unknown
+    uint64_t offset = 0, length = 0;   // where it is on its disk
+    bool raw = false;             // Windows does not recognise the file system ("you need to format the disk")
+    bool locked = false;          // BitLocker, not unlocked
+    bool spanned = false;         // on more than one disk
 };
+
+struct SmartAttr { int id = 0, value = 0, worst = 0, threshold = -1; uint64_t raw = 0; };
 
 // Values read from the drive itself; -1 = not reported (shown as "No disponible").
 struct Health {
@@ -32,6 +38,10 @@ struct Health {
     int critical = -1;            // NVMe critical warning bits
     int smartOk = -1;             // ATA SMART status: 1 OK, 0 threshold exceeded, -1 unknown
     bool source = false;          // SMART or NVMe data could be read at all
+    int windows = -1;             // Windows' own verdict (MSFT_PhysicalDisk): 0 healthy, 1 warning, 2 unhealthy
+    int64_t powerCycles = -1, unsafeStops = -1, errorLog = -1;
+    double readTB = -1;
+    std::vector<SmartAttr> attrs; // ATA table as the drive reports it
 };
 
 enum class State { Good, Watch, Bad, Unknown };
@@ -49,7 +59,17 @@ struct Disk {
     bool usb = false;
     uint64_t size = 0;
     Health h;
-    std::vector<Volume> vols;
+    std::vector<Volume> vols;     // with a drive letter
+    std::vector<Volume> noLetter; // data partitions Windows gave no letter
+    std::wstring serial, firmware;
+    const wchar_t* bus = L"";     // "SATA", "NVMe", "USB"... shown as it is
+    bool removable = false, fileBacked = false;   // fileBacked: a mounted VHD
+    int offline = -1, readOnly = -1;              // Windows' disk attributes, -1 unknown
+    int gpt = -1;                 // 1 GPT, 0 MBR, -1 no partition table
+    int partitions = 0;
+    bool dynamic = false;         // dynamic disk or Storage Spaces: never repartitioned
+    int trim = -1;
+    uint32_t logicalSector = 512, physicalSector = 512;
 };
 
 // Every physical disk (\\.\PhysicalDriveN) with its lettered volumes and health. Slow-ish: call
@@ -58,7 +78,9 @@ std::vector<Disk> List();
 
 // Exposed for the selftest.
 void DecodeAtaSmart(const uint8_t* data512, bool ssd, Health& h);
+void DecodeAtaThresholds(const uint8_t* data512, Health& h);
 void DecodeNvmeHealth(const uint8_t* log512, Health& h);
+const wchar_t* AttrName(int id);  // Spanish, for T(); nullptr if it is not a common one
 std::wstring VendorOf(const std::wstring& model);
 const wchar_t* KindText(Kind k);
 
@@ -84,6 +106,13 @@ bool ScanClean(int status);
 // Marks the volume so Windows checks and repairs it at the next restart (fsutil dirty set).
 // Returns 0 or the error.
 DWORD ScheduleBootCheck(const Volume& v);
+
+// chkdsk.exe, for the file systems the online scan does not cover (FAT32, exFAT) and for the deep
+// repairs. Exit codes do not depend on the language: 0 clean, 1 fixed, 2 minor clean-up, 3 not fixed.
+struct ChkResult { bool ran = false, scheduled = false; DWORD code = 0; };
+ChkResult CheckOnly(const Volume& v, const std::atomic<bool>* cancel, const std::function<void(float)>& progress);
+// /f, or /r when `surface`; takes the volume offline. Windows' own volume is scheduled for the next restart.
+ChkResult Chkdsk(const Volume& v, bool surface, const std::function<void(float)>& progress);
 
 // Days since Windows last optimised (TRIM or defrag) the volume, -1 if unknown.
 int DaysSinceOptimized(const Volume& v);

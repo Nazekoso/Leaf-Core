@@ -7,7 +7,7 @@ root = pathlib.Path(__file__).resolve().parent.parent / 'src'
 lit = re.compile(r'L"((?:[^"\\]|\\.)*)"')
 
 def calls(src):
-    for m in re.finditer(r'\b(?:T|Lazy|Good|Pattern|RegistryFix)\(', src):
+    for m in re.finditer(r'\b(?:T|Lazy|Good|Pattern|RegistryFix|say|note|Pat|legend|key)\(', src):
         i, depth = m.end(), 1
         while i < len(src) and depth:
             c = src[i]

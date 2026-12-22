@@ -1,4 +1,4 @@
-﻿// Engine self-tests. Everything runs inside a private sandbox under %TEMP%; no real data is touched.
+// Engine self-tests. Everything runs inside a private sandbox under %TEMP%; no real data is touched.
 #include "../src/core/Common.h"
 #include "../src/core/Settings.h"
 #include "../src/core/Sys.h"
@@ -9,6 +9,7 @@
 #include "../src/modules/SystemEngine.h"
 #include "../src/modules/CpuTempEngine.h"
 #include "../src/modules/DrivesEngine.h"
+#include "../src/modules/DriveToolsEngine.h"
 #include "../src/modules/FixesEngine.h"
 #include "../src/modules/MemoryEngine.h"
 #include "../src/modules/NetEngine.h"
@@ -16,7 +17,9 @@
 #include "../src/core/Version.h"
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
+#include <winioctl.h>
 #include <cstdio>
+#include <set>
 #include <tlhelp32.h>
 #include <winrt/Windows.Foundation.h>
 
@@ -526,6 +529,209 @@ static void TestDrives() {
         }
 }
 
+// A disk in memory with what the tools have to face: unreadable places that heal when written (or
+// not), and fake capacity, both kinds: past the end everything is lost, or it lands on the beginning.
+struct FakeDisk : DriveTools::BlockDev {
+    std::vector<uint8_t> mem; uint64_t claimed, real; bool wraps; uint32_t sector = 512;
+    std::set<uint64_t> bad, dead;   // 4 KB places: unreadable until written / for ever
+    int writes = 0;
+    FakeDisk(uint64_t claimed_, uint64_t real_, bool wraps_) : mem((size_t)real_), claimed(claimed_), real(real_), wraps(wraps_) {
+        uint64_t x = 1; for (size_t i = 0; i + 8 <= mem.size(); i += 8) { x = x * 6364136223846793005ull + 1442695040888963407ull; memcpy(&mem[i], &x, 8); } }
+    uint64_t Size() const override { return claimed; }
+    uint32_t Sector() const override { return sector; }
+    DWORD Read(uint64_t off, void* p, uint32_t len) override {
+        if (off + len > claimed || off % sector || len % sector) return ERROR_INVALID_PARAMETER;
+        for (uint64_t b = off / 4096; b <= (off + len - 1) / 4096; ++b) if (bad.count(b) || dead.count(b)) return ERROR_CRC;
+        for (uint32_t i = 0; i < len; i += sector) {
+            uint64_t o = off + i;
+            if (o >= real && !wraps) memset((uint8_t*)p + i, 0, sector); else memcpy((uint8_t*)p + i, &mem[(size_t)(o % real)], sector);
+        }
+        return 0;
+    }
+    DWORD Write(uint64_t off, const void* p, uint32_t len) override {
+        if (off + len > claimed || off % sector || len % sector) return ERROR_INVALID_PARAMETER;
+        ++writes;
+        for (uint64_t b = off / 4096; b <= (off + len - 1) / 4096; ++b) bad.erase(b);
+        for (uint32_t i = 0; i < len; i += sector) { uint64_t o = off + i; if (o < real || wraps) memcpy(&mem[(size_t)(o % real)], (const uint8_t*)p + i, sector); }
+        return 0;
+    }
+};
+
+static void TestDriveTools(const std::wstring& box) {
+    using namespace DriveTools;
+    wprintf(L"[drive tools]\n");
+    const uint64_t M = 1ull << 20;
+    // Surface: finds exactly the unreadable places and writes nothing.
+    {
+        FakeDisk d(64 * M, 64 * M, false);
+        auto before = d.mem;
+        d.bad = { 1000, 1001, 9000 }; d.dead = { 12000 };
+        float last = 0;
+        Surface s = ScanSurface(d, true, nullptr, [&](const Surface& x) { last = x.frac; });
+        CHECK(s.done && s.bad.size() == 3 && s.bad[0].off == 1000 * 4096 && s.bad[0].len == 8192 && s.bad[1].off == 9000 * 4096 && s.bad[2].off == 12000 * 4096);
+        CHECK(d.writes == 0 && d.mem == before && last == 1.f && s.read == 64 * M);
+        CHECK(std::count(s.cells.begin(), s.cells.end(), (uint8_t)Bad) >= 3 && std::count(s.cells.begin(), s.cells.end(), (uint8_t)Unread) == 0);
+        // Repair: the ones that can be written come back, the dead one is reported, nothing else changes.
+        SectorRepair r = RepairSectors(d, s.bad, nullptr, nullptr);
+        CHECK(r.rewritten == 3 * 4096 && r.failed == 4096 && r.left.size() == 1 && r.left[0].off == 12000 * 4096 && !r.error);
+        s = ScanSurface(d, true, nullptr, nullptr);
+        CHECK(s.bad.size() == 1);
+        memset(&before[1000 * 4096], 0, 8192); memset(&before[9000 * 4096], 0, 4096); memset(&before[12000 * 4096], 0, 4096); memset(&d.mem[12000 * 4096], 0, 4096);
+        CHECK(d.mem == before);
+        std::atomic<bool> stop{ true };
+        CHECK(ScanSurface(d, true, &stop, nullptr).cancelled);
+    }
+    // Real capacity: the right size, and the contents come back exactly as they were.
+    struct Case { uint64_t claimed, real; bool wraps; } cases[] = {
+        { 512 * M, 512 * M, false }, { 1024 * M, 128 * M, true }, { 1024 * M, 128 * M, false }, { 2048 * M, 200 * M, true },
+        { 2048 * M, 200 * M, false }, { 1000 * M, 333 * M, true }, { 1000 * M, 777 * M, false }, { 64 * M, 64 * M, false } };
+    for (auto& c : cases) {
+        FakeDisk d(c.claimed, c.real, c.wraps);
+        auto before = d.mem;
+        Capacity r = ProbeCapacity(d, nullptr, nullptr);
+        bool fake = c.real < c.claimed;
+        wprintf(L"    claimed %llu MB, real %llu MB: verdict %d, found %llu MB\n", c.claimed / M, c.real / M, (int)r.verdict, r.real / M);
+        CHECK(r.verdict == (fake ? Verdict::Fake : Verdict::Genuine) && r.real <= c.real && r.real + 2 * M >= c.real && (!fake || r.wraps == c.wraps));
+        CHECK(r.restored && d.mem == before);
+    }
+    // A failing disk is not called fake, and one that cannot be read at the start is left alone.
+    { FakeDisk d(512 * M, 512 * M, false); auto before = d.mem; for (uint64_t b = 60000; b < 75000; ++b) d.dead.insert(b);
+      CHECK(ProbeCapacity(d, nullptr, nullptr).verdict == Verdict::Damaged && d.mem == before); }
+    { FakeDisk d(512 * M, 512 * M, false); d.dead = { 5000 }; CHECK(ProbeCapacity(d, nullptr, nullptr).verdict == Verdict::Damaged && d.writes == 0); }
+    // The full test: capacity and every bad place.
+    for (auto& c : cases) if (c.claimed <= 1024 * M) { FakeDisk d(c.claimed, c.real, c.wraps); FullTest t = TestAll(d, nullptr, nullptr); CHECK(t.fake == (c.real < c.claimed) && t.real <= c.real && t.real + 2 * M >= c.real && !t.error); }
+    { FakeDisk d(128 * M, 128 * M, false); d.bad = { 100 }; d.dead = { 20000, 20001 }; FullTest t = TestAll(d, nullptr, nullptr); CHECK(!t.fake && t.bad.size() == 1 && t.bad[0].off == 20000 * 4096 && t.bad[0].len == 8192); }
+
+    // Boot sectors: only a copy with a real file system behind it is put back, and the damaged one is kept.
+    {
+        FakeDisk d(64 * M, 64 * M, false);
+        std::fill(d.mem.begin(), d.mem.end(), (uint8_t)0);
+        const Extent part{ M, 32 * M };
+        uint8_t* p = &d.mem[(size_t)M]; const uint64_t sectors = part.len / 512;
+        auto boot = [&](uint8_t* b) { memset(b, 0, 512); memcpy(b + 3, "NTFS    ", 8); b[11] = 0; b[12] = 2; b[13] = 8; uint64_t t = sectors - 1, mft = 100; memcpy(b + 0x28, &t, 8); memcpy(b + 0x30, &mft, 8); b[510] = 0x55; b[511] = 0xAA; };
+        boot(p); boot(p + part.len - 512); memcpy(p + 100 * 4096, "FILE", 4);
+        BootFs fs;
+        CHECK(CheckBoot(d, part, &fs) == Boot::Fine && fs == BootFs::Ntfs && RestoreBoot(d, part, box + L"\\b.bin") == ERROR_INVALID_DATA);
+        auto good = d.mem;
+        memset(p, 0xEE, 512);
+        CHECK(CheckBoot(d, part, &fs) == Boot::Restorable && fs == BootFs::Ntfs);
+        CHECK(RestoreBoot(d, part, box + L"\\no\\such\\b.bin") != 0 && p[0] == 0xEE);        // without the copy there is no change
+        CHECK(RestoreBoot(d, part, box + L"\\b.bin") == 0 && d.mem == good && CheckBoot(d, part, nullptr) == Boot::Fine);
+        memset(p, 0xEE, 512); memset(p + 100 * 4096, 0, 4);
+        CHECK(CheckBoot(d, part, nullptr) == Boot::Unknown);                                    // the copy leads nowhere
+        memcpy(p + 3, "-FVE-FS-", 8);
+        CHECK(CheckBoot(d, part, nullptr) == Boot::BitLocker && RestoreBoot(d, part, box + L"\\b.bin") != 0);
+        // exFAT: 12 sectors with a checksum, the copy right after.
+        std::fill(d.mem.begin(), d.mem.end(), (uint8_t)0);
+        auto ex = [&](uint8_t* b) { memcpy(b + 3, "EXFAT   ", 8); uint64_t t = sectors; memcpy(b + 72, &t, 8); b[108] = 9; b[510] = 0x55; b[511] = 0xAA; b[2000] = 7;
+            uint32_t s = 0; for (int i = 0; i < 512 * 11; ++i) if (i != 106 && i != 107 && i != 112) s = ((s << 31) | (s >> 1)) + b[i]; for (int i = 0; i < 128; ++i) memcpy(b + 512 * 11 + i * 4, &s, 4); };
+        ex(p); ex(p + 12 * 512); good = d.mem;
+        p[2000] = 8; CHECK(CheckBoot(d, part, &fs) == Boot::Restorable && fs == BootFs::ExFat && RestoreBoot(d, part, box + L"\\b.bin") == 0 && d.mem == good);
+        p[2000] = 8; p[12 * 512 + 2000] = 9; CHECK(CheckBoot(d, part, nullptr) == Boot::Unknown);
+    }
+    // Rates from two readings of the counters: 100 MB read in one second, busy half of it.
+    { Activity a, b; a.ok = b.ok = true; b.readBytes = 100000000; b.now = 10000000; b.idle = 5000000; b.reads = 100; b.readTime = 5000000;
+      Rates r = RatesBetween(a, b); CHECK(std::fabs(r.readMBs - 100) < 0.01 && std::fabs(r.busy - 0.5) < 0.01 && std::fabs(r.latencyMs - 5) < 0.01 && r.writeMBs == 0);
+      CHECK(RatesBetween(b, a).readMBs == 0); }
+
+    // Erasing refuses a disk with Windows on it (an invented one, with a number that does not exist).
+    { Disk w; w.number = 9999; w.size = 1ull << 40; w.vols.resize(1); w.vols[0].letter = L'C'; w.vols[0].system = true;
+      Renewed r = Renew(w, RenewMode::Quick, 0, nullptr, nullptr); CHECK(!r.ok && r.error == ERROR_ACCESS_DENIED);
+      CHECK(ProbeDisk(w, nullptr, nullptr).error == ERROR_ACCESS_DENIED && RepairDiskSectors(w, { { 0, 4096 } }, nullptr, nullptr).error == ERROR_ACCESS_DENIED); }
+    // The disk of Windows is protected, and nobody gets to write on a disk that is not the one expected.
+    for (auto& d : Drives::List()) {
+        bool sys = std::any_of(d.vols.begin(), d.vols.end(), [](auto& v) { return v.system; });
+        Protect p = WhyProtected(d);
+        wprintf(L"    disk %d protected=%d\n", d.number, (int)p);
+        if (sys) {
+            CHECK(p == Protect::Windows);
+        }
+        if (Sys::IsElevated()) {
+            DWORD e = 0; Disk other = d; other.serial += L"x"; CHECK(!OpenDisk(other, false, &e) && e == ERROR_DEVICE_REINITIALIZATION_NEEDED);
+            other = d; other.size += 512; CHECK(!OpenDisk(other, false, &e) && e == ERROR_DEVICE_REINITIALIZATION_NEEDED);
+            CHECK(OpenDisk(d, false, &e) && e == 0);
+        }
+    }
+}
+
+// The destructive tools for real, only on a mounted VHD given on purpose: WT_SELFTEST_VHD=<disk number>.
+// Anything that is not a VHD is refused here, before the tools' own checks.
+static void TestVhd(const std::wstring& box) {
+    using namespace DriveTools;
+    wchar_t env[16]; if (!GetEnvironmentVariableW(L"WT_SELFTEST_VHD", env, 16)) return;
+    wprintf(L"[vhd %s]\n", env);
+    const uint64_t M = 1ull << 20;
+    const int n = _wtoi(env);
+    auto find = [&](Disk& out) { for (auto& d : Drives::List()) if (d.number == n && d.fileBacked && WhyProtected(d) == Protect::No) { out = d; return true; } return false; };
+    Disk d;
+    if (!find(d)) { CHECK(!"WT_SELFTEST_VHD is not a mounted VHD"); return; }
+    // What the disk looks like now, for the output: a failed CHECK does not say which part failed.
+    auto look = [&](const wchar_t* when, const std::wstring& file) {
+        Disk x; bool ok = find(x);
+        wprintf(L"    %s: found=%d offline=%d readonly=%d vols=%zu noletter=%zu file=%d\n", when, ok, x.offline, x.readOnly, x.vols.size(), x.noLetter.size(), Exists(file));
+        for (auto* l : { &x.vols, &x.noLetter }) for (auto& v : *l) { SetLastError(0); wchar_t fs[32]; BOOL g = GetVolumeInformationW(v.guidPath.c_str(), nullptr, 0, nullptr, nullptr, nullptr, fs, 32);
+            wprintf(L"      %c: fs=%s raw=%d dirty=%d info error=%lu\n", v.letter ? v.letter : L'-', v.fs.c_str(), v.raw, v.dirty, g ? 0 : GetLastError()); }
+    };
+    auto show = [](const Renewed& r) { wprintf(L"    ok=%d error=%lu usable=%llu letter=%c bad=%llu fake=%d\n", r.ok, r.error, r.usable, r.letter ? r.letter : L'-', r.badBytes, r.fake); };
+    // As new, quick: one NTFS partition that works.
+    Renewed r = Renew(d, RenewMode::Quick, 0, nullptr, nullptr); show(r);
+    CHECK(r.ok && r.letter && find(d) && d.vols.size() == 1 && d.vols[0].fs == L"NTFS");
+    if (!r.ok) return;
+    std::wstring f = std::wstring(1, d.vols[0].letter) + L":\\prueba.bin";
+    WriteFile(f, 5000000);
+    CHECK(Exists(f));
+    // An open file stops everything before anything is written.
+    HANDLE lock = CreateFileW(f.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    { Renewed x = Renew(d, RenewMode::Quick, 0, nullptr, nullptr); CHECK(!x.ok && x.error == ERROR_SHARING_VIOLATION && Exists(f)); }
+    CloseHandle(lock);
+    // The capacity test on a genuine disk with files: they are still there afterwards.
+    {
+        DWORD e = 0;
+        { VolumeLocks l(d); CHECK(!l.Error()); auto dev = OpenDisk(d, true, &e); CHECK(dev && !e);
+          if (dev) { Capacity c = ProbeCapacity(*dev, nullptr, nullptr); wprintf(L"    probe verdict=%d real=%llu restored=%d error=%lu\n", (int)c.verdict, c.real, c.restored, c.error); CHECK(c.verdict == Verdict::Genuine && c.restored); } }
+        Sleep(500);
+        look(L"after the probe", f);
+        auto s = Drives::Scan(d.vols[0]); wprintf(L"    scan ok=%d status=%d error=%lu\n", s.ok, s.status, s.error);
+        CHECK(Exists(f) && s.ok && Drives::ScanClean(s.status));   // 0 or 4: Windows uses both for "no errors"
+    }
+    // Break the first sector of the partition: Windows stops recognising it, and it is recovered with its files.
+    {
+        DWORD e = 0; const Extent part{ d.vols[0].offset, d.vols[0].length };
+        { VolumeLocks l(d); auto dev = OpenDisk(d, true, &e); alignas(4096) static uint8_t junk[4096]; memset(junk, 0xEE, sizeof(junk)); CHECK(dev && !l.Error() && dev->Write(part.off, junk, 4096) == 0); }
+        Sleep(500);
+        look(L"first sector broken", f);
+        Disk b; CHECK(find(b) && b.vols.size() == 1 && b.vols[0].raw && !Exists(f));
+        Report rep = Analyze(b, nullptr, nullptr);
+        CHECK(std::any_of(rep.found.begin(), rep.found.end(), [](auto& x) { return x.p == Problem::BootSector; }));
+        { VolumeLocks l(b); auto dev = OpenDisk(b, true, &e); CHECK(dev && RestoreBoot(*dev, part, box + L"\\boot.bin") == 0); }
+        Sleep(500);
+        CHECK(find(b) && b.vols.size() == 1 && b.vols[0].fs == L"NTFS" && Exists(f));
+        // The first 4 KB also held the rest of $Boot, which only matters for starting up: chkdsk leaves it clean.
+        auto c = Drives::Chkdsk(b.vols[0], false, nullptr); wprintf(L"    chkdsk /f code=%lu\n", c.code); CHECK(c.ran && c.code <= 2 && Exists(f));
+    }
+    // Read-only and offline, and back.
+    {
+        auto set = [&](DWORDLONG bits) { HANDLE h = CreateFileW((L"\\\\.\\PhysicalDrive" + std::to_wstring(n)).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+            SET_DISK_ATTRIBUTES a{}; a.Version = sizeof(a); a.Attributes = bits; a.AttributesMask = DISK_ATTRIBUTE_OFFLINE | DISK_ATTRIBUTE_READ_ONLY; DWORD k = 0; BOOL ok = DeviceIoControl(h, IOCTL_DISK_SET_DISK_ATTRIBUTES, &a, sizeof(a), nullptr, 0, &k, nullptr); CloseHandle(h); return ok; };
+        Disk b;
+        CHECK(set(DISK_ATTRIBUTE_READ_ONLY) && find(b) && b.readOnly == 1 && MakeUsable(b) == 0 && find(b) && b.readOnly == 0);
+        CHECK(set(DISK_ATTRIBUTE_OFFLINE) && find(b) && b.offline == 1 && MakeUsable(b) == 0);
+        Sleep(1000); look(L"online again", f);
+        CHECK(find(b) && b.offline == 0 && b.vols.size() == 1 && Exists(f));
+    }
+    CHECK(find(d));
+    Speed s = MeasureSpeed(d, true, nullptr, nullptr);
+    wprintf(L"    speed read %.0f write %.0f MB/s, %.0f / %.0f IOPS, error %lu\n", s.readMBs, s.writeMBs, s.readIops, s.writeIops, s.error);
+    CHECK(!s.error && s.readMBs > 0 && s.readIops > 0 && Exists(f));
+    // The size a fake disk would be cut to: partition table, volume and free space agree.
+    const uint64_t real = 200 * M + 12345 * 512;
+    r = Renew(d, RenewMode::RealSize, real, nullptr, nullptr); show(r);
+    CHECK(r.ok && find(d) && d.gpt == 0 && d.partitions == 1 && d.vols.size() == 1 && d.vols[0].offset + d.vols[0].length <= real && d.vols[0].total > 180 * M && d.vols[0].total < real);
+    // Everything written and read back, then ready to use at full size.
+    r = Renew(d, RenewMode::Full, 0, nullptr, nullptr); show(r);
+    CHECK(r.ok && !r.fake && !r.badBytes && find(d) && d.gpt == 1 && d.vols.size() == 1 && d.vols[0].total > d.size * 9 / 10);
+}
+
 static void TestSelfUpdate(const std::wstring& box) {
     using namespace SelfUpdate;
     wprintf(L"[self update]\n");
@@ -785,6 +991,8 @@ int wmain() {
     TestCpuTemp();
     TestLeafMotion();
     TestDrives();
+    TestDriveTools(box);
+    TestVhd(box);
     TestMemoryAndNetwork();
     TestFixes(box);
     TestSelfUpdate(box);
