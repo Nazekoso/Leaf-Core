@@ -29,6 +29,7 @@ void FixesView::Refresh() {
 }
 
 bool FixesView::OnEscape() {
+    if (box_.Escape()) return true;
     if (ask_ < 0) return false;
     ask_ = -1;
     return true;
@@ -150,10 +151,29 @@ void FixesView::Draw(Ui& ui, const RectF& a, bool live) {
     lastFocus_ = focus;
 }
 
+void FixesView::Ask(Ui& ui, int fix, bool undo) { ask_ = fix; askUndo_ = undo; point_ = protection_; ui.AnimSet(MakeId("fx-ask-in"), 0.f); ui.SetFocus(MakeId("fx-ask-no"), true); }
+
+std::wstring FixesView::Line(int i) const {
+    const Item& it = items_[i];
+    if (running_ == i) return Show(now_);
+    if (it.done) return Show(it.last.text);
+    if (it.d.note) return Show(it.d.note);
+    if (it.d.found.empty()) return T(All()[i].desc);
+    std::wstring l;
+    for (auto* w : it.d.found) l += (l.empty() ? L"" : L", ") + std::wstring(T(w));
+    return Lang::Fmt(T(L"Bloqueado: {0}"), { l });
+}
+
+Advice::State FixesView::Next(int i) const {
+    const Item& it = items_[i];
+    if (running_ == i) return Advice::State::Count;
+    if (it.done) return !it.last.ok ? Advice::State::FixFailed : it.last.warn && !it.undone ? Advice::State::FixWarn : Advice::State::Count;
+    return it.d.status == Status::Unavailable || (it.d.status == Status::Issue && !it.d.fixable) ? Advice::State::FixUnavailable : Advice::State::Count;
+}
+
 void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     const Info& f = All()[i];
     Item& it = items_[i];
-    auto ask = [&](bool undo) { ask_ = i; askUndo_ = undo; ui.AnimSet(MakeId("fx-ask-in"), 0.f); ui.SetFocus(MakeId("fx-ask-no"), true); };
     const bool active = running_ == i, allowed = !(f.flags & NeedsAdmin) || Host::IsAdmin();
     float act = ui.Anim(MakeId("fx-act", i), active ? 1.f : 0.f, 8.f);
     ui.Card(r, 14, act * 0.6f);
@@ -181,24 +201,19 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     std::wstring go = T(L"Arreglar");
     float bw = std::max(104.f, ui.g.MeasureText(go, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 36);
     RectF btn{ r.r() - 18 - bw, cy - 17, bw, 34 };
-    if (ui.Button(MakeId("fx-go", i), btn, go, it.d.status == Status::Issue && !unavailable ? BtnStyle::Primary : BtnStyle::Secondary, live && allowed && !unavailable && running_ < 0)) { ask(false); point_ = protection_; }
+    if (ui.Button(MakeId("fx-go", i), btn, go, it.d.status == Status::Issue && !unavailable ? BtnStyle::Primary : BtnStyle::Secondary, live && allowed && !unavailable && running_ < 0)) Ask(ui, i, false);
     ui.acc.back().name = go + L": " + T(f.title);
     float right = btn.x - 12;
     if (it.undo) {
         RectF u{ btn.x - 44, cy - 17, 34, 34 };
-        if (ui.IconButton(MakeId("fx-undo", i), u, 0xE7A7, ui.pal.textDim, live && allowed && running_ < 0, T(L"Deshacer"))) ask(true);
+        if (ui.IconButton(MakeId("fx-undo", i), u, 0xE7A7, ui.pal.textDim, live && allowed && running_ < 0, T(L"Deshacer"))) Ask(ui, i, true);
         right = u.x - 12;
     }
 
-    float pw = pill.empty() ? 0 : ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
+    const bool more = Next(i) != Advice::State::Count;   // its tag opens the solution
+    float pw = pill.empty() ? 0 : ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (more ? 36 : 22);
     std::wstring title = T(f.title);
-    std::wstring line = active ? Show(now_) : it.done ? Show(it.last.text) : std::wstring(T(f.desc));
-    if (!active && !it.done && it.d.note) line = Show(it.d.note);
-    else if (!active && !it.done && !it.d.found.empty()) {
-        line = L"";
-        for (auto* w : it.d.found) line += (line.empty() ? L"" : L", ") + std::wstring(T(w));
-        line = Lang::Fmt(T(L"Bloqueado: {0}"), { line });
-    }
+    std::wstring line = Line(i);
     float tx = r.x + 72, lh = 0;
     ui.g.MeasureText(line, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, right - tx, &lh);
     float ty = r.y + ui.Anim(MakeId("fx-ty", i), active || lh > 24 ? 11.f : 19.f, 12.f);   // a single line is centred with the icon and the button
@@ -207,7 +222,8 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
     ui.AccText(MakeId("fx-row", i), r, title);
     ui.AccHelp((pill.empty() ? L"" : Lang::Fmt(T(L"Estado: {0}"), { pill }) + L". ") + line);
     ui.InfoBadge(MakeId("fx-info", i), tx + tw + 14, ty + 11, it.d.tech + f.command, true, Lang::Fmt(T(L"Detalles técnicos: {0}"), { title }), T(L"DETALLES TÉCNICOS"));
-    if (pw) ui.Pill({ tx + tw + 30, ty, pw, 22 }, pill, c);
+    if (more) { if (Dlg::Tag(ui, MakeId("fx-tag", i), { tx + tw + 30, ty - 3, pw, 28 }, pill, c, pill + L": " + title, T(L"Ver qué pasa y las soluciones"), live && running_ < 0)) box_.Show(ui, "fx-why", i); }
+    else if (pw) ui.Pill({ tx + tw + 30, ty, pw, 22 }, pill, c);
     if (active) {
         ui.g.Text(line, { tx, ty + 24, right - tx, 18 }, 12.5f, ui.pal.textDim);
         ui.Indeterminate({ tx, ty + 48, right - tx, 4 }, ui.pal.accent);
@@ -216,6 +232,13 @@ void FixesView::DrawRow(Ui& ui, int i, const RectF& r, bool live) {
 }
 
 void FixesView::DrawAsk(Ui& ui, const RectF& area) {
+    if (box_.Open()) {
+        const int i = box_.item; const Advice::State s = Next(i);
+        const bool allowed = !(All()[i].flags & NeedsAdmin) || Host::IsAdmin();
+        if (s == Advice::State::Count) box_.item = -1;
+        else if (box_.Draw(ui, area, "fx-why", PageRepair, T(All()[i].title), Line(i), s, running_ < 0 && allowed) == Advice::Retry) Ask(ui, i, items_[i].undone);
+        return;
+    }
     if (ask_ < 0) return;
     const int i = ask_;
     const Info& f = All()[i];

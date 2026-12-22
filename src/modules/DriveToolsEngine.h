@@ -122,7 +122,7 @@ enum class RenewMode { Quick, Full, RealSize };
 Renewed Renew(const Disk& d, RenewMode mode, uint64_t real, const Cancel* cancel, const std::function<void(LazyText, float)>& progress);
 
 // ---- Analysis of one disk ----
-enum class Problem { Offline, ReadOnly, HardReadOnly, BootSector, RawUnknown, BitLocker, FsSpot, FsOffline, FsCheck, FsFailed, BadSectors, HealthBad, HealthWatch, PendingBoot };
+enum class Problem { Offline, ReadOnly, HardReadOnly, BootSector, RawUnknown, BitLocker, FsSpot, FsOffline, FsCheck, FsFailed, BadSectors, HealthBad, HealthWatch, PendingBoot, Count };
 struct Finding { Problem p; Volume v; };
 bool Healable(Problem p);                  // "Sanar" can deal with it without losing data
 LazyText Describe(const Finding& f);

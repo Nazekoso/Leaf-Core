@@ -149,6 +149,7 @@ std::wstring DescribeExit(DWORD code) {   // text only: in the interface languag
 
 namespace {
 const wchar_t kUninstallKey[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+std::wstring g_testRoot;
 
 std::wstring ReadStr(HKEY k, const wchar_t* name) {
     wchar_t buf[2048]; DWORD type = 0, size = sizeof(buf) - sizeof(wchar_t);
@@ -177,12 +178,24 @@ bool IsEssential(const std::wstring& name, const std::wstring& publisher) {
     return false;
 }
 
-std::vector<InstalledApp> ListInstalled() {
+void SetTestRoot(const std::wstring& root) { g_testRoot = root; }
+bool Testing() { return !g_testRoot.empty(); }
+
+void Slot(const InstalledApp& a, HKEY& root, std::wstring& key, REGSAM& view) {
+    root = a.root; key = kUninstallKey; view = a.view;
+    if (g_testRoot.empty()) return;
+    key = g_testRoot + (root == HKEY_CURRENT_USER ? L"\\HKCU" : view == KEY_WOW64_32KEY ? L"\\HKLM32" : L"\\HKLM64");
+    root = HKEY_CURRENT_USER; view = 0;
+}
+
+std::vector<InstalledApp> ListInstalled(bool all) {
     std::vector<InstalledApp> out;
     struct Src { HKEY root; REGSAM view; } srcs[] = { { HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY }, { HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY }, { HKEY_CURRENT_USER, 0 } };
     for (auto& src : srcs) {
-        HKEY base;
-        if (RegOpenKeyExW(src.root, kUninstallKey, 0, KEY_READ | src.view, &base) != ERROR_SUCCESS) continue;
+        HKEY base, root; std::wstring key; REGSAM view = 0;
+        InstalledApp at; at.root = src.root; at.view = src.view;
+        Slot(at, root, key, view);
+        if (RegOpenKeyExW(root, key.c_str(), 0, KEY_READ | view, &base) != ERROR_SUCCESS) continue;
         wchar_t sub[256];
         for (DWORD i = 0;; ++i) {
             DWORD len = 256;
@@ -190,7 +203,7 @@ std::vector<InstalledApp> ListInstalled() {
             if (e == ERROR_NO_MORE_ITEMS) break;
             if (e != ERROR_SUCCESS) continue;
             HKEY k;
-            if (RegOpenKeyExW(base, sub, 0, KEY_READ | src.view, &k) != ERROR_SUCCESS) continue;
+            if (RegOpenKeyExW(base, sub, 0, KEY_READ | view, &k) != ERROR_SUCCESS) continue;
             InstalledApp a;
             a.name = ReadStr(k, L"DisplayName");
             a.publisher = ReadStr(k, L"Publisher");
@@ -211,11 +224,11 @@ std::vector<InstalledApp> ListInstalled() {
             bool hidden = ReadDword(k, L"SystemComponent") == 1 || !ReadStr(k, L"ParentKeyName").empty() ||
                           ReadStr(k, L"ReleaseType") == L"Update" || ReadStr(k, L"ReleaseType") == L"Hotfix" || ReadStr(k, L"ReleaseType") == L"Security Update";
             RegCloseKey(k);
-            if (a.name.empty() || hidden) continue;
+            if (!all && (a.name.empty() || hidden)) continue;
             a.root = src.root; a.view = src.view; a.subkey = sub;
             a.essential = IsEssential(a.name, a.publisher);
             bool dup = false;
-            for (auto& o : out) if (o.name == a.name && o.version == a.version) { dup = true; break; }
+            if (!all) for (auto& o : out) if (o.name == a.name && o.version == a.version) { dup = true; break; }
             if (!dup) out.push_back(std::move(a));
         }
         RegCloseKey(base);
@@ -225,9 +238,9 @@ std::vector<InstalledApp> ListInstalled() {
 }
 
 bool StillInstalled(const InstalledApp& a) {
-    HKEY k;
-    std::wstring path = std::wstring(kUninstallKey) + L"\\" + a.subkey;
-    if (RegOpenKeyExW(a.root, path.c_str(), 0, KEY_READ | a.view, &k) != ERROR_SUCCESS) return false;
+    HKEY k, root; std::wstring key; REGSAM view = 0;
+    Slot(a, root, key, view);
+    if (RegOpenKeyExW(root, (key + L"\\" + a.subkey).c_str(), 0, KEY_READ | view, &k) != ERROR_SUCCESS) return false;
     RegCloseKey(k);
     return true;
 }
@@ -295,7 +308,12 @@ UninstallResult Uninstall(const InstalledApp& a) {
 #ifdef WT_TEST_HOOKS
     // UI tests: walk the whole flow without running any uninstaller.
     wchar_t dry[8];
-    if (GetEnvironmentVariableW(L"WT_TEST_UNINSTALL_DRYRUN", dry, 8)) { Sleep(1500); r.started = true; r.exitCode = 1602; r.removed = false; return r; }
+    if (GetEnvironmentVariableW(L"WT_TEST_UNINSTALL_DRYRUN", dry, 8)) {
+        Sleep(1500);
+        if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES && file.find(L'\\') != std::wstring::npos) { r.startError = ERROR_FILE_NOT_FOUND; return r; }
+        r.started = true; r.exitCode = 1602; return r;
+    }
+    if (Testing()) { r.startError = ERROR_ACCESS_DENIED; return r; }   // made-up entries may name real uninstallers
 #endif
     wchar_t expanded[2048];
     if (ExpandEnvironmentStringsW(file.c_str(), expanded, 2048)) file = expanded;

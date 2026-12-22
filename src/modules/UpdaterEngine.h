@@ -60,7 +60,13 @@ struct InstalledApp {
 };
 
 // Visible entries only (no system components, updates or child entries), sorted by name.
-std::vector<InstalledApp> ListInstalled();
+// all: also the hidden ones and the repeated ones, to know which folders are taken.
+std::vector<InstalledApp> ListInstalled(bool all = false);
+// The key that holds the entry of `a` (its own subkey is a.subkey).
+void Slot(const InstalledApp& a, HKEY& root, std::wstring& key, REGSAM& view);
+// For tests: the three lists live under HKCU\<root>\HKLM64, \HKLM32 and \HKCU. Empty = the real ones.
+void SetTestRoot(const std::wstring& root);
+bool Testing();
 bool IsEssential(const std::wstring& name, const std::wstring& publisher);
 bool StillInstalled(const InstalledApp& a);
 

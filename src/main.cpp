@@ -7,6 +7,7 @@
 #include "ui/Ui.h"
 #include "ui/Access.h"
 #include "modules/StartupEngine.h"
+#include "modules/UpdaterEngine.h"
 #include "modules/SystemEngine.h"
 #include "modules/SelfUpdateEngine.h"
 #include "modules/SelfUpdateUi.h"
@@ -512,7 +513,8 @@ void SetThemeMode(int mode) {
     Settings::SetTheme(mode == 1 ? L"light" : mode == 2 ? L"dark" : L"");
     SetTheme(mode == 0 ? SystemPrefersDark() : mode == 2, false);
 }
-void NavigateBack() { ShowPage(g.prevPage); }
+void ShowPage(int page) { ::ShowPage(page); }
+void NavigateBack() { ::ShowPage(g.prevPage); }
 void RestartAsAdmin(int page) {
     std::wstring args = L"--page=" + std::to_wstring(page);
     if (Sys::RelaunchElevated(args)) PostMessageW(g.hwnd, WM_CLOSE, 0, 0);
@@ -529,6 +531,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     { wchar_t d[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"LC_TEST_DIR", d, MAX_PATH); if (n && n < MAX_PATH) Settings::OverrideDir(d); }
     // LC_TEST_STARTUP: startup entries under HKCU\Software\LeafCoreTest-<value> and <LC_TEST_DIR>\startup, never the real ones.
     { wchar_t d[64]; DWORD n = GetEnvironmentVariableW(L"LC_TEST_STARTUP", d, 64); if (n && n < 64) Startup::SetTestRoot(std::wstring(L"Software\\LeafCoreTest-") + d, Settings::Dir() + L"\\startup"); }
+    // LC_TEST_APPS: the list of installed desktop applications under that same kind of key, never the real one.
+    { wchar_t d[64]; DWORD n = GetEnvironmentVariableW(L"LC_TEST_APPS", d, 64); if (n && n < 64) Updater::SetTestRoot(std::wstring(L"Software\\LeafCoreTest-") + d); }
 #endif
     if (int code = 0; argv && SelfUpdate::RunHelper(argc, argv, code)) { LocalFree(argv); return code; }
     std::wstring updatedFrom, shownEvent;   // set by the updater when it starts this process

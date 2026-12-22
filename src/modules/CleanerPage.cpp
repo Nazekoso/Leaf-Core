@@ -1,6 +1,6 @@
 ﻿#include "../core/Host.h"
 #include "../core/Sys.h"
-#include "../ui/Ui.h"
+#include "AdviceUi.h"
 #include "CleanerEngine.h"
 #include "LeafMotion.h"
 
@@ -20,6 +20,7 @@ struct Op {
     St st = St::Idle;
     Cleaner::Stats stats;
     LazyText detail, detail2; // built when shown, so they follow a language change
+    Advice::State adv = Advice::State::CleanFailed;   // what to do about it, when st is a warning
     LazyText note;            // extra detail for Narrator only (e.g. space pending release)
 };
 
@@ -47,11 +48,11 @@ std::wstring FailLine(const Cleaner::Stats& s) {
     auto add = [&](uint64_t n, const wchar_t* what) {
         if (!n) return;
         if (!t.empty()) t += L"  \x00B7  ";
-        t += FormatCount(n) + T(what);
+        t += Lang::Fmt(what, { FormatCount(n) });
     };
-    add(s.inUse, L" en uso");
-    add(s.denied, L" sin permiso");
-    add(s.otherFailed, L" con error");
+    add(s.inUse, T(L"{0} en uso"));
+    add(s.denied, T(L"{0} sin permiso"));
+    add(s.otherFailed, T(L"{0} con error"));
     if (!t.empty()) t = Lang::Fmt(T(L"No se pudieron eliminar: {0}"), { t });
     return t;
 }
@@ -82,6 +83,7 @@ public:
 
     bool Busy() const override { return running_; }
     const wchar_t* BusyText() const override { return L"Limpieza de archivos temporales"; }
+    bool OnEscape() override { return box_.Escape(); }
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
@@ -125,6 +127,13 @@ public:
                 DrawCardAnimated(ui, i, { cxCards, gridTop + i * (cardH + g2), cw, cardH });
         }
         entered_ = true;
+        if (box_.Open()) {
+            const int i = box_.item; const Op& op = ops_[i];
+            std::wstring d1 = Show(op.detail), d2 = Show(op.detail2);
+            const bool partial = op.st == St::Partial || op.st == St::Errors;   // what stayed first, then what was cleaned
+            if (box_.Draw(ui, area, "cl-fx", PageCleaner, T(op.title), partial ? d2 + L"\n" + d1 : d1 + L"\n" + d2, op.adv, !running_, 0,
+                          i < 2 ? sub_[i] : i == 2 ? std::wstring(L"shell:RecycleBinFolder") : std::wstring()) == Advice::Retry) { Start(i); ui.KeepAnimating(); }
+        }
     }
 
 private:
@@ -144,6 +153,7 @@ private:
     bool hoverStop_ = false;
     std::function<void()> final_;   // result held back until the leaf has had its minimum run
     double finalAt_ = 0;
+    AdviceBox box_;                 // the card whose warning is being explained
 
     D2D1_MATRIX_3X2_F CurrentTransform(Ui& ui) {
         // The host applies a page-transition transform; nest our own on top of it.
@@ -284,7 +294,7 @@ private:
     void DrawHero(Ui& ui, float cx, float cy, float R) {
         baseValid_ = false;
         Id id = MakeId("cl-hero");
-        bool canStart = !running_ && AnySelected();
+        bool canStart = !running_ && !box_.Open() && AnySelected();
         bool canStop = running_ && !cancel_.load() && !final_ && !endPending_;
         bool enabled = canStart || canStop;
         float dx = ui.mx - cx, dy = ui.my - cy;
@@ -367,14 +377,14 @@ private:
         ui.g.SetOpacity(o);
 
         if (focused) ui.FocusRing(d, r);
-        if (clicked && canStart) { Start(ui.time); ui.KeepAnimating(); }
+        if (clicked && canStart) { Start(); ui.KeepAnimating(); }
         else if (clicked && canStop) { cancel_ = true; phase_ = Lazy(L"Deteniendo la limpieza..."); Host::Announce(T(L"Deteniendo la limpieza")); }
     }
 
     void DrawCard(Ui& ui, int i, const RectF& r) {
         Op& op = ops_[i];
         Id id = MakeId("cl-card", i);
-        bool hov = ui.Hover(r);
+        bool hov = !box_.Open() && ui.Hover(r);
         float h = ui.Anim(id, hov ? 1.f : 0.f, 14.f);
         float selA = ui.Anim(id + 1, op.selected ? 1.f : 0.f, 12.f);
         ui.Card(r, 14, h);
@@ -390,7 +400,7 @@ private:
         bool sel = op.selected;
         const wchar_t* title = T(op.title);
         const wchar_t* subtitle = T(op.subtitle);
-        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, elevR_[i].contains(ui.mx, ui.my) ? nullptr : &r, title, 14)) op.selected = sel;
+        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_ && !box_.Open(), elevR_[i].contains(ui.mx, ui.my) ? nullptr : &r, title, 14)) op.selected = sel;
         size_t accIdx = ui.acc.size() - 1;   // help text is filled in below, once the status is known
 
         // Narrow cards drop the icon chip and use the compact result wording.
@@ -420,6 +430,7 @@ private:
         case St::Cancelled: pill = T(L"Cancelado"); pc = ui.pal.textDim; break;
         default: if (op.needsAdmin && !Host::IsAdmin() && !needAdminAction) pill = T(L"Requiere admin"); break;
         }
+        const bool warns = op.st == St::Partial || op.st == St::Errors || op.st == St::Failed;   // its tag opens the solution
 
         // Text lines: title + subtitle (+ result lines).
         std::wstring l3, l4; D2D1_COLOR_F c3 = ui.pal.textDim, c4 = ui.pal.warn;
@@ -436,7 +447,7 @@ private:
         // still fits beside it; otherwise it moves up to the title row so the other lines get the
         // full width (no clipped results in narrow windows).
         const float adminBw = 178;
-        float actionW = needAdminAction ? adminBw : (!pill.empty() ? ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 20 : 0.f);
+        float actionW = needAdminAction ? adminBw : (!pill.empty() ? ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (warns ? 38 : 20) : 0.f);
         bool iconAdmin = needAdminAction && textR - adminBw - 12 - tx < 150;
         if (iconAdmin) actionW = 32;
         float linesW = std::max({ ui.g.MeasureText(subtitle, 12.f), l3.empty() ? 0.f : ui.g.MeasureText(l3, 12.5f), l4.empty() ? 0.f : ui.g.MeasureText(l4, 12.f) });
@@ -447,19 +458,20 @@ private:
         float blockH = 38.f + (l3.empty() ? 0.f : 19.f) + (l4.empty() ? 0.f : 18.f);
         float ty = cy - blockH / 2;
         float ay = onTitleRow ? ty + 10 : cy;   // vertical center of the action
-        elevR_[i] = !needAdminAction ? RectF{} : iconAdmin ? RectF{ textR - 32, ay - 16, 32, 32 } : RectF{ textR - adminBw, ay - 15, adminBw, 30 };
+        elevR_[i] = !needAdminAction ? (warns ? RectF{ textR - actionW, ay - 14, actionW, 28 } : RectF{}) : iconAdmin ? RectF{ textR - 32, ay - 16, 32, 32 } : RectF{ textR - adminBw, ay - 15, adminBw, 30 };
         if (needAdminAction) {
             if (!iconAdmin) {
-                if (ui.Button(MakeId("cl-elev", i), elevR_[i], T(L"Reiniciar como admin"), BtnStyle::Secondary, !running_, Glyph::Shield))
+                if (ui.Button(MakeId("cl-elev", i), elevR_[i], T(L"Reiniciar como admin"), BtnStyle::Secondary, !running_ && !box_.Open(), Glyph::Shield))
                     Host::RestartAsAdmin(PageCleaner);
-            } else if (ui.IconButton(MakeId("cl-elev", i), elevR_[i], Glyph::Shield, ui.pal.warn, !running_, T(L"Reiniciar como administrador"))) {
+            } else if (ui.IconButton(MakeId("cl-elev", i), elevR_[i], Glyph::Shield, ui.pal.warn, !running_ && !box_.Open(), T(L"Reiniciar como administrador"))) {
                 Host::RestartAsAdmin(PageCleaner);
             }
         } else if (!pill.empty()) {
             float t = ui.Anim(MakeId("cl-pill", i * 16 + (int)op.st), 1.f, 10.f);
             float o = ui.g.Opacity();
             ui.g.SetOpacity(o * t);
-            ui.Pill({ textR - actionW, ay - 11, actionW, 22 }, pill, pc);
+            if (!warns) ui.Pill({ textR - actionW, ay - 11, actionW, 22 }, pill, pc);
+            else if (Dlg::Tag(ui, MakeId("cl-tag", i), elevR_[i], pill, pc, pill + L": " + title, T(L"Ver qué pasa y las soluciones"), !running_ && !box_.Open())) box_.Show(ui, "cl-fx", i);
             ui.g.SetOpacity(o);
         }
 
@@ -482,14 +494,16 @@ private:
         ui.acc[accIdx].help = help;
     }
 
-    void Start(double now) {
+    // only: repeats that option alone, whatever is ticked; the results of the others stay.
+    void Start(int only = -1) {
         running_ = true; finished_ = false;
-        cancel_ = false; end_ = End::None; startPending_ = true; (void)now;
+        cancel_ = false; end_ = End::None; startPending_ = true;
         motion_ = SystemAnimations();   // "Animation effects" off in Windows: the leaf stays still
         phase_ = Lazy(L"Preparando limpieza...");
         bool sel[4];
         for (int i = 0; i < 4; ++i) {
-            sel[i] = ops_[i].selected;
+            sel[i] = only < 0 ? ops_[i].selected : i == only;
+            if (only >= 0 && i != only) continue;
             ops_[i].stats = {}; ops_[i].detail = nullptr; ops_[i].detail2 = nullptr; ops_[i].note = nullptr;
             ops_[i].st = sel[i] ? St::Waiting : St::Idle;
         }
@@ -524,7 +538,8 @@ private:
                 if (res == St::Failed || res == St::Errors) ++errors;
                 if (res != St::Failed) ++worked;
                 if (st.inUse || st.denied) omissions = true;
-                Host::Post([this, i, st, res, d, d2, note] { ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; ops_[i].note = note; });
+                Advice::State adv = Advice::Clean(st.rootUnreadable, st.rootError, st.inUse != 0, st.denied != 0, st.otherFailed != 0, admin);
+                Host::Post([this, i, st, res, d, d2, note, adv] { ops_[i].adv = adv; ops_[i].stats = st; ops_[i].st = res; ops_[i].detail = d; ops_[i].detail2 = d2; ops_[i].note = note; });
             };
             if (sel0 && !cancel_) folder(0, p0, L"Eliminando archivos temporales del usuario...");
             if (sel1 && !cancel_) {
@@ -561,7 +576,7 @@ private:
                 }
                 if (res == St::Failed || res == St::Errors) ++errors;
                 if (res != St::Failed) ++worked;
-                Host::Post([this, res, d, d2] { ops_[2].st = res; ops_[2].detail = d; ops_[2].detail2 = d2; });
+                Host::Post([this, res, d, d2] { ops_[2].adv = Advice::State::CleanBin; ops_[2].st = res; ops_[2].detail = d; ops_[2].detail2 = d2; });
             }
             if (sel3 && !cancel_) {
                 Host::Post([this] { ops_[3].st = St::Running; phase_ = Lazy(L"Abriendo el Liberador de espacio..."); });
@@ -569,6 +584,7 @@ private:
                 bool ok = Cleaner::LaunchCleanmgr(&err);
                 if (!ok) ++errors; else ++worked;
                 Host::Post([this, ok, err] {
+                    ops_[3].adv = Advice::State::CleanMgr;
                     ops_[3].st = ok ? St::Opened : St::Failed;
                     ops_[3].detail = Lazy(ok ? L"Cleanmgr se ha abierto en su propia ventana." : L"No se pudo abrir Cleanmgr.");
                     if (!ok) ops_[3].detail2 = [err] { return Lang::Fmt(T(L"Código de error {0}"), { std::to_wstring(err) }); };

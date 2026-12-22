@@ -111,6 +111,7 @@ private:
     Id lastFocus_ = 0;
 
     float Banner(Ui& ui, const Disk& d, float x, float y, float w, bool live);
+    float Todo(Ui& ui, const Disk& d, float x, float y, float w, bool live);
     float Overview(Ui& ui, const Disk& d, RectF a, bool live);
     float Health(Ui& ui, const Disk& d, RectF a);
     float SpeedTab(Ui& ui, const Disk& d, RectF a, bool live);

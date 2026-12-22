@@ -1,4 +1,6 @@
 #include "DriveDetail.h"
+#include "AdviceEngine.h"
+#include "../ui/Dialog.h"
 
 namespace DriveUi {
 
@@ -406,21 +408,73 @@ float Grid(Ui& ui, const char* id, const std::vector<std::pair<std::wstring, std
 std::wstring YesNo(int v) { return v < 0 ? T(L"No disponible") : v ? T(L"Sí") : T(L"No"); }
 }
 
+// What is wrong with the disk, each thing with what to do about it and its buttons. Returns its height, 0 when there is nothing.
+float Detail::Todo(Ui& ui, const Disk& d, float x, float y, float w, bool live) {
+    struct It { Tone tone; std::wstring text; Advice::Info in; wchar_t letter; float h1 = 0, h2 = 0; };
+    std::vector<It> v;
+    DiskState& st = s_.Of(d);
+    auto add = [&](const Finding& f) { DiskState one; one.rep.found = { f }; Tone k; Summary(one, &k); v.push_back({ k, ::Show(Describe(f)), Advice::Of(f.p), f.v.letter }); };
+    for (auto& f : st.rep.found) add(f);
+    const auto as = Drives::Assess(d.kind, d.h).state;
+    if (!st.analysed && (as == State::Bad || as == State::Watch)) { Finding f{}; f.p = as == State::Bad ? Problem::HealthBad : Problem::HealthWatch; add(f); }
+    if (st.cap && st.cap->verdict == Verdict::Fake)
+        v.push_back({ Tone::Err, Lang::Fmt(T(L"Almacenamiento falso: anuncia {0}, pero solo guarda {1}. Lo que pase de ahí se pierde."), { FormatBytes(st.cap->claimed ? st.cap->claimed : d.size), FormatBytes(st.cap->real) }), Advice::Of(Advice::State::DriveFake), 0 });
+    if (v.empty()) return 0;
+    const float tw = w - 58; float h = 12;
+    for (auto& i : v) {
+        i.h1 = i.h2 = 0;
+        ui.g.MeasureText(i.text, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, tw, &i.h1); ui.g.MeasureText(T(i.in.help), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, tw, &i.h2);
+        h += i.h1 + 4 + i.h2 + 10 + 32 + 16;
+    }
+    ui.Card({ x, y, w, h }, 12, 0);
+    float iy = y + 14;
+    const bool idle = live && !s_.job.running, admin = idle && Host::IsAdmin();
+    for (size_t n = 0; n < v.size(); ++n) {
+        const It& i = v[n];
+        if (n) ui.g.Line(x + 16, iy - 9, x + w - 16, iy - 9, WithAlpha(ui.pal.textFaint, 0.16f));
+        ui.g.Icon(ToneGlyph(i.tone), { x + 16, iy, 18, 18 }, 12.f, ToneColor(ui.pal, i.tone));
+        ui.g.Text(i.text, { x + 42, iy, tw, i.h1 + 4 }, 13.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Left, false, true);
+        ui.g.Text(T(i.in.help), { x + 42, iy + i.h1 + 4, tw, i.h2 + 4 }, 12.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        ui.AccText(MakeId("dd-find", n), { x, iy, w, i.h1 + i.h2 + 4 }, i.text); ui.AccHelp(T(i.in.help));
+        float bx = x + 42; const float by = iy + i.h1 + 4 + i.h2 + 10; int k = 0;
+        auto button = [&](unsigned what, const std::wstring& l, wchar_t g, bool on, bool first = false) {
+            if (!(i.in.acts & what)) return false;
+            const float bw = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+            RectF b{ bx, by, bw, 32 }; bx += bw + 8;
+            const bool hit = ui.Button(MakeId("dd-do", n * 16 + k++), b, l, first ? BtnStyle::Primary : BtnStyle::Secondary, on, g);
+            ui.acc.back().name = l + L": " + i.text;
+            return hit;
+        };
+        if (button(Advice::Heal, T(L"Sanar"), Glyph::Health, admin, true)) AskHeal(ui, ask_, s_, d);
+        if (i.letter && button(Advice::Drive, Lang::Fmt(T(L"Abrir {0}"), { Colon(i.letter) }), Glyph::OpenFolder, live)) Dlg::Launch(std::wstring(1, i.letter) + L":\\");
+        if (button(Advice::Sectors, T(L"Sectores"), Glyph::Scan, live)) { tab_ = 3; ui.KeepAnimating(); }
+        if (button(Advice::Tools, T(L"Herramientas"), Glyph::Repair, live)) { tab_ = 4; ui.KeepAnimating(); }
+        if (button(Advice::Link, i.in.linkText ? T(i.in.linkText) : L"", Glyph::Windows, live)) Dlg::Launch(i.in.link);
+        if (button(Advice::Analyse, T(L"Analizar de nuevo"), Glyph::Refresh, admin)) s_.Analyse({ d });
+        iy = by + 32 + 18;
+    }
+    return h;
+}
+
 float Detail::Overview(Ui& ui, const Disk& d, RectF a, bool live) {
     float y = a.y; DiskState& st = s_.Of(d);
-    (void)live;
-    if (!st.log.empty()) { y += Heading(ui, T(L"Última operación"), a.x, y, a.w); y += Lines(ui, "dd-log", st.log, a.x, y, a.w) + 14; }
+    if (!st.log.empty()) {
+        if (std::any_of(st.log.begin(), st.log.end(), [](auto& l) { return l.tone == Tone::Err; })) {   // what failed is repeated from there
+            std::wstring l = T(L"Herramientas"); const float bw = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+            if (ui.Button(MakeId("dd-log-go"), { a.r() - bw - 2, y - 2, bw, 28 }, l, BtnStyle::Secondary, live, Glyph::Repair)) tab_ = 4;
+        }
+        y += Heading(ui, T(L"Última operación"), a.x, y, a.w); y += Lines(ui, "dd-log", st.log, a.x, y, a.w) + 14; }
     y += Heading(ui, T(L"Estado"), a.x, y, a.w);
+    if (float h = Todo(ui, d, a.x, y, a.w, live)) y += h + 10;
     std::vector<Line> f;
     if (!st.analysed) f.push_back({ Tone::Info, Lazy(L"Todavía no se ha analizado. El análisis no borra nada; si Windows encuentra un fallo menor, lo corrige al momento.") });
     else {
         Tone t; LazyText sum = Summary(st, &t);
         if (st.rep.found.empty()) f.push_back({ t, sum });
-        for (auto& x : st.rep.found) { DiskState one; one.rep.found = { x }; Tone k; Summary(one, &k); f.push_back({ k, Describe(x) }); }
         for (auto& n : st.rep.notes) f.push_back({ Tone::Ok, n });
     }
     for (auto* r : Drives::Assess(d.kind, d.h).reasons) f.push_back({ Tone::Warn, Lazy(r) });
-    y += Lines(ui, "dd-find", f, a.x, y, a.w) + 14;
+    y += Lines(ui, "dd-state", f, a.x, y, a.w) + 14;
     y += Heading(ui, T(L"Información"), a.x, y, a.w);
     const std::wstring na = T(L"No disponible");
     auto text = [&](const std::wstring& s) { return s.empty() ? na : s; };
@@ -442,8 +496,15 @@ float Detail::Overview(Ui& ui, const Disk& d, RectF a, bool live) {
         std::wstring right = v->total ? Lang::Fmt(T(L"{0} libres de {1}"), { FormatBytes(v->free), FormatBytes(v->total) }) : FormatBytes(v->length);
         ui.g.FillRound({ r.x + 14, r.y + 10, 34, 26 }, 8, WithAlpha(ui.pal.accent, 0.12f));
         ui.g.Text(l, { r.x + 14, r.y + 10, 34, 26 }, 13.f, ui.pal.accent, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
-        ui.g.Text(name + L"  \x00B7  " + fs, { r.x + 60, r.y, r.w - 300, r.h }, 13.f, v->raw ? ui.pal.err : ui.pal.text);
-        ui.g.Text(right, { r.r() - 230, r.y, 214, r.h }, 12.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
+        float rx = r.r() - 16;
+        // Nearly full: the way to make room. Limpieza only cleans the unit of Windows; the others are opened.
+        if (v->letter && !v->raw && !v->locked && v->total && v->free < v->total * 15 / 100) {
+            std::wstring b = v->system ? std::wstring(T(L"Liberar espacio")) : Lang::Fmt(T(L"Abrir {0}"), { l }); const float bw = ui.g.MeasureText(b, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+            if (ui.Button(MakeId("dd-free", v->offset), { r.r() - 8 - bw, r.y + 7, bw, 32 }, b, BtnStyle::Secondary, live, v->system ? Glyph::Sparkle : Glyph::OpenFolder)) { if (v->system) Host::ShowPage(PageCleaner); else Dlg::Launch(std::wstring(1, v->letter) + L":\\"); }
+            rx -= bw + 4;
+        }
+        ui.g.Text(name + L"  \x00B7  " + fs, { r.x + 60, r.y, rx - 214 - 12 - (r.x + 60), r.h }, 13.f, v->raw ? ui.pal.err : ui.pal.text);
+        ui.g.Text(right, { rx - 214, r.y, 214, r.h }, 12.5f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
         ui.AccText(MakeId("dd-vol", v->offset), r, l + L" " + name + L", " + fs + L", " + right);
         y += 52;
     }

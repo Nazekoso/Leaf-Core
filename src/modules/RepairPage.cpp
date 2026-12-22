@@ -1,7 +1,7 @@
 ﻿#include "../core/Host.h"
 #include "../core/Settings.h"
 #include "../core/Sys.h"
-#include "../ui/Ui.h"
+#include "AdviceUi.h"
 #include "FixesView.h"
 
 namespace {
@@ -20,7 +20,7 @@ struct Step {
     float progress = -1;      // real percentage reported by the tool, or -1
     std::wstring line;        // latest status line from the tool
     LazyText result;          // built when shown, so it follows a language change
-    DWORD exitCode = 0;
+    Advice::State adv = Advice::State::RepairDism;   // what to do about it, when it failed
 };
 
 bool IsBarLine(const std::wstring& s) {
@@ -52,7 +52,7 @@ public:
     bool Busy() const override { return running_ || fixes_.Busy(); }
     const wchar_t* BusyText() const override { return fixes_.Busy() ? L"Arreglo de Windows" : L"Reparación de Windows (SFC / DISM)"; }
     void OnShow() override { fixes_.OnShow(); }
-    bool OnEscape() override { return fixes_.OnEscape(); }
+    bool OnEscape() override { return box_.Escape() || fixes_.OnEscape(); }
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
@@ -61,7 +61,7 @@ public:
         ui.g.Text(T(L"Reparar Windows"), { a.x, a.y, a.w - 260, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.AccText(MakeId("rp-title"), { a.x, a.y, a.w - 260, 36 }, T(L"Reparar Windows"));
         // Two views: the full SFC / DISM repair and the fixes for specific problems.
-        const bool live = !fixes_.Modal();
+        const bool live = !fixes_.Modal() && !box_.Open();
         float segW = 0;
         int pick = ui.Segmented(MakeId("rp-view"), a.x, a.y + 40, 34, { { T(L"Reparación completa"), Glyph::Repair }, { T(L"Arreglos"), Glyph::Health } }, view_, live, &segW);
         if (pick >= 0 && pick != view_) { view_ = pick; Settings::Set(L"repairView", view_ ? L"fixes" : L""); if (view_) fixes_.OnShow(); }
@@ -76,7 +76,7 @@ public:
             return;
         }
         RectF btn{ a.r() - 236, a.y + 6, 236, 46 };
-        if (ui.Button(MakeId("rp-go"), btn, T(running_ ? L"REPARANDO..." : L"REPARAR WINDOWS"), BtnStyle::Primary, !running_ && admin && !fixes_.Busy(), Glyph::Repair))
+        if (ui.Button(MakeId("rp-go"), btn, T(running_ ? L"REPARANDO..." : L"REPARAR WINDOWS"), BtnStyle::Primary, live && !running_ && admin && !fixes_.Busy(), Glyph::Repair))
             Start();
 
         float y = a.y + 86;
@@ -121,11 +121,17 @@ public:
             ui.g.SetOpacity(o);
         }
         entered_ = true;
+        if (box_.Open()) {
+            const int i = box_.item;
+            if (box_.Draw(ui, area, "rp-fx", PageRepair, T(steps_[i].title), Show(steps_[i].result), steps_[i].adv, !running_ && admin && !fixes_.Busy(), 0, L"",
+                          Sys::WindowsDir() + (i ? L"\\Logs\\DISM\\dism.log" : L"\\Logs\\CBS\\CBS.log")) == Advice::Retry) Start(i);
+        }
     }
 
 private:
     Step steps_[4];
     FixesView fixes_;
+    AdviceBox box_;           // the step whose failure is being explained
     int view_ = 0;            // 0 full repair, 1 fixes
     bool running_ = false, finished_ = false, entered_ = false;
     int failures_ = 0;
@@ -173,7 +179,8 @@ private:
         ui.InfoBadge(MakeId("rp-info", i), tx + tw + 16, ty + 11, s.command, true, Lang::Fmt(T(L"Comando original del BAT: {0}"), { title }));
 
         float pw = ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22;
-        ui.Pill({ right - pw, ty, pw, 22 }, pill, pc);
+        if (s.st != St::Failed) ui.Pill({ right - pw, ty, pw, 22 }, pill, pc);
+        else if (Dlg::Tag(ui, MakeId("rp-tag", i), { right - pw - 14, ty - 3, pw + 14, 28 }, pill, pc, pill + L": " + title, T(L"Ver qué pasa y las soluciones"), !running_ && !box_.Open())) box_.Show(ui, "rp-fx", i);
 
         RectF line2{ tx, ty + 24, right - tx, 18 };
         if (active) {
@@ -190,21 +197,37 @@ private:
         }
     }
 
-    void Start() {
+    // only: repeats that step alone; the results of the others stay.
+    void Start(int only = -1) {
         if (running_ || fixes_.Busy() || !Host::IsAdmin()) return;
         running_ = true; finished_ = false; failures_ = 0;
-        for (auto& s : steps_) { s.st = St::Waiting; s.progress = -1; s.line.clear(); s.result = nullptr; }
+        for (int i = 0; i < 4; ++i) if (auto& s = steps_[i]; only < 0 || i == only) { s.st = St::Waiting; s.progress = -1; s.line.clear(); s.result = nullptr; }
         std::wstring sys = Sys::WindowsDir() + L"\\System32\\";
-        std::thread([this, sys] {
-            int failures = 0;
+        std::thread([this, sys, only] {
             for (int i = 0; i < 4; ++i) {
+                if (only >= 0 && i != only) continue;
                 const Step& def = steps_[i];   // immutable fields only
                 std::wstring exe = sys + def.exe, args = def.args;
                 const wchar_t* phase = def.phase;
                 Host::Post([this, i, phase] { steps_[i].st = St::Running; phase_ = Lazy(phase); });
                 std::wstring lastText;
                 uint64_t lastPost = 0;
-                auto r = Sys::Run(exe, args, [&](const std::wstring& raw, bool) {
+                auto run = [&](const std::function<void(const std::wstring&, bool)>& line) {
+#ifdef WT_TEST_HOOKS
+                    // UI tests: WT_TEST_REPAIR_DRYRUN="0,1,3010,-2" gives the exit code of each step (-n: could not start,
+                    // error n) and nothing of Windows runs. A step that is repeated succeeds.
+                    wchar_t dry[64];
+                    if (GetEnvironmentVariableW(L"WT_TEST_REPAIR_DRYRUN", dry, 64)) {
+                        line(L"50 %", true); Sleep(400);
+                        const wchar_t* p = dry; for (int k = 0; p && k < i; ++k) if ((p = wcschr(p, L',')) != nullptr) ++p;
+                        const long long c = only >= 0 || !p ? 0 : wcstoll(p, nullptr, 0);
+                        Sys::ProcResult x; x.started = c >= 0; x.startError = c < 0 ? (DWORD)-c : 0; x.exitCode = c > 0 ? (DWORD)c : 0;
+                        return x;
+                    }
+#endif
+                    return Sys::Run(exe, args, line);
+                };
+                auto r = run([&](const std::wstring& raw, bool) {
                     std::wstring l = Clean(raw);
                     if (l.empty()) return;
                     float pct = Sys::ParsePercent(l);
@@ -233,12 +256,12 @@ private:
                         return t;
                     };
                 }
-                if (!ok) ++failures;
-                DWORD code = r.exitCode;
+                const Advice::State adv = Advice::Repair(i > 0, r.started, r.started ? r.exitCode : r.startError);
                 // Safe continuation: a failed step is reported, then the next one still runs.
-                Host::Post([this, i, ok, result, code] { steps_[i].st = ok ? St::Done : St::Failed; steps_[i].result = result; steps_[i].exitCode = code; steps_[i].progress = -1; });
+                Host::Post([this, i, ok, result, adv] { steps_[i].st = ok ? St::Done : St::Failed; steps_[i].result = result; steps_[i].adv = adv; steps_[i].progress = -1; });
             }
-            Host::Post([this, failures] {
+            Host::Post([this] {
+                int failures = 0; for (auto& s : steps_) failures += s.st == St::Failed;
                 running_ = false; finished_ = true; failures_ = failures;
                 summary_ = failures ? LazyText([failures] { return Lang::Fmt(T(L"Reparación terminada con errores: {0} de 4 operaciones correctas. Revisa los detalles."), { std::to_wstring(4 - failures) }); })
                                     : Lazy(L"Reparación terminada: las 4 operaciones finalizaron correctamente.");

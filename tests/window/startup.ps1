@@ -46,7 +46,7 @@ try {
   $run = "HKCU:\$root\Entries\0"; $runAll = "HKCU:\$root\Entries\1"; $ap = "HKCU:\$root\HKCU\Run"
   New-Item -Force $run, $runAll, $ap | Out-Null
   $set = @{ 'Programa viejo' = '"C:\LeafCoreNope\Viejo\viejo.exe" --minimized'; 'Kaspersky de antes' = 'C:\LeafCoreNope\Kaspersky Lab\avp.exe'; 'En la red' = '\\localhost\leafcore-no-such-share\app.exe'
-    'Programa propio' = "$local\Propio.exe"; 'En carpeta temporal' = "$box\EnTemp.exe"; 'Bloc de notas' = "$env:windir\System32\notepad.exe" }
+    'Programa propio' = "$local\Propio.exe"; 'En carpeta temporal' = "$box\EnTemp.exe"; 'Bloc de notas' = "$env:windir\System32\notepad.exe"; 'AF_contador' = '1'; 'AF_uuid' = '01234567-89ab-4cde-8f01-23456789abcd' }
   $set.Keys | % { New-ItemProperty $run -Name $_ -Value $set[$_] | Out-Null }
   New-ItemProperty $runAll -Name 'Bloc de notas (equipo)' -Value "$env:windir\System32\notepad.exe /p" | Out-Null
   New-ItemProperty $runAll -Name 'Todos los usuarios' -Value '%SystemDrive%\LeafCoreNope\todos.exe' -PropertyType ExpandString | Out-Null
@@ -62,17 +62,18 @@ try {
     Press (F 'Opciones para {0}' 'Todos los usuarios'); Shot '60_sin_administrador'
     Check 'whole computer, not administrator: offers to restart, not to remove' ((Has (L 'Reiniciar como administrador')) -and -not (Has (L 'Eliminar entrada'))); Press (L 'Cancelar')
     Press (F 'Opciones para {0}' 'Programa viejo'); Check 'own entry: can be removed' (Has (L 'Eliminar entrada')); Press (L 'Cancelar')
-    Press (L 'Eliminar todas'); $c = (All | ? { $_.Current.Name -ceq (F '¿Eliminar {0} entradas del inicio de Windows?' '3') } | Select-Object -First 1).Current.HelpText
+    Press (L 'Eliminar todas'); $c = (All | ? { $_.Current.Name -ceq (F '¿Eliminar {0} entradas del inicio de Windows?' '5') } | Select-Object -First 1).Current.HelpText
     Check '"Eliminar todas" leaves it out' ($c -and $c -notmatch 'Todos los usuarios'); "failures: $script:bad"; return }
   $r = New-Object Mo+RECT; [Mo]::GetWindowRect($h, [ref]$r) | Out-Null
   Check 'only the test entries are listed' (-not @(Names | ? { $_ -match 'Discord|Steam|OneDrive' }).Count -and (Val 'Entries\0' 'Programa viejo'))
   Mouse ($r.L + 400) ($r.B - 120); Shot '01_lista_arriba'; Wheel (-3); Shot '02_lista_medio'; Wheel (-40); Shot '03_lista_final'; Wheel 60
   $n = @(Names | ? { $_ -like (F 'Opciones para {0}' '*') }).Count
-  Check "marked entries: $n" ($n -eq 9)
+  Check "marked entries: $n" ($n -eq 11)
   Dialog 'Programa viejo' '10_no_existe' 'El programa que ejecuta ya no existe.'
   Check 'no "mark as reviewed" for a dead entry' (-not (Has (L 'Marcar como revisado')))
   Check 'Cancelar has the focus' ((Find (L 'Cancelar')).Current.HasKeyboardFocus)
   Press (L 'Cancelar')
+  foreach ($o in 'AF_contador', 'AF_uuid') { Dialog $o "16_sin_programa_$o" 'No apunta a ningún programa.'; Check "$o : can be removed" (Has (L 'Eliminar entrada')); Press (L 'Cancelar') }
   Dialog 'Kaspersky de antes' '11_no_existe_seguridad' 'Atención: parece de un programa de seguridad. Comprueba que ya no lo usas antes de cambiar nada.'; Key 27
   Check 'Esc closes the dialog' (-not (Has (L 'Eliminar entrada')))
   $other = @(@('En la red', '12_no_se_puede_comprobar', 'No se puede comprobar si el programa existe.'), @('Programa propio', '13_sin_firma', 'Programa sin firma digital en una carpeta de datos de usuario.'),
@@ -89,13 +90,13 @@ try {
   Check 'undone: everything as at the start' ((Dump) -ceq $start -and @(Get-ChildItem "$box\inicio").Count -eq 0)
   # All of them, then one by one from the permanent list.
   Press (L 'Eliminar todas'); Shot '30_confirmacion_varias'
-  $c = (All | ? { $_.Current.Name -ceq (F '¿Eliminar {0} entradas del inicio de Windows?' '4') } | Select-Object -First 1).Current.HelpText
-  Check 'the confirmation lists each one' (($c -match 'Programa viejo') -and ($c -match 'Kaspersky de antes') -and ($c -match 'Todos los usuarios') -and ($c -match 'Acceso roto'))
+  $c = (All | ? { $_.Current.Name -ceq (F '¿Eliminar {0} entradas del inicio de Windows?' '6') } | Select-Object -First 1).Current.HelpText
+  Check 'the confirmation lists each one' (($c -match 'Programa viejo') -and ($c -match 'Kaspersky de antes') -and ($c -match 'Todos los usuarios') -and ($c -match 'Acceso roto') -and ($c -match 'AF_contador') -and ($c -match 'AF_uuid'))
   Press (L 'Eliminar'); Start-Sleep 2; Shot '31_eliminadas'
-  Check 'the four are gone and nothing else' (-not (Val 'Entries\0' 'Programa viejo') -and -not (Val 'Entries\0' 'Kaspersky de antes') -and -not (Val 'Entries\1' 'Todos los usuarios') -and -not (Test-Path "$box\startup\user\Acceso roto.lnk") -and
+  Check 'the six are gone and nothing else' (-not (Val 'Entries\0' 'Programa viejo') -and -not (Val 'Entries\0' 'Kaspersky de antes') -and -not (Val 'Entries\1' 'Todos los usuarios') -and -not (Test-Path "$box\startup\user\Acceso roto.lnk") -and
     @((Get-Item $run).GetValueNames()).Count -eq 4 -and @((Get-Item $runAll).GetValueNames()).Count -eq 7)
-  Press (F 'Entradas eliminadas ({0})' '4'); Shot '32_entradas_eliminadas'
-  foreach ($x in 'Programa viejo', 'Kaspersky de antes', 'Todos los usuarios', 'Acceso roto') { if (-not (Has (F 'Restaurar {0}' $x))) { Press (@(Names | ? { $_ -like (F 'Entradas eliminadas ({0})' '*') })[0]) }; Press (F 'Restaurar {0}' $x); Start-Sleep 2 }
+  Press (F 'Entradas eliminadas ({0})' '6'); Shot '32_entradas_eliminadas'
+  foreach ($x in 'Programa viejo', 'Kaspersky de antes', 'Todos los usuarios', 'Acceso roto', 'AF_contador', 'AF_uuid') { if (-not (Has (F 'Restaurar {0}' $x))) { Press (@(Names | ? { $_ -like (F 'Entradas eliminadas ({0})' '*') })[0]) }; Press (F 'Restaurar {0}' $x); Start-Sleep 2 }
   Check 'restored one by one: everything as at the start' ((Dump) -ceq $start -and (Test-Path "$box\startup\user\Acceso roto.lnk") -and @(Get-ChildItem "$box\inicio").Count -eq 0)
   Press (F 'Entradas eliminadas ({0})' '0'); Shot '33_sin_eliminadas'; Press (L 'Cerrar')
   # Reviewed, and back.

@@ -1,5 +1,6 @@
 #include "StartupEngine.h"
 #include "UpdaterEngine.h"
+#include "CopyEngine.h"
 #include "../core/Settings.h"
 #include "../core/Sys.h"
 #include <aclapi.h>
@@ -23,6 +24,8 @@
 #pragma comment(lib, "shlwapi")
 
 namespace Startup {
+
+using Copies::Hex; using Copies::Unhex; using Copies::Wide; using Copies::ReadAll;
 
 namespace {
 const wchar_t* kRun = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -323,19 +326,17 @@ DWORD Attributes(const std::wstring& path, DWORD& err) {
     return a;
 }
 
-Presence ProbeFile(const std::wstring& raw) {
+Presence ProbeFile(const std::wstring& raw, bool folder = false) {
     const bool unc = raw.compare(0, 2, L"\\\\") == 0;
     if (!unc && !Rooted(raw)) return Presence::Unknown;   // relative to a folder nobody knows, a URL...
     std::wstring p(GetFullPathNameW(raw.c_str(), 0, nullptr, nullptr), L'\0');
     if (p.empty()) return Presence::Unknown;
     p.resize(GetFullPathNameW(raw.c_str(), (DWORD)p.size(), p.data(), nullptr));
     DWORD err = 0, a = Attributes(p, err);
-    if (!err && (a & FILE_ATTRIBUTE_DIRECTORY)) err = ERROR_FILE_NOT_FOUND;   // "C:\App" of "C:\App Two\x.exe"
+    if (!err && !folder && (a & FILE_ATTRIBUTE_DIRECTORY)) err = ERROR_FILE_NOT_FOUND;   // "C:\App" of "C:\App Two\x.exe"
     const Presence r = Judge(unc ? DRIVE_REMOTE : GetDriveTypeW(p.substr(0, 3).c_str()), err);
     if (r != Presence::Missing) return r;
-    // A Store package moves to a new folder with every version. And the way to the file must be plain
-    // folders: a link may lead to a disk that is not connected now.
-    if (Lower(p).find(L"\\windowsapps\\") != std::wstring::npos) return Presence::Unknown;
+    // The way to the file must be plain folders: a link may lead to a disk that is not connected now.
     for (size_t k = p.find_last_of(L'\\'); k != std::wstring::npos && k >= 2; k = k > 2 ? p.find_last_of(L'\\', k - 1) : std::wstring::npos) {
         a = Attributes(p.substr(0, k == 2 ? 3 : k), err);
         if (err ? !Gone(err) || k == 2 : (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0) return Presence::Unknown;
@@ -415,6 +416,7 @@ const wchar_t* WhyText(Why w, bool target) {
     case Why::Unknown: return target ? L"No se puede comprobar si el programa existe." : L"No se pudo determinar qué programa ejecuta.";
     case Why::Temp: return L"Se ejecuta desde una carpeta temporal.";
     case Why::Unsigned: return L"Programa sin firma digital en una carpeta de datos de usuario.";
+    case Why::NoProgram: return L"No apunta a ningún programa.";
     case Why::Duplicate: return L"El mismo programa se inicia desde más de una entrada.";
     default: return nullptr;
     }
@@ -430,12 +432,7 @@ Why PathWhy(const std::wstring& target, bool signedOk) {
 }
 
 const wchar_t* kReviewed = L"startupReviewed";
-std::wstring Mark(const Entry& e) {   // the warning the user saw: another command or reason brings it back
-    uint64_t h = 1469598103934665603ull;
-    for (wchar_t c : e.Key() + L"\n" + e.command + L"\n" + std::to_wstring((int)e.why)) { h ^= (uint16_t)c; h *= 1099511628211ull; }
-    wchar_t b[20]; swprintf_s(b, L"%016llx;", (unsigned long long)h);
-    return b;
-}
+std::wstring Seen(const Entry& e) { return e.Key() + L"\n" + e.command + L"\n" + std::to_wstring((int)e.why); }   // the warning the user saw: another command or reason brings it back
 
 // ---- Copies ----
 struct Copy {
@@ -447,21 +444,6 @@ struct Copy {
     bool hasMark = false;
 };
 
-std::string Hex(const void* p, size_t n) {
-    static const char d[] = "0123456789abcdef"; std::string s;
-    for (size_t i = 0; i < n; ++i) { BYTE b = ((const BYTE*)p)[i]; s += d[b >> 4]; s += d[b & 15]; }
-    return s;
-}
-std::string Hex(const std::wstring& s) { return Hex(s.data(), s.size() * 2); }
-bool Unhex(const std::string& s, std::vector<BYTE>& out) {
-    auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
-    out.clear();
-    if (s.size() % 2) return false;
-    for (size_t i = 0; i < s.size(); i += 2) { int a = v(s[i]), b = v(s[i + 1]); if (a < 0 || b < 0) return false; out.push_back((BYTE)(a * 16 + b)); }
-    return true;
-}
-std::wstring Wide(const std::vector<BYTE>& b) { return std::wstring((const wchar_t*)b.data(), b.size() / 2); }
-
 std::string Serialize(const Copy& c) {
     return "leafcore-startup=1\nsrc=" + std::to_string((int)c.e.src) + "\nname=" + Hex(c.e.name) + "\ncommand=" + Hex(c.e.command) + "\nwhen=" + Hex(c.when)
         + "\ntype=" + std::to_string(c.type) + "\nattrs=" + std::to_string(c.attrs) + "\nlogon=" + std::to_string(c.logon) + "\nsddl=" + Hex(c.sddl)
@@ -469,13 +451,8 @@ std::string Serialize(const Copy& c) {
 }
 
 bool Parse(const std::string& text, Copy& c) {
-    std::map<std::string, std::string> kv;
-    for (size_t i = 0; i < text.size();) {
-        size_t n = text.find('\n', i), q = text.find('=', i);
-        if (n == std::string::npos || q == std::string::npos || q > n) return false;
-        kv[text.substr(i, q - i)] = text.substr(q + 1, n - q - 1);
-        i = n + 1;
-    }
+    Copies::Fields kv;
+    if (!Copies::ReadFields(text, kv)) return false;
     std::vector<BYTE> name, cmd, when, sddl;
     if (kv["leafcore-startup"] != "1" || kv["end"] != "1" || !Unhex(kv["name"], name) || !Unhex(kv["command"], cmd) || !Unhex(kv["when"], when)
         || !Unhex(kv["sddl"], sddl) || !Unhex(kv["data"], c.data) || c.data.empty()) return false;
@@ -494,67 +471,21 @@ bool Parse(const std::string& text, Copy& c) {
     return c.type == REG_SZ || c.type == REG_EXPAND_SZ;
 }
 
-std::wstring CopyDir() { std::wstring d = Settings::Dir(); return d.empty() ? d : d + L"\\inicio"; }
-
-bool ReadAll(HANDLE h, std::vector<BYTE>& out) {
-    LARGE_INTEGER sz{};
-    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0 || sz.QuadPart > (8 << 20)) return false;
-    out.resize((size_t)sz.QuadPart); DWORD n = 0;
-    return ReadFile(h, out.data(), (DWORD)out.size(), &n, nullptr) && n == out.size();
-}
-
-// A copy that is put back with administrator rights must have been written with them: the folder is
-// the user's, and any program of theirs could leave a file there.
-bool AdminOnly(HANDLE h) {
-    PSID owner = nullptr; PACL acl = nullptr; PSECURITY_DESCRIPTOR sd = nullptr;
-    if (GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl, nullptr, &sd) != ERROR_SUCCESS) return false;
-    auto admin = [](PSID s) { return IsWellKnownSid(s, WinBuiltinAdministratorsSid) || IsWellKnownSid(s, WinLocalSystemSid); };
-    bool ok = owner && acl && admin(owner);
-    for (DWORD i = 0; ok && i < acl->AceCount; ++i) {
-        ACCESS_ALLOWED_ACE* a = nullptr;
-        if (!GetAce(acl, i, (void**)&a)) ok = false;
-        else if (a->Header.AceType == ACCESS_ALLOWED_ACE_TYPE) ok = admin(&a->SidStart) || !(a->Mask & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL));
-        else if (a->Header.AceType != ACCESS_DENIED_ACE_TYPE) ok = false;
-    }
-    LocalFree(sd);
-    return ok;
-}
+const wchar_t kCopies[] = L"inicio", kExt[] = L".lcstart";
 
 DWORD LoadCopy(const std::wstring& file, Copy& c) {
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | READ_CONTROL, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError();
-    std::vector<BYTE> b;
-    DWORD r = ReadAll(h, b) && Parse(std::string((const char*)b.data(), b.size()), c) ? 0 : ERROR_FILE_CORRUPT;
-    if (!r && c.e.needsAdmin && Sys::IsElevated() && !AdminOnly(h)) r = ERROR_INVALID_OWNER;
-    CloseHandle(h);
-    return r;
+    std::string text; bool trusted = false;
+    if (DWORD r = Copies::Load(file, text, trusted)) return r;
+    if (!Parse(text, c)) return ERROR_FILE_CORRUPT;
+    return c.e.needsAdmin && Sys::IsElevated() && !trusted ? ERROR_INVALID_OWNER : 0;
 }
 
 DWORD SaveCopy(const Copy& c, std::wstring& file) {
-    std::wstring dir = CopyDir();
-    if (dir.empty()) return ERROR_PATH_NOT_FOUND;
-    if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return GetLastError();
-    SECURITY_ATTRIBUTES sa{ sizeof(sa) }; PSECURITY_DESCRIPTOR sd = nullptr;
-    if (c.e.needsAdmin && Sys::IsElevated()) {
-        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;AU)", SDDL_REVISION_1, &sd, nullptr)) return GetLastError();
-        sa.lpSecurityDescriptor = sd;
-    }
-    SYSTEMTIME t; GetLocalTime(&t);
-    HANDLE h = INVALID_HANDLE_VALUE; DWORD err = 0;
-    for (int i = 0; i < 100; ++i) {
-        wchar_t n[64]; swprintf_s(n, L"\\%04d%02d%02d-%02d%02d%02d-%02d.lcstart", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, i);
-        file = dir + n;
-        h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, sd ? &sa : nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-        err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
-        if (err != ERROR_FILE_EXISTS) break;
-    }
-    if (sd) LocalFree(sd);
-    if (err) return err;
-    const std::string s = Serialize(c); DWORD n = 0;
-    if (!WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr) || n != s.size() || !FlushFileBuffers(h)) { err = GetLastError(); if (!err) err = ERROR_WRITE_FAULT; }
-    CloseHandle(h);
+    const std::string s = Serialize(c);
+    if (DWORD r = Copies::Save(kCopies, kExt, s, c.e.needsAdmin, file)) return r;
     Copy back;   // it has to be readable, and say the same
-    if (!err && (err = LoadCopy(file, back)) == 0 && Serialize(back) != s) err = ERROR_CRC;
+    DWORD err = LoadCopy(file, back);
+    if (!err && Serialize(back) != s) err = ERROR_CRC;
     if (err) DeleteFileW(file.c_str());
     return err;
 }
@@ -728,31 +659,71 @@ Located Locate(const std::wstring& command, bool shared) {
     return r;
 }
 
+Presence Probe(const std::wstring& path, bool folder) { return ProbeFile(path, folder); }
+
+bool NoCommand(const std::wstring& command) {
+    const std::wstring c = Trimmed(command);
+    if (c.empty()) return true;
+    // Digits, or an identifier like a GUID. A word is left alone: it may be a program that is not in this PATH.
+    if (c.find_first_not_of(L"0123456789abcdefABCDEF-{}") != std::wstring::npos || c.find_first_of(L"0123456789") == std::wstring::npos) return false;
+    for (auto* x : { L".exe", L".com", L".bat", L".cmd", L".lnk", L".pif" }) if (!FindByName(c, x).empty()) return false;
+    return true;
+}
+
 std::wstring ResolveTarget(const std::wstring& command) { return Locate(command).target; }
+
+namespace {
+Located Look(const Entry& e) {   // only a Run value can hold something that is not a command
+    HKEY root; std::wstring key; REGSAM view = 0; Located l;
+    if (!RunSlot(e.src, root, key, view) || !NoCommand(e.command)) return Locate(e.command, Shared(e));
+    l.state = Presence::NoProgram;
+    return l;
+}
+}
 
 const wchar_t* PathHint(const std::wstring& target, bool signedOk) { return WhyText(PathWhy(target, signedOk), true); }
 
 void Flag(std::vector<Entry>& list) {
     std::map<std::wstring, int> same;
     for (auto& e : list) if (e.exists && e.enabled) ++same[Lower(e.target)];
-    const std::wstring marks = Settings::Get(kReviewed);
     for (auto& e : list) {
         // A dead entry is one also when it is off; the other warnings are about what does start.
-        e.why = e.presence == Presence::Missing ? Why::Missing : !e.enabled ? Why::None : e.presence == Presence::Unknown ? Why::Unknown : PathWhy(e.target, e.signedOk);
+        e.why = e.presence == Presence::Missing ? Why::Missing : e.presence == Presence::NoProgram ? Why::NoProgram : !e.enabled ? Why::None : e.presence == Presence::Unknown ? Why::Unknown : PathWhy(e.target, e.signedOk);
         if (e.why == Why::None && e.enabled && e.src != Source::Task && same[Lower(e.target)] > 1) e.why = Why::Duplicate;
         e.suspicious = WhyText(e.why, !e.target.empty());
-        e.removable = e.why == Why::Missing && e.restorable && !WindowsTask(e);
-        e.reviewed = e.why != Why::None && marks.find(Mark(e)) != std::wstring::npos;
-        e.security = Has(Lower(e.name + L"\n" + e.command + L"\n" + e.publisher), { L"bitdefender", L"kaspersky", L"\\eset", L"eset ", L"avast", L"\\avg", L"avg ", L"norton",
-            L"mcafee", L"malwarebytes", L"sophos", L"trend micro", L"defender", L"securityhealth", L"antivirus", L"crowdstrike", L"sentinelone", L"avira", L"f-secure", L"panda security" });
+        e.removable = Dead(e.why) && e.restorable && !WindowsTask(e);
+        e.reviewed = e.why != Why::None && Copies::Marked(kReviewed, Seen(e));
+        e.security = Copies::Security(e.name + L"\n" + e.command + L"\n" + e.publisher);
     }
 }
 
+int Options(const Entry& e) {
+    if (e.why == Why::None) return 0;
+    if (e.removable) return TakeOut;
+    return MarkReviewed | (e.enabled && !e.readOnly ? TurnOff : 0) | (e.exists ? OpenFolder : 0) | (e.why == Why::Unknown ? CheckAgain : 0);
+}
+
+static bool FromStore(const Entry& e) { return Lower(e.command).find(L"\\windowsapps\\") != std::wstring::npos; }
+// i18n-table
+const wchar_t* Help(const Entry& e) {
+    switch (e.why) {
+    case Why::Missing:
+        if (!e.removable) return L"Windows no lo encuentra. Leaf Core no elimina esta entrada porque es de Windows o porque no podría restaurarla completa. Puedes desactivarla.";
+        if (FromStore(e)) return L"Apunta a una versión anterior de una aplicación de Microsoft Store que ya se actualizó, así que no abre nada. Elimina la entrada y, si quieres que se inicie con Windows, vuelve a activarlo en los ajustes de la propia aplicación.";
+        return L"Windows intenta abrirlo en cada inicio y no lo encuentra. Puedes eliminar la entrada: solo se borra este registro del inicio, y Leaf Core guarda antes una copia para restaurarlo.";
+    case Why::NoProgram: return e.removable ? L"En lugar de un programa guarda un número o un identificador, así que no puede abrir nada. Suele dejarlo ahí otro programa por error. Puedes eliminar la entrada: Leaf Core guarda antes una copia para restaurarla."
+                                            : L"En lugar de un programa guarda un número o un identificador. Leaf Core no la elimina porque no podría restaurarla completa.";
+    case Why::Unknown: return L"Está en una unidad de red, extraíble o desconectada, Windows impide leerlo o el comando no deja claro qué archivo abre. Puede que funcione bien, así que Leaf Core no ofrece eliminarlo.";
+    case Why::Temp: return L"Los programas instalados no suelen iniciarse desde ahí. No significa que sea dañino: abre su ubicación y, si no lo reconoces, desactívalo.";
+    case Why::Unsigned: return L"Muchos programas legítimos no están firmados. Si lo reconoces, márcalo como revisado. Si no, abre su ubicación y desactívalo.";
+    case Why::Duplicate: return L"Con una entrada basta: desactiva la que sobre. Si las dos hacen falta, márcala como revisada.";
+    default: return nullptr;
+    }
+}
+// end-table
+
 bool SetReviewed(Entry& e, bool on) {
-    std::wstring v = Settings::Get(kReviewed), m = Mark(e);
-    if (size_t k = v.find(m); k != std::wstring::npos) v.erase(k, m.size());
-    if (on) v += m;
-    if (!Settings::Set(kReviewed, v)) return false;
+    if (!Copies::SetMarked(kReviewed, Seen(e), on)) return false;
     e.reviewed = on;
     return true;
 }
@@ -777,10 +748,8 @@ Removal Remove(const Entry& e) {
     if (DWORD err = ReadNow(e, c)) return stop(err == ERROR_NOT_SUPPORTED ? Removal::NotAllowed : Removal::Changed, err);
     if (c.e.command != e.command) return stop(Removal::Changed, 0);
     if (!c.e.restorable || WindowsTask(e)) return stop(Removal::NotAllowed, 0);
-    if (Locate(c.e.command, Shared(e)).state != Presence::Missing) return stop(Removal::Found, 0);
-    SYSTEMTIME t; GetLocalTime(&t);
-    wchar_t w[32]; swprintf_s(w, L"%04d-%02d-%02d %02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
-    c.when = w;
+    if (Presence p = Look(c.e).state; p != Presence::Missing && p != Presence::NoProgram) return stop(Removal::Found, 0);
+    c.when = Copies::Now();
     if (DWORD err = SaveCopy(c, r.file)) { r.file.clear(); return stop(Removal::Backup, err); }
 
     HKEY root; std::wstring key; REGSAM view = 0; DWORD err = 0;
@@ -803,16 +772,7 @@ Removal Remove(const Entry& e) {
 
 std::vector<Saved> ListSaved() {
     std::vector<Saved> out;
-    std::wstring dir = CopyDir();
-    WIN32_FIND_DATAW f;
-    HANDLE h = dir.empty() ? INVALID_HANDLE_VALUE : FindFirstFileW((dir + L"\\*.lcstart").c_str(), &f);
-    if (h == INVALID_HANDLE_VALUE) return out;
-    do {
-        Copy c; std::wstring p = dir + L"\\" + f.cFileName;
-        if (LoadCopy(p, c) == 0) out.push_back({ p, c.when, c.e });
-    } while (FindNextFileW(h, &f));
-    FindClose(h);
-    std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.file > b.file; });
+    for (auto& p : Copies::List(kCopies, kExt)) { Copy c; if (LoadCopy(p, c) == 0) out.push_back({ p, c.when, c.e }); }
     return out;
 }
 
@@ -846,7 +806,7 @@ std::vector<Entry> List() {
             HKEY root; std::wstring key;
             if (ApprovedSlot(e, root, key)) e.enabled = ApprovedEnabled(ReadBinary(root, key, e.name));
         }
-        if (e.target.empty()) { Located l = Locate(e.command, Shared(e)); e.target = l.target; e.presence = l.state; }
+        if (e.target.empty()) { Located l = Look(e); e.target = l.target; e.presence = l.state; }
         e.exists = e.presence == Presence::Present;
         if (e.exists) {
             std::wstring signer;

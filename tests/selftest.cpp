@@ -5,6 +5,7 @@
 #include "../src/modules/CleanerEngine.h"
 #include "../src/modules/UpdaterEngine.h"
 #include "../src/modules/AppsEngine.h"
+#include "../src/modules/AdviceEngine.h"
 #include "../src/modules/StartupEngine.h"
 #include "../src/modules/SystemEngine.h"
 #include "../src/modules/CpuTempEngine.h"
@@ -23,6 +24,9 @@
 #include <cstdio>
 #include <set>
 #include <tlhelp32.h>
+#include <msi.h>
+#include <sddl.h>
+#include <shellapi.h>
 #include <winrt/Windows.Foundation.h>
 
 static int g_fail = 0;
@@ -247,13 +251,13 @@ static void TestAppsHelpers(const std::wstring& box) {
     }
     CHECK(Apps::FolderSize(d, b) && b == 2000);
     Apps::InstalledApp a; a.name = L"Foo 1.0"; a.publisher = L"X"; a.version = L"1.0"; a.uninstall = d + L"\\missing-uninstall.exe";
-    CHECK(Apps::ReviewReason(a, { a }) != nullptr);              // uninstaller gone: worth a look
+    CHECK(Apps::Inspect(a, { a }).text != nullptr);              // uninstaller gone: worth a look
     a.uninstall = d + L"\\a.bin";
     Apps::InstalledApp a2 = a; a2.name = L"Foo 2.0"; a2.version = L"2.0";
-    CHECK(Apps::ReviewReason(a, { a }) == nullptr);
-    CHECK(Apps::ReviewReason(a, { a, a2 }) != nullptr);          // two versions of the same app
+    CHECK(Apps::Inspect(a, { a }).text == nullptr);
+    CHECK(Apps::Inspect(a, { a, a2 }).text != nullptr);          // two versions of the same app
     a.essential = true;
-    CHECK(Apps::ReviewReason(a, { a, a2 }) == nullptr);          // Windows components never flagged
+    CHECK(Apps::Inspect(a, { a, a2 }).text == nullptr);          // Windows components never flagged
     auto store = Apps::ListStoreApps();
     CHECK(!store.empty());
     bool frameworks = false; for (auto& s : store) if (!s.store || s.name.empty()) frameworks = true;
@@ -340,6 +344,212 @@ static void TestStartup() {
 
 // "Para revisar": when a program is really gone, and taking a dead entry out and back. Everything runs
 // on HKCU\\Software\\LeafCoreTest-<pid> and folders of the sandbox; one task without triggers is created and deleted.
+// "Para revisar" in Aplicaciones, on made-up lists under HKCU\Software\LeafCoreTest-<pid> and folders of
+// the sandbox. What goes to the Recycle Bin is taken out of it again, that item alone.
+static std::wstring Lower(std::wstring s) { for (auto& c : s) c = (wchar_t)towlower(c); return s; }
+static void TestAppsFix(const std::wstring& box) {
+    wprintf(L"[apps: para revisar]\n");
+    using namespace Apps;
+    wchar_t lb[MAX_PATH]; GetLongPathNameW(box.c_str(), lb, MAX_PATH);
+    const std::wstring dir = std::wstring(lb) + L"\\apli caciones", root = L"Software\\LeafCoreTest-" + std::to_wstring(GetCurrentProcessId()) + L"-u", q = L"\"";
+    CreateDirectoryW(dir.c_str(), nullptr); WriteFile(dir + L"\\there.exe", 1);
+    Updater::SetTestRoot(root);
+    CHECK(Updater::ListInstalled().empty());   // from here on, nothing real is listed
+    auto set = [&](const std::wstring& key, const wchar_t* name, DWORD type, const void* d, DWORD n) { return RegSetKeyValueW(HKEY_CURRENT_USER, (root + L"\\" + key).c_str(), name, type, d, n) == 0; };
+    auto str = [&](const std::wstring& key, const wchar_t* name, const std::wstring& v, DWORD type = REG_SZ) { return set(key, name, type, v.c_str(), (DWORD)(v.size() + 1) * 2); };
+    auto drop = [&](const std::wstring& key) { return RegDeleteTreeW(HKEY_CURRENT_USER, (root + L"\\" + key).c_str()) == 0; };
+    auto add = [&](const std::wstring& key, const std::wstring& name, const std::wstring& un, const std::wstring& loc = L"", const std::wstring& ver = L"1.0", const std::wstring& pub = L"Leaf") {
+        bool ok = str(key, L"DisplayName", name) && str(key, L"DisplayVersion", ver) && str(key, L"Publisher", pub);
+        if (!un.empty()) ok &= str(key, L"UninstallString", un);
+        if (!loc.empty()) ok &= str(key, L"InstallLocation", loc);
+        return ok;
+    };
+    auto app = [&](const std::wstring& name) { for (auto& a : Updater::ListInstalled()) if (a.name == name) return a; return InstalledApp(); };
+    auto look = [&](const std::wstring& name) { auto all = Updater::ListInstalled(); for (auto& a : all) if (a.name == name) return Inspect(a, all); return Review(); };
+    auto dump = [&] { std::wstring s; Sys::Run(L"reg.exe", L"query \"HKCU\\" + root + L"\" /s", [&](auto& l, bool) { s += l + L"\n"; }); return s; };
+    const std::wstring gone = dir + L"\\Old\\unins000.exe";
+
+    // Only a certain "it is not there" offers taking the entry out.
+    struct Case { const wchar_t* name; std::wstring key, un, loc; Why why; bool out; };
+    const Case cases[] = {
+        { L"Gone quoted", L"HKLM32\\a1", q + gone + q, dir + L"\\Old\\", Why::NoUninstaller, true }, { L"Gone unquoted", L"HKLM64\\a2", gone + L" /x", L"", Why::NoUninstaller, true },
+        { L"Gone variable", L"HKCU\\a3", L"\"%SystemDrive%\\LeafCoreNope\\u.exe\" -y", L"", Why::NoUninstaller, true }, { L"Alive", L"HKLM64\\a4", q + dir + L"\\there.exe\" /u", dir, Why::None, false },
+        { L"Alive spaces", L"HKLM64\\a5", dir + L"\\there.exe /u", L"", Why::None, false }, { L"Network", L"HKLM64\\a6", L"\\\\localhost\\leafcore-no-such-share\\u.exe", L"", Why::Unknown, false },
+        { L"Other user", L"HKLM64\\a7", L"%APPDATA%\\LeafCoreNope\\u.exe", L"", Why::Unknown, false }, { L"Msi", L"HKLM64\\a8", L"MsiExec.exe /X{00000000-1111-2222-3333-444444444444}", L"", Why::None, false },
+        { L"Rundll", L"HKLM64\\a9", L"rundll32.exe \"" + dir + L"\\gone.dll\",Un", L"", Why::NoUninstaller, true }, { L"Folder gone", L"HKLM64\\b1", q + dir + L"\\there.exe\"", dir + L"\\Old", Why::NoFolder, false },
+        { L"Only the entry", L"HKCU\\b2", L"", dir + L"\\Old", Why::NoFolder, true }, { L"Nothing registered", L"HKCU\\b3", L"", L"", Why::None, false },
+        { L"Leaf driver", L"HKLM64\\b4", gone, L"", Why::NoUninstaller, false }, { L"Booking.com", L"HKCU\\b5", q + dir + L"\\there.exe\"", L"", Why::Promo, false } };
+    for (auto& c : cases) if (!add(c.key, c.name, c.un, c.loc)) CHECK(!"could not write a test entry");
+    for (auto& c : cases) {
+        Review r = look(c.name); InstalledApp a = app(c.name);
+        const bool ok = a.name == c.name && r.why == c.why && r.removable == c.out && (r.text != nullptr) == (c.why != Why::None) && ((Options(a, r) & TakeOut) != 0) == c.out;
+        wprintf(L"  %s   %s\n", ok ? L"ok" : L"FAIL", c.name); if (!ok) { ++g_fail; wprintf(L"       why %d removable %d\n", (int)r.why, r.removable); }
+        if (!c.out) CHECK(Remove(a, r.stamp).step != Removal::Done && app(c.name).name == c.name);   // checked again, whatever the caller says
+    }
+    CHECK(Inspect(app(L"Alive"), { app(L"Alive") }, true).why == Why::Unknown);   // it could not be opened a moment ago
+    for (int w = 1; w < (int)Why::Count; ++w)   // a reason without a text, an explanation or something to do is not finished
+        for (int k = 0; k < 16; ++k) {
+            InstalledApp a; if (k & 1) a.uninstall = L"x"; Review r; r.why = (Why)w; r.removable = k & 2; r.driver = k & 4; if (k & 8) r.other = L"y";
+            if (!Options(a, r) || !Help(r.why, r)) { wprintf(L"  reason %d has no solution\n", w); CHECK(!"apps reason without a solution"); }
+        }
+    // Hidden ones, updates and Windows' own never come up.
+    const DWORD yes = 1;
+    CHECK(add(L"HKLM64\\h1", L"Hidden", gone) && set(L"HKLM64\\h1", L"SystemComponent", REG_DWORD, &yes, 4) && add(L"HKLM64\\h2", L"Patch", gone) && str(L"HKLM64\\h2", L"ReleaseType", L"Security Update")
+        && add(L"HKLM64\\h3", L"Microsoft Edge", gone, L"", L"1", L"Microsoft Corporation"));
+    CHECK(app(L"Hidden").name.empty() && app(L"Patch").name.empty() && look(L"Microsoft Edge").why == Why::None && Remove(app(L"Microsoft Edge"), "").step == Removal::NotAllowed);
+    CHECK(Updater::ListInstalled(true).size() == Updater::ListInstalled().size() + 2);
+    {   InstalledApp h; for (auto& a : Updater::ListInstalled(true)) if (a.name == L"Hidden") h = a;
+        CHECK(h.name == L"Hidden" && Remove(h, "").step == Removal::Changed); }
+    for (auto* k : { L"HKLM64\\h1", L"HKLM64\\h2", L"HKLM64\\h3" }) drop(k);
+
+    // Another uninstaller of the same app, only when it is certain.
+    CreateDirectoryW((dir + L"\\Inno").c_str(), nullptr); WriteFile(dir + L"\\Inno\\unins000.exe", 1);
+    CHECK(add(L"HKCU\\o1", L"Inno app", gone, dir + L"\\Inno") && look(L"Inno app").other.empty());   // without its data file it cannot work
+    WriteFile(dir + L"\\Inno\\unins000.dat", 1);
+    Review inno = look(L"Inno app");
+    CHECK(inno.other == q + dir + L"\\Inno\\unins000.exe\"" && !inno.removable && (Options(app(L"Inno app"), inno) & UseOther));
+    CHECK(add(L"HKCU\\o2", L"Neighbour", q + dir + L"\\there.exe\"", dir + L"\\Inno") && look(L"Inno app").other.empty()); drop(L"HKCU\\o2");   // it could be the other one's
+    CHECK(str(L"HKCU\\o1", L"QuietUninstallString", q + dir + L"\\there.exe\" /S") && look(L"Inno app").other == q + dir + L"\\there.exe\" /S");
+    CHECK(str(L"HKCU\\o1", L"QuietUninstallString", gone + L" /S") && look(L"Inno app").other == q + dir + L"\\Inno\\unins000.exe\"");
+    wchar_t code[39] = L""; for (DWORD i = 0; MsiEnumProductsW(i, code) == ERROR_SUCCESS; ++i) if (MsiQueryProductStateW(code) == INSTALLSTATE_DEFAULT) break;
+    if (code[0]) { CHECK(add(L"HKLM64\\" + std::wstring(code), L"Msi app", gone) && look(L"Msi app").other == L"MsiExec.exe /X" + std::wstring(code)); drop(L"HKLM64\\" + std::wstring(code)); }
+    else wprintf(L"  (Windows Installer: no product to ask about)\n");
+    drop(L"HKCU\\o1");
+
+    // Two versions.
+    const std::wstring two = q + dir + L"\\there.exe\"";
+    CHECK(add(L"HKLM64\\v1", L"Tool 1.0", two, dir + L"\\A") && add(L"HKLM32\\v2", L"Tool 2.0", two + L" /2", dir + L"\\B", L"2.0"));
+    CreateDirectoryW((dir + L"\\A").c_str(), nullptr); CreateDirectoryW((dir + L"\\B").c_str(), nullptr);
+    Review v = look(L"Tool 1.0");
+    CHECK(v.why == Why::OtherVersion && v.versions.size() == 1 && v.versions[0].version == L"2.0" && !v.shared && !v.leftover && !v.removable && look(L"Tool 2.0").why == Why::OtherVersion);
+    CHECK(str(L"HKLM32\\v2", L"InstallLocation", dir + L"\\A") && look(L"Tool 1.0").shared && !look(L"Tool 1.0").removable);   // same folder, two uninstallers: not certain
+    CHECK(str(L"HKLM32\\v2", L"UninstallString", two) && look(L"Tool 1.0").leftover && look(L"Tool 1.0").removable && !look(L"Tool 2.0").removable);
+    CHECK(str(L"HKLM64\\v1", L"InstallDate", L"20260202") && str(L"HKLM32\\v2", L"InstallDate", L"20260101") && !look(L"Tool 1.0").removable);   // the old one was put on top later
+    drop(L"HKLM64\\v1"); drop(L"HKLM32\\v2");
+    CHECK(add(L"HKLM64\\v1", L"Tool 1.0 (x64)", two) && add(L"HKLM32\\v2", L"Tool 2.0 (x86)", two + L" /2", L"", L"2.0") && look(L"Tool 1.0 (x64)").why == Why::None);   // meant to live together
+    drop(L"HKLM64\\v1"); drop(L"HKLM32\\v2");
+    {   InstalledApp a, s; a.name = L"WinRAR 7.30 (x64)"; a.version = L"7.30.0"; a.publisher = s.publisher = L"win.rar GmbH"; s.name = L"WinRAR"; s.version = L"1.0.0.3"; s.store = true;
+        CHECK(Inspect(a, { a, s }).why == Why::None && Inspect(s, { a, s }).why == Why::None); }   // its own context-menu package, not another version
+
+    // ---- Taking out and putting back, with every type of value and keys inside ----
+    const BYTE raw[5] = { 0, 1, 2, 255, 0 }; const uint64_t big = 0x1122334455667788; const wchar_t multi[] = L"one\0two\0";
+    for (std::wstring k : { L"HKLM32\\a1", L"HKLM64\\a2", L"HKCU\\a3" }) {
+        CHECK(set(k, L"", REG_SZ, L"def", 8) && set(k, L"bin", REG_BINARY, raw, 5) && set(k, L"none", REG_NONE, raw, 3) && set(k, L"empty", REG_BINARY, nullptr, 0) && set(k, L"dw", REG_DWORD, &yes, 4) && set(k, L"be", REG_DWORD_BIG_ENDIAN, raw, 4)
+            && set(k, L"qw", REG_QWORD, &big, 8) && set(k, L"multi", REG_MULTI_SZ, multi, sizeof(multi)) && set(k, L"odd", REG_SZ, L"no end", 12) && set(k, L"weird", 0x1234, raw, 5) && str(k, L"exp", L"%TEMP%\\x", REG_EXPAND_SZ)
+            && str(k + L"\\Inside\\Deep", L"v|=\n\x00F1", L"\x65E5\x672C") && set(k + L"\\Inside", L"", REG_DWORD, &yes, 4));
+    }
+    const std::wstring before = dump();
+    for (auto* n : { L"Gone quoted", L"Gone unquoted", L"Gone variable", L"Only the entry" }) {
+        InstalledApp a = app(n); Review r = look(n); const size_t count = Updater::ListInstalled().size();
+        Removal m = Remove(a, r.stamp);
+        CHECK(m.step == Removal::Done && Exists(m.file) && !Updater::StillInstalled(a) && Updater::ListInstalled().size() == count - 1);
+        auto saved = ListSaved();
+        CHECK(saved.size() == 1 && saved[0].a.name == n && saved[0].a.Key() == a.Key() && !saved[0].when.empty());
+        CHECK(Restore(m.file) == 0 && dump() == before && !Exists(m.file) && ListSaved().empty());
+    }
+    InstalledApp a = app(L"Gone quoted"); Review r = look(L"Gone quoted");
+    {   // Changed since it was shown, or replaced by something new.
+        CHECK(str(L"HKLM32\\a1", L"Comments", L"new") && Remove(a, r.stamp).step == Removal::Changed && Updater::StillInstalled(a));
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, (root + L"\\HKLM32\\a1").c_str(), L"Comments");
+        CHECK(Remove(a, "").step == Removal::Changed && dump() == before);
+        CreateDirectoryW((dir + L"\\Old").c_str(), nullptr); WriteFile(gone, 1);
+        CHECK(Remove(a, r.stamp).step == Removal::Found && dump() == before);   // the uninstaller came back
+        DeleteFileW(gone.c_str()); RemoveDirectoryW((dir + L"\\Old").c_str());
+        Removal m = Remove(a, r.stamp);
+        CHECK(m.step == Removal::Done && add(L"HKLM32\\a1", L"Reinstalled", two) && Restore(m.file) == ERROR_ALREADY_EXISTS && Exists(m.file) && app(L"Reinstalled").uninstall == two);
+        CHECK(drop(L"HKLM32\\a1") && Restore(m.file) == 0 && dump() == before);
+    }
+    {   // No copy, no removal.
+        Settings::OverrideDir(box + L"\\cfg-blocked2"); Settings::Dir(); WriteFile(box + L"\\cfg-blocked2\\aplicaciones", 1);
+        Removal m = Remove(a, r.stamp);
+        CHECK(m.step == Removal::Backup && m.err != 0 && m.file.empty() && dump() == before);
+        Settings::OverrideDir(box + L"\\cfg");
+    }
+    {   // A damaged copy, and one for all users that no administrator's Leaf Core wrote.
+        Removal m = Remove(a, r.stamp);
+        const std::wstring bad = box + L"\\cfg\\aplicaciones\\bad.lcapp", without = dump();
+        auto forge = [&](const std::string& s) { HANDLE h = CreateFileW(bad.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n; ::WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr); CloseHandle(h); return Restore(bad); };
+        const std::string body = "\nsubkey=4500\nkeys=1\nk0=\nk0.n=1\nk0.0=1:4100:41000000\nwhen=\nend=1\n", up = "\nsubkey=2e002e005c004500\nkeys=1\nk0=\nk0.n=0\nwhen=\nend=1\n";
+        CHECK(forge("x") == ERROR_FILE_CORRUPT && forge("leafcore-app=1\nhive=user\nsubkey=4500\nkeys=1\n") == ERROR_FILE_CORRUPT && forge("leafcore-app=1\nhive=user" + up) == ERROR_FILE_CORRUPT);
+        CHECK((!Sys::IsElevated() || forge("leafcore-app=1\nhive=machine64" + body) == ERROR_INVALID_OWNER) && dump() == without);
+        CHECK(forge("leafcore-app=1\nhive=user" + body) == 0 && drop(L"HKCU\\E"));   // the same one, well made, for this user
+        DeleteFileW(bad.c_str());
+        CHECK(Restore(m.file) == 0 && dump() == before);
+    }
+    {   // Windows does not let it be deleted (as without administrator rights): it stays whole and no copy is left behind.
+        HKEY k; PSECURITY_DESCRIPTOR sd = nullptr, old = nullptr; DWORD n = 0;
+        CHECK(RegOpenKeyExW(HKEY_CURRENT_USER, (root + L"\\HKLM32\\a1").c_str(), 0, READ_CONTROL | WRITE_DAC, &k) == 0);
+        RegGetKeySecurity(k, DACL_SECURITY_INFORMATION, nullptr, &n); std::vector<BYTE> sb(n); old = sb.data(); RegGetKeySecurity(k, DACL_SECURITY_INFORMATION, old, &n);
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;CI;KR;;;WD)(A;CI;RCWD;;;WD)", SDDL_REVISION_1, &sd, nullptr);
+        CHECK(RegSetKeySecurity(k, DACL_SECURITY_INFORMATION, sd) == 0);
+        Removal m = Remove(a, r.stamp);
+        CHECK(m.step == Removal::Delete && m.err == ERROR_ACCESS_DENIED && m.file.empty() && ListSaved().empty());
+        CHECK(RegSetKeySecurity(k, DACL_SECURITY_INFORMATION, old) == 0 && dump() == before);
+        LocalFree(sd); RegCloseKey(k);
+    }
+    {   // "Revisada": tied to the entry and what was said about it.
+        Review x = look(L"Network"); InstalledApp na = app(L"Network");
+        CHECK(Blocks(x) && SetReviewed(na, x, true) && !Blocks(look(L"Network")) && Blocks(look(L"Other user")));
+        CHECK(str(L"HKLM64\\a6", L"DisplayVersion", L"2.0") && Blocks(look(L"Network")) && str(L"HKLM64\\a6", L"DisplayVersion", L"1.0") && !Blocks(look(L"Network")));
+        CHECK(SetReviewed(na, x, false) && Blocks(look(L"Network")) && Settings::Get(L"appsReviewed").empty());
+    }
+
+    // ---- The folder ----
+    wchar_t pf[MAX_PATH], up[MAX_PATH], pd[MAX_PATH]; GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH); GetEnvironmentVariableW(L"USERPROFILE", up, MAX_PATH); GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
+    const std::wstring win = Sys::WindowsDir(), U = up;
+    for (const std::wstring& p : { std::wstring(L"C:\\"), std::wstring(L"D:"), win, win + L"\\System32", win + L"\\Temp\\App", std::wstring(pf), std::wstring(pf) + L"\\", std::wstring(pd), U, U + L"\\Documents", U + L"\\Anything", U + L"\\AppData",
+             U + L"\\AppData\\Local", U + L"\\AppData\\Roaming", U + L"\\AppData\\Local\\Programs", U + L"\\..\\Public\\Documents\\X", std::wstring(L"C:\\Users"), std::wstring(L"C:\\Users\\Someone Else\\AppData\\Local\\App"), Sys::KnownFolder(FOLDERID_Desktop),
+             Sys::KnownFolder(FOLDERID_Downloads), std::wstring(L"D:\\Steam\\steamapps\\common"), std::wstring(L"D:\\SteamLibrary"), std::wstring(L"D:\\Games"), std::wstring(L"E:\\Epic Games"), std::wstring(pf) + L"\\WindowsApps\\X_1", std::wstring(L"\\\\server\\share\\app"),
+             std::wstring(L"relative\\app"), std::wstring(L""), Settings::Dir() })
+        if (!ProtectedFolder(p)) { wprintf(L"  not protected: %s\n", p.c_str()); CHECK(!"ProtectedFolder"); }
+    CHECK(!ProtectedFolder(std::wstring(pf) + L"\\LeafNope") && !ProtectedFolder(L"D:\\Games\\Some Game") && !ProtectedFolder(L"D:\\Steam\\steamapps\\common\\Some Game") && !ProtectedFolder(U + L"\\AppData\\Local\\Programs\\LeafNope"));
+    CHECK(FitsInBin(10, 5, 15) && !FitsInBin(11, 5, 15) && !FitsInBin(0, 16, 15) && !FitsInBin(~0ull, 1, 100));
+    const std::wstring lib = std::wstring(lb) + L"\\my library", game = lib + L"\\Game One", other = lib + L"\\Keep";
+    auto folder = [&](const std::wstring& loc) { InstalledApp x = app(L"Gone quoted"); x.location = loc; return CheckFolder(x); };
+    auto make = [&] { for (auto& d : { lib, game, game + L"\\saves", other }) CreateDirectoryW(d.c_str(), nullptr); WriteFile(game + L"\\game.exe", 3000); WriteFile(game + L"\\saves\\one.sav", 500); WriteFile(other + L"\\k.txt", 1); };
+    make();
+    CHECK(folder(game).state == FolderState::Ok && folder(game).bytes == 3500 && folder(game + L"\\").state == FolderState::Ok);
+    CHECK(folder(L"").state == FolderState::None && folder(dir + L"\\Old").state == FolderState::None && folder(game + L"\\game.exe").state != FolderState::Ok && folder(L"\\\\localhost\\leafcore-no-such-share\\x").state == FolderState::Unknown);
+    CHECK(folder(U).state == FolderState::Protected && folder(L"C:\\").state != FolderState::Ok && folder(game + L"\\..\\..\\..").state == FolderState::Protected);
+    CHECK(folder(dir).state == FolderState::Shared);   // others uninstall from it
+    CHECK(add(L"HKLM64\\s1", L"Add-on", two, game + L"\\addon") && folder(game).state == FolderState::Shared && folder(game).who == L"Add-on");
+    CHECK(str(L"HKLM64\\s1", L"InstallLocation", lib) && folder(game).state == FolderState::Shared && str(L"HKLM64\\s1", L"InstallLocation", L"D:\\") && folder(game).state == FolderState::Ok);
+    CHECK(set(L"HKLM64\\s1", L"SystemComponent", REG_DWORD, &yes, 4) && str(L"HKLM64\\s1", L"InstallLocation", game) && folder(game).state == FolderState::Shared); drop(L"HKLM64\\s1");   // hidden ones count too
+    Sys::Run(L"cmd.exe", L"/c mklink /J \"" + lib + L"\\Link\" \"" + game + q, [](auto&, bool) {});
+    CHECK(folder(lib + L"\\Link").state == FolderState::Link && folder(lib + L"\\Link\\saves").state == FolderState::Link);
+    Sys::Run(L"cmd.exe", L"/c mklink /J \"" + game + L"\\saves\\in\" \"" + other + q, [](auto&, bool) {});
+    CHECK(folder(game).state == FolderState::Link && RemoveDirectoryW((game + L"\\saves\\in").c_str()) && folder(game).state == FolderState::Ok);
+    {   // A program running from it, and a file somebody holds open.
+        CopyFileW((win + L"\\System32\\ping.exe").c_str(), (game + L"\\runs.exe").c_str(), FALSE);
+        STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{}; std::wstring cmd = q + game + L"\\runs.exe\" -n 60 127.0.0.1";
+        CHECK(CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+        FolderCheck c = folder(game); DWORD err = 0; InstalledApp x = app(L"Gone quoted"); x.location = game;
+        CHECK(c.state == FolderState::InUse && _wcsicmp(c.who.c_str(), L"runs.exe") == 0 && RecycleFolder(x, err).state == FolderState::InUse && Exists(game + L"\\saves\\one.sav"));
+        TerminateProcess(pi.hProcess, 0); WaitForSingleObject(pi.hProcess, 5000); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        for (int i = 0; i < 50 && !DeleteFileW((game + L"\\runs.exe").c_str()) && Exists(game + L"\\runs.exe"); ++i) Sleep(100);
+        HANDLE h = CreateFileW((game + L"\\saves\\one.sav").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(folder(game).state == FolderState::InUse && RecycleFolder(x, err).state == FolderState::InUse && Exists(game + L"\\game.exe"));
+        CloseHandle(h);
+    }
+    {   // To the Recycle Bin, whole, and out of it again: that item alone.
+        InstalledApp x = app(L"Gone quoted"); x.location = game; DWORD err = 0; std::wstring bin; SHQUERYRBINFO b0{ sizeof(b0) }, b1{ sizeof(b1) };
+        const std::wstring drive = game.substr(0, 3); SHQueryRecycleBinW(drive.c_str(), &b0);
+        FolderCheck c = RecycleFolder(x, err, &bin);
+        CHECK(c.state == FolderState::Ok && err == 0 && !Exists(game) && Exists(other + L"\\k.txt"));
+        const size_t at = bin.rfind(L"\\$R");
+        CHECK(Lower(bin).find(L"\\$recycle.bin\\") == 2 && at != std::wstring::npos && Exists(bin + L"\\saves\\one.sav") && Exists(bin + L"\\game.exe"));
+        if (at != std::wstring::npos && Lower(bin).find(L"\\$recycle.bin\\") == 2) {
+            std::wstring info = bin; info[at + 2] = L'I';
+            CHECK(MoveFileW(bin.c_str(), game.c_str()) && Exists(game + L"\\saves\\one.sav") && DeleteFileW(info.c_str()));
+        }
+        SHQueryRecycleBinW(drive.c_str(), &b1);
+        CHECK(b0.i64NumItems == b1.i64NumItems && b0.i64Size == b1.i64Size);   // the user's bin is as it was
+    }
+    CHECK(dump() == before);
+    Updater::SetTestRoot(L"");
+    CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str()) == 0);
+}
+
 static void TestStartupFix(const std::wstring& box) {
     wprintf(L"[startup: para revisar]\n");
     using namespace Startup;
@@ -365,7 +575,20 @@ static void TestStartupFix(const std::wstring& box) {
     std::wstring freeDrive; for (wchar_t c = L'Z'; c > L'C'; --c) { std::wstring r{ c, L':', L'\\' }; if (GetDriveTypeW(r.c_str()) == DRIVE_NO_ROOT_DIR) { freeDrive = r; break; } }
     CHECK(!freeDrive.empty() && is(freeDrive + L"app\\x.exe", U) && is(L"\\\\localhost\\leafcore-no-such-share\\x.exe", U));
     CHECK(is(L"leafcore-nope.exe -x", U) && is(L"sub\\x.exe", U) && is(L"steam://run/1", U) && is(L"\"" + gone, U) && is(L"", U) && is(L"   ", U));
-    CHECK(is(L"C:\\Program Files\\WindowsApps\\Leaf.Nope_1.0_x64__abc\\x.exe", U));
+    CHECK(is(L"C:\\Program Files\\WindowsApps\\Leaf.Nope_1.0_x64__abc\\x.exe", N));   // an earlier version of a Store app: nothing leads from it to the new one
+    // Data that cannot be a command, and data that might be.
+    CHECK(NoCommand(L"1") && NoCommand(L"01234567-89ab-4cde-8f01-23456789abcd") && NoCommand(L"{01234567-89AB-4CDE-8F01-23456789ABCD}") && NoCommand(L"") && NoCommand(L"  "));
+    CHECK(!NoCommand(L"notepad") && !NoCommand(L"leafcore-nope") && !NoCommand(L"abc") && !NoCommand(L"1 -x") && !NoCommand(L"1.exe") && !NoCommand(L"C:\\1") && !NoCommand(L"%1%") && !NoCommand(gone));
+    {   // "7" is a program when PATH leads to one.
+        std::wstring path(32768, 0); path.resize(GetEnvironmentVariableW(L"PATH", path.data(), 32768));
+        WriteFile(dir + L"\\71.bat", 1);
+        CHECK(NoCommand(L"71")); SetEnvironmentVariableW(L"PATH", (path + L";" + dir).c_str()); CHECK(!NoCommand(L"71")); SetEnvironmentVariableW(L"PATH", path.c_str());
+    }
+    for (int w = 1; w < (int)Why::Count; ++w)   // a reason without a text, an explanation or something to do is not finished
+        for (int k = 0; k < 8; ++k) {
+            Entry e; e.why = (Why)w; e.removable = Dead(e.why) && (k & 1); e.enabled = k & 2; e.readOnly = k & 4;
+            if (!Options(e) || !Help(e)) { wprintf(L"  reason %d has no solution\n", w); CHECK(!"startup reason without a solution"); }
+        }
     const std::wstring priv = box + L"\\private"; auto icacls = [](const std::wstring& a) { Sys::Run(L"icacls.exe", a, [](auto&, bool) {}); };
     CreateDirectoryW(priv.c_str(), nullptr); WriteFile(priv + L"\\x.exe", 1);
     icacls(L"\"" + priv + L"\\x.exe\" /deny *S-1-1-0:(RA)"); icacls(L"\"" + priv + L"\" /deny *S-1-1-0:(RD)");
@@ -414,6 +637,19 @@ static void TestStartupFix(const std::wstring& box) {
         CHECK(e.removable && r.step == Removal::Done && Exists(r.file) && get(key, name, ty).empty() && (src == 3 || get(mark, name, ty2).empty()));
         CHECK(ListSaved().size() == 1 && ListSaved()[0].e.name == name && ListSaved()[0].e.command == e.command && ListSaved()[0].e.needsAdmin == (src == 2));
         CHECK(Restore(r.file) == 0 && get(key, name, ty) == before && ty == t0 && get(mark, name, ty2) == m0 && ty2 == mt0 && !Exists(r.file) && ListSaved().empty());
+    }
+    {   // A number and an identifier instead of a program, switched off: marked, taken out and put back.
+        CHECK(str(L"\\Entries\\0", L"AF_counter", L"1") && str(L"\\Entries\\0", L"AF_uuid", L"01234567-89ab-4cde-8f01-23456789abcd") && str(L"\\Entries\\0", L"Word", L"leafcore-nope") && set(L"\\HKCU\\Run", L"AF_uuid", REG_BINARY, off, 12));
+        for (auto* n : { L"AF_counter", L"AF_uuid" }) {
+            Entry e = entry(n); auto before = get(L"\\Entries\\0", n, ty);
+            CHECK(e.why == Why::NoProgram && e.removable && e.suspicious && Options(e) == TakeOut);
+            Removal r = Remove(e);
+            CHECK(r.step == Removal::Done && get(L"\\Entries\\0", n, ty).empty() && Restore(r.file) == 0 && get(L"\\Entries\\0", n, ty) == before && entry(n).enabled == e.enabled);
+        }
+        Entry w = entry(L"Word");
+        CHECK(w.why == Why::Unknown && !w.removable && Remove(w).step == Removal::Found);
+        for (auto* n : { L"AF_counter", L"AF_uuid", L"Word" }) RegDeleteKeyValueW(HKEY_CURRENT_USER, (root + L"\\Entries\\0").c_str(), n);
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, (root + L"\\HKCU\\Run").c_str(), L"AF_uuid");
     }
     CHECK(entry(L"Alive").command == there && List().size() == 5);   // the neighbours were never touched
     {   // Something new took its place: it is not overwritten, and the copy is kept.
@@ -1173,6 +1409,30 @@ static void TestFixes(const std::wstring& box) {
     FindClose(ff);
 }
 
+// Every warning of Limpieza, Reparar, Arreglos, Actualizaciones and Unidades has a text and something to do.
+static void TestAdvice() {
+    wprintf(L"[soluciones]\n");
+    using A = Advice::State;
+    auto fine = [](const Advice::Info& i) { return i.help && *i.help && i.acts && ((i.acts & Advice::Link) != 0) == (i.link && *i.link && i.linkText && *i.linkText); };
+    for (int s = 0; s < (int)A::Count; ++s) if (!fine(Advice::Of((A)s))) { wprintf(L"  state %d has no solution\n", s); CHECK(!"warning without a solution"); }
+    for (int p = 0; p < (int)DriveTools::Problem::Count; ++p) {
+        const Advice::Info i = Advice::Of((DriveTools::Problem)p);
+        if (!fine(i)) { wprintf(L"  problem %d has no solution\n", p); CHECK(!"disk problem without a solution"); }
+        CHECK(((i.acts & Advice::Heal) != 0) == DriveTools::Healable((DriveTools::Problem)p));   // "Sanar" only where it can do something
+    }
+    for (int f = 0; f < (int)Apps::FolderState::Count; ++f)
+        CHECK((Apps::Help((Apps::FolderState)f) != nullptr) == (f != (int)Apps::FolderState::Ok && f != (int)Apps::FolderState::None));
+    CHECK(!Advice::Of(A::Count).help && !Advice::Of(A::Count).acts);
+    // What happened leads to its own solution.
+    CHECK(Advice::Clean(true, ERROR_PATH_NOT_FOUND, false, false, false, true) == A::CleanMissing && Advice::Clean(true, ERROR_ACCESS_DENIED, false, false, false, false) == A::CleanDenied
+        && Advice::Clean(true, ERROR_ACCESS_DENIED, false, false, false, true) == A::CleanProtected && Advice::Clean(false, 0, true, true, false, false) == A::CleanDenied
+        && Advice::Clean(false, 0, true, true, false, true) == A::CleanInUse && Advice::Clean(false, 0, false, true, false, true) == A::CleanProtected && Advice::Clean(false, 0, true, true, true, false) == A::CleanFailed);
+    CHECK(Advice::Repair(true, false, ERROR_FILE_NOT_FOUND) == A::RepairStart && Advice::Repair(false, false, ERROR_ELEVATION_REQUIRED) == A::RepairAdmin && Advice::Repair(true, true, 3010) == A::RepairRestart
+        && Advice::Repair(true, true, 0x800F081F) == A::RepairSource && Advice::Repair(true, true, 112) == A::RepairSpace && Advice::Repair(false, true, 1) == A::RepairSfc && Advice::Repair(true, true, 1) == A::RepairDism);
+    CHECK(Advice::Update(true, false, true, 1) == A::UpCancelled && Advice::Update(true, true, false, 1) == A::UpTimeout && Advice::Update(false, false, false, 2) == A::UpFailed && Advice::Update(true, false, false, 0x8A150011) == A::UpHash
+        && Advice::Update(true, false, false, 0x8A150101) == A::UpInUse && Advice::Update(true, false, false, 0x8A150019) == A::UpAdmin && Advice::Update(true, false, false, 0x8A150109) == A::UpRestart && Advice::Update(true, false, false, 7) == A::UpFailed);
+}
+
 int wmain() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
@@ -1186,6 +1446,7 @@ int wmain() {
     TestLang();
     TestUninstallHelpers();
     TestAppsHelpers(box);
+    TestAppsFix(box);
     TestStartup();
     TestStartupFix(box);
     TestUi();
@@ -1198,6 +1459,7 @@ int wmain() {
     TestVhd(box);
     TestMemoryAndNetwork();
     TestFixes(box);
+    TestAdvice();
     TestSelfUpdate(box);
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

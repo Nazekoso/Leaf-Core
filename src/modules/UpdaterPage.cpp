@@ -1,6 +1,6 @@
 ﻿#include "../core/Host.h"
 #include "../core/Settings.h"
-#include "../ui/Ui.h"
+#include "AdviceUi.h"
 #include "UpdaterEngine.h"
 
 namespace {
@@ -14,6 +14,7 @@ struct Row {
     int app = -1;             // index in apps_ (the Registry entry), -1 if not found
     bool selected = false;
     RS st = RS::Available;
+    Advice::State adv = Advice::State::UpFailed;   // what to do about it, when it failed
     LazyText msg;             // built when shown (the tool's own lines are kept as they came)
 };
 
@@ -29,13 +30,13 @@ public:
     const wchar_t* BusyText() const override {
         return uninstalling_ ? L"Desinstalación de una aplicación" : updating_ ? L"Actualización de aplicaciones" : L"Búsqueda de actualizaciones";
     }
-    bool OnEscape() override { if (confirm_ < 0) return false; confirm_ = -1; return true; }
+    bool OnEscape() override { if (box_.Escape()) return true; if (confirm_ < 0) return false; confirm_ = -1; return true; }
 
     void OnShow() override { if (scan_ == ScanState::None) StartScan(false); }
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
-        const bool live = confirm_ < 0;   // the confirmation card takes all input while open
+        const bool live = confirm_ < 0 && !box_.Open();   // the confirmation card takes all input while open
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
         ui.g.Text(T(L"Actualizaciones"), { a.x, a.y, a.w - 80, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         ui.g.Text(Subtitle(), { a.x, a.y + 36, a.w - 80, 20 }, 13.f, ui.pal.textFaint);
@@ -85,21 +86,7 @@ public:
         }
 
         float listTop = std::max(sy, ry) + bh + 14;
-        std::wstring info = Show(info_);
-        if (!info.empty()) {
-            float t = ui.Anim(MakeId("up-info", infoSeq_), 1.f, 8.f);
-            RectF b{ a.x, listTop, a.w, 40 };
-            float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
-            D2D1_COLOR_F c = infoWarn_ ? ui.pal.warn : ui.pal.ok;
-            ui.g.FillRound(b, 10, WithAlpha(c, 0.10f));
-            ui.g.StrokeRound(b, 10, WithAlpha(c, 0.30f));
-            ui.g.Icon(infoWarn_ ? Glyph::Warning : Glyph::Check, { b.x + 10, b.y, 26, b.h }, 14.f, c);
-            ui.g.Text(info, { b.x + 42, b.y, b.w - 90, b.h }, 13.f, ui.pal.text);
-            ui.AccText(MakeId("up-info-t"), b, info);
-            if (ui.IconButton(MakeId("up-info-x"), { b.r() - 36, b.y + 6, 28, 28 }, Glyph::Close, ui.pal.textDim, live, T(L"Cerrar aviso"))) info_ = nullptr;
-            ui.g.SetOpacity(o);
-            listTop += 50;
-        }
+        if (note_.Draw(ui, "up-info", { a.x, listTop, a.w, 40 }, live)) listTop += 50;
         RectF list{ a.x, listTop, a.w, a.b() - listTop };
 
         if (scan_ == ScanState::Scanning && rows_.empty()) DrawScanning(ui, list);
@@ -107,11 +94,10 @@ public:
         else switch (scan_) {
         case ScanState::Scanning: DrawScanning(ui, list); break;
         case ScanState::Missing:
-            EmptyState(ui, list, Glyph::Package, T(L"No se pueden buscar actualizaciones"),
-                       T(L"Instala \"Instalador de aplicaciones\" desde Microsoft Store. Todas las apps, Limpieza y Reparar siguen funcionando con normalidad."));
+            EmptyState(ui, list, Glyph::Package, T(L"No se pueden buscar actualizaciones"), L"", Advice::State::ScanMissing, live);
             break;
         case ScanState::Error:
-            EmptyState(ui, list, Glyph::Warning, T(L"No se pudieron consultar las actualizaciones"), Show(scanError_));
+            EmptyState(ui, list, Glyph::Warning, T(L"No se pudieron consultar las actualizaciones"), Show(scanError_), Advice::State::ScanFailed, live);
             break;
         case ScanState::Ready:
             if (rows_.empty()) EmptyState(ui, list, Glyph::Check, T(L"Todo está al día"), T(L"No hay actualizaciones disponibles."));
@@ -121,6 +107,8 @@ public:
         }
 
         if (confirm_ >= 0) DrawConfirm(ui, area);
+        if (box_.item >= (int)rows_.size()) box_.item = -1;
+        if (box_.Open()) DrawAdvice(ui, area);
     }
 
 private:
@@ -132,9 +120,9 @@ private:
     ScanState scan_ = ScanState::None;
     bool updating_ = false, uninstalling_ = false;
     std::atomic<bool> stop_{ false }, cancel_{ false };
-    LazyText scanError_, info_;
-    bool infoWarn_ = false;
-    int infoSeq_ = 0;
+    LazyText scanError_;
+    Dlg::Notice note_;
+    AdviceBox box_;                             // row whose warning is being explained
     float scrollTarget_ = 0;
     int listSeq_ = 0;
     int confirm_ = -1;                          // row asking for uninstall confirmation
@@ -149,7 +137,27 @@ private:
     bool CanUninstall(const Row& r) const { return r.app >= 0 && !apps_[r.app].essential && !apps_[r.app].uninstall.empty(); }
     int CountSelected() const { int n = 0; for (auto& r : rows_) if (r.selected && Selectable(r)) ++n; return n; }
 
-    void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; Host::Announce(Show(info_)); }
+    void Info(LazyText s, bool warn, LazyText button = {}, wchar_t icon = 0, std::function<void(Ui&)> go = {}) { note_.Set(std::move(s), warn, std::move(button), icon, std::move(go)); }
+    void InfoScan(LazyText s) { Info(std::move(s), true, Lazy(L"Buscar de nuevo"), Glyph::Refresh, [this](Ui&) { StartScan(false); }); }
+
+    // The state of a row that needs something from the user, or Count.
+    Advice::State Next(const Row& r) const {
+        if (r.st == RS::Failed || r.st == RS::Cancelled) return r.adv;
+        return r.st == RS::Available && r.hasUpdate && !r.p.valid && !IsExcluded(r) ? Advice::State::UpNoId : Advice::State::Count;
+    }
+
+    void DrawAdvice(Ui& ui, const RectF& area) {
+        const size_t i = (size_t)box_.item; Row& r = rows_[i];
+        const Advice::State s = Next(r);
+        if (s == Advice::State::Count) { box_.item = -1; return; }
+        const bool ex = IsExcluded(r), can = r.hasUpdate && r.p.valid && !ex;
+        std::wstring what = s == Advice::State::UpNoId ? std::wstring(T(L"Sin información suficiente: no se actualizará automáticamente.")) : Show(r.msg);
+        switch (box_.Draw(ui, area, "up-fx", PageUpdater, r.p.name, what, s, !Busy(), (can ? 0 : Advice::Retry) | (ex || LockKey(r).empty() ? Advice::Block : 0))) {
+        case Advice::Retry: StartQueue({ i }); break;
+        case Advice::Rescan: r.st = RS::Available; r.msg = nullptr; StartScan(false); break;
+        case Advice::Block: if (ToggleExclusion(r)) { r.st = RS::Available; r.msg = nullptr; } break;
+        }
+    }
 
     std::wstring Subtitle() const {
         if (scan_ == ScanState::Scanning) return T(L"Buscando actualizaciones...");
@@ -225,25 +233,38 @@ private:
         for (auto& r : rows_)
             for (auto& o : old)
                 if (o.p.name == r.p.name && o.p.installed == r.p.installed && o.hasUpdate == r.hasUpdate) {
-                    r.st = o.st; r.msg = o.msg; r.selected = o.selected; break;
+                    r.st = o.st; r.msg = o.msg; r.adv = o.adv; r.selected = o.selected; break;
                 }
         ++listSeq_;
         scrollTarget_ = 0;
-        confirm_ = -1;
+        confirm_ = -1; box_.item = -1;
     }
 
-    void EmptyState(Ui& ui, const RectF& list, wchar_t glyph, const std::wstring& title, const std::wstring& body) {
+    // next: what to do about it, with its buttons.
+    void EmptyState(Ui& ui, const RectF& list, wchar_t glyph, const std::wstring& title, std::wstring body, Advice::State next = Advice::State::Count, bool live = false) {
+        const Advice::Info in = Advice::Of(next);
+        if (in.help) body += (body.empty() ? L"" : L"\n") + std::wstring(T(in.help));
         float t = ui.Anim(MakeId("up-empty", (int)scan_), 1.f, 7.f);
         float o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
-        float cw = std::min(520.f, list.w);
-        RectF c{ list.x + list.w / 2 - cw / 2, list.y + 30 + 10 * (1 - t), cw, 180 };
+        float cw = std::min(520.f, list.w), bh = 0;
+        ui.g.MeasureText(body, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, cw - 60, &bh);
+        bh = std::clamp(bh + 4, 56.f, 110.f);
+        RectF c{ list.x + list.w / 2 - cw / 2, list.y + 30 + 10 * (1 - t), cw, 124 + bh + (in.acts ? 52.f : 0.f) };
         ui.Card(c, 16, 0);
         ui.g.RadialGlow(c.x + c.w / 2, c.y + 50, 70, 50, WithAlpha(ui.pal.accent, 0.25f));
         ui.g.Icon(glyph, { c.x, c.y + 26, c.w, 44 }, 30.f, ui.pal.accent);
         ui.g.Text(title, { c.x + 20, c.y + 82, c.w - 40, 24 }, 16.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
-        ui.g.Text(body, { c.x + 30, c.y + 110, c.w - 60, 56 }, 12.5f, ui.pal.textFaint, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, false, true);
+        ui.g.Text(body, { c.x + 30, c.y + 110, c.w - 60, bh }, 12.5f, ui.pal.textFaint, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, false, true);
         ui.AccText(MakeId("up-empty-t"), c, title);
         ui.AccHelp(body);
+        if (in.acts) {
+            std::wstring l = T(in.linkText), again = T(L"Buscar de nuevo");
+            float lw = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50, aw = ui.g.MeasureText(again, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+            float x = c.x + (c.w - lw - 10 - aw) / 2, y = c.b() - 54;
+            const bool first = next == Advice::State::ScanMissing;   // the shop first, then look again
+            if (ui.Button(MakeId("up-empty-link"), { x, y, lw, 36 }, l, first ? BtnStyle::Primary : BtnStyle::Secondary, live, Glyph::Windows)) Dlg::Launch(in.link);
+            if (ui.Button(MakeId("up-empty-scan"), { x + lw + 10, y, aw, 36 }, again, first ? BtnStyle::Secondary : BtnStyle::Primary, live && !Busy(), Glyph::Refresh)) StartScan(false);
+        }
         ui.g.SetOpacity(o);
     }
 
@@ -403,11 +424,13 @@ private:
         case RS::Updating: case RS::Uninstalling: pc = ui.pal.accent2; break;
         default: pc = ex ? ui.pal.warn : !row.hasUpdate ? ui.pal.textFaint : row.p.valid ? ui.pal.accent : ui.pal.textFaint; break;
         }
-        float pw = std::min(statusW, ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
-        ui.Pill({ xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 }, pill, pc);
-        if (row.hasUpdate && !row.p.valid && hov)
-            ui.ShowTip(id + 7, { xStatus + statusW - pw, r.y + r.h / 2 - 11, pw, 22 },
-                       T(L"El identificador de este paquete no se pudo leer completo.\nPor seguridad no se actualizará automáticamente."));
+        const RectF slot{ xStatus, r.y + r.h / 2 - 14, statusW, 28 };
+        if (Next(row) != Advice::State::Count) {
+            if (Dlg::Tag(ui, MakeId("up-tag", idx), slot, pill, pc, pill + L": " + row.p.name, T(L"Ver qué pasa y las soluciones"), idle)) box_.Show(ui, "up-fx", (int)idx);
+        } else {
+            float pw = std::min(statusW, ui.g.MeasureText(pill, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
+            ui.Pill({ slot.r() - pw, slot.y + 3, pw, 22 }, pill, pc);
+        }
 
         if (row.st == RS::Updating || row.st == RS::Uninstalling) ui.Indeterminate({ r.x + 14, r.b() - 6, r.w - 28, 3 }, ui.pal.accent);
     }
@@ -481,7 +504,7 @@ private:
         confirm_ = -1;
         if (i >= rows_.size() || !CanUninstall(rows_[i]) || Busy()) return;
         Updater::InstalledApp app = apps_[rows_[i].app];
-        uninstalling_ = true; info_ = nullptr;
+        uninstalling_ = true; note_.Clear();
         rows_[i].st = RS::Uninstalling;
         rows_[i].msg = Lazy(L"Desinstalador abierto: sigue sus pasos para terminar.");
         Host::Announce(Lang::Fmt(T(L"Abriendo el desinstalador de {0}"), { app.name }));
@@ -500,30 +523,34 @@ private:
                 for (auto& row : rows_) if (row.st == RS::Uninstalling) row.st = RS::Available;
                 std::wstring n = app.name;
                 if (r.removed) Info([n] { return Lang::Fmt(T(L"{0} se ha desinstalado."), { n }); }, false);
-                else if (!r.started) Info([n, e = r.startError] { return Lang::Fmt(T(L"No se pudo abrir el desinstalador de {0} (error {1})."), { n, std::to_wstring(e) }); }, true);
+                else if (!r.started) Info([n, e = r.startError] { return Lang::Fmt(T(L"No se pudo abrir el desinstalador de {0} (error {1})."), { n, std::to_wstring(e) }); }, true,
+                                         Lazy(L"Ver soluciones"), Glyph::Repair, [k = app.Key()](Ui&) { ShowAppSolutions(k); });
                 else if (r.exitCode == 1602 || r.exitCode == ERROR_CANCELLED) Info([n] { return Lang::Fmt(T(L"Desinstalación de {0} cancelada: la aplicación sigue instalada."), { n }); }, true);
-                else if (r.exitCode) Info([n, c = r.exitCode] { return Lang::Fmt(T(L"El desinstalador de {0} terminó con el código {1}: la aplicación sigue instalada."), { n, std::to_wstring(c) }); }, true);
-                else Info([n] { return Lang::Fmt(T(L"{0} sigue instalada. Si el desinstalador sigue abierto, termina sus pasos y pulsa Buscar de nuevo."), { n }); }, true);
+                else if (r.exitCode) Info([n, c = r.exitCode] { return Lang::Fmt(T(L"El desinstalador de {0} terminó con el código {1}: la aplicación sigue instalada."), { n, std::to_wstring(c) }); }, true,
+                                          Lazy(L"Volver a intentar"), Glyph::Refresh, [this, k = app.Key()](Ui& ui) {
+                                              for (size_t i = 0; i < rows_.size(); ++i) if (CanUninstall(rows_[i]) && apps_[rows_[i].app].Key() == k) { confirm_ = (int)i; ui.AnimSet(MakeId("up-cf-in", confirm_), 0.f); ui.SetFocus(MakeId("up-cf-no"), true); } });
+                else InfoScan([n] { return Lang::Fmt(T(L"{0} sigue instalada. Si el desinstalador sigue abierto, termina sus pasos y pulsa Buscar de nuevo."), { n }); });
             });
         }).detach();
     }
 
-    void ToggleExclusion(Row& row) {
+    bool ToggleExclusion(Row& row) {
         std::wstring key = LockKey(row);
-        if (key.empty()) return;
+        if (key.empty()) return false;
         Settings::IdSet next = excluded_;
         bool nowEx = !excluded_.count(key);
         if (nowEx) next.insert(key); else next.erase(key);
-        if (!Settings::SaveExclusions(next)) { Info(Lazy(L"No se pudo guardar la lista de bloqueos en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada."), true); return; }
+        if (!Settings::SaveExclusions(next)) { Info(Lazy(L"No se pudo guardar la lista de bloqueos en %LOCALAPPDATA%\\LeafCore. No se ha cambiado nada."), true, Lazy(L"Abrir su carpeta"), Glyph::OpenFolder, [](Ui&) { Dlg::Launch(Settings::Dir()); }); return false; }
         excluded_ = std::move(next);
         if (nowEx) row.selected = false;
+        return true;
     }
 
     void StartScan(bool thenUpdateAll) {
         if (Busy()) return;
         ScanState before = scan_;
         scan_ = ScanState::Scanning;
-        info_ = nullptr;
+        note_.Clear();
         cancel_ = false;
         std::thread([this, thenUpdateAll, before] {
             std::vector<Updater::InstalledApp> apps = Updater::ListInstalled();
@@ -539,7 +566,7 @@ private:
                     LazyText m = Lazy(r.cancelled ? L"Búsqueda cancelada." : L"La búsqueda no respondió en 5 minutos y se ha detenido. Prueba a buscar de nuevo.");
                     scanError_ = m;
                     Rebuild();
-                    Info(m, true);
+                    InfoScan(m);
                     return;
                 }
                 if (r.wingetMissing) {
@@ -578,7 +605,7 @@ private:
 
     void StartQueue(const std::vector<size_t>& idx) {
         if (Busy()) return;
-        updating_ = true; stop_ = false; cancel_ = false; info_ = nullptr;
+        updating_ = true; stop_ = false; cancel_ = false; note_.Clear();
         // Rows are addressed by index (rows_ cannot change while updating): two rows with the
         // same id keep separate states.
         std::vector<std::pair<size_t, Updater::Package>> jobs;
@@ -604,6 +631,7 @@ private:
                 }, &cancel_);
                 RS st;
                 LazyText msg;
+                const Advice::State adv = Advice::Update(res.started, res.timedOut, res.cancelled, res.started ? res.exitCode : res.startError);
                 if (res.cancelled) { st = RS::Cancelled; msg = Lazy(L"Cancelada: la actualización y su instalador se han detenido"); ++cancelled; }
                 else if (res.timedOut) { st = RS::Failed; msg = Lazy(L"Sin respuesta en 30 minutos: la actualización se ha detenido"); ++fail; }
                 else if (res.started && res.exitCode == 0) { st = RS::Done; msg = Lazy(L"Actualizada correctamente"); ++ok; }
@@ -615,7 +643,7 @@ private:
                         return m;
                     };
                 }
-                Host::Post([this, i = i, st, msg] { rows_[i].st = st; rows_[i].msg = msg; });
+                Host::Post([this, i = i, st, msg, adv] { rows_[i].adv = adv; rows_[i].st = st; rows_[i].msg = msg; });
             }
             Host::Post([this, ok, fail, skipped, cancelled] {
                 updating_ = false;
@@ -629,7 +657,11 @@ private:
                     return t;
                 };
                 cancel_ = false;
-                Info(s, fail > 0 || skipped > 0 || cancelled > 0);
+                if (!fail) Info(s, skipped > 0 || cancelled > 0);
+                else Info(s, true, Lazy(L"Reintentar las fallidas"), Glyph::Refresh, [this](Ui&) {
+                    std::vector<size_t> idx;
+                    for (size_t i = 0; i < rows_.size(); ++i) if (rows_[i].st == RS::Failed && Selectable(rows_[i])) idx.push_back(i);
+                    if (!idx.empty()) StartQueue(idx); });
             });
         }).detach();
     }

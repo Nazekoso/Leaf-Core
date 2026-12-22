@@ -23,9 +23,10 @@ enum class Source {
 enum class Impact { NoData, Low, Medium, High };
 
 // Is the program of an entry still there? See Locate().
-enum class Presence { Present, Missing, Unknown };
-// Why an entry is marked "Para revisar". Only Missing means that it is broken.
-enum class Why { None, Missing, Unknown, Temp, Unsigned, Duplicate };
+enum class Presence { Present, Missing, Unknown, NoProgram };
+// Why an entry is marked "Para revisar". Only Missing and NoProgram mean that it is broken.
+enum class Why { None, Missing, Unknown, Temp, Unsigned, Duplicate, NoProgram, Count };
+inline bool Dead(Why w) { return w == Why::Missing || w == Why::NoProgram; }
 
 struct Entry {
     Source src = Source::RunUser;
@@ -45,7 +46,7 @@ struct Entry {
     Why why = Why::None;
     bool reviewed = false;    // the user marked this same warning as reviewed
     bool restorable = true;   // a copy can put it back exactly as it was
-    bool removable = false;   // Missing, and Remove() can take it out
+    bool removable = false;   // Dead(why), and Remove() can take it out
     bool security = false;    // looks like part of a security product
     bool microsoftOrDriver = false;        // ask for extra care before disabling
     std::wstring Key() const;              // stable identity: source + name
@@ -66,9 +67,17 @@ struct Located { Presence state = Presence::Unknown; std::wstring target; };
 Located Locate(const std::wstring& command, bool shared = false);
 Presence Judge(UINT driveType, DWORD err);   // err: from reading the file's attributes, 0 = it is there. Exposed for the selftest
 
+Presence Probe(const std::wstring& path, bool folder = false);   // one file (or folder), with those same rules
+bool NoCommand(const std::wstring& command);   // surely not a command: nothing, a number or an identifier that names no program
+
 // Sets why, suspicious, reviewed and removable; call it again after switching an entry on or off.
 void Flag(std::vector<Entry>& list);
 inline bool Blocks(const Entry& e) { return e.why != Why::None && !e.reviewed; }   // still to be reviewed
+// What Monitor offers for a warning (flags), and its explanation (Spanish, for T()). Every reason has
+// both: the selftest fails for one that has not.
+enum Option { TakeOut = 1, TurnOff = 2, MarkReviewed = 4, OpenFolder = 8, CheckAgain = 16 };
+int Options(const Entry& e);
+const wchar_t* Help(const Entry& e);
 bool SetReviewed(Entry& e, bool on);      // kept in settings.ini, tied to entry + command + reason
 std::wstring Where(const Entry& e);       // full key, file or task path
 

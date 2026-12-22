@@ -18,6 +18,7 @@ namespace Host {
     void SetSeason(Season s);
     int ThemeMode();                   // 0 follow Windows, 1 light, 2 dark
     void SetThemeMode(int mode);
+    void ShowPage(int page);           // another section, as if chosen in the rail
     void NavigateBack();               // leaves Ajustes for the section it was opened from
 }
 
@@ -43,5 +44,7 @@ std::unique_ptr<Page> MakeRepairPage();
 std::unique_ptr<Page> MakeUpdaterPage();
 std::unique_ptr<Page> MakeSettingsPage();
 std::unique_ptr<Page> MakeAppsPage();
+// Goes to Aplicaciones with the solutions for one app (InstalledApp::Key()) whose uninstaller could not be opened.
+void ShowAppSolutions(const std::wstring& key);
 std::unique_ptr<Page> MakeMonitorPage();
 std::unique_ptr<Page> MakeDrivesPage();
