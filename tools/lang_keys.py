@@ -1,4 +1,5 @@
-"""Lists every Spanish text the interface translates: literals inside T(...) / Lazy(...) calls,
+"""Lists every Spanish text the interface translates: literals inside T(...) / Lazy(...) calls
+(and the Good/Pattern/RegistryFix results of FixesEngine),
 plus the static tables read through T() at draw time (Cleaner ops, Repair steps, BusyText).
 Usage: python tools/lang_keys.py [--missing]  (--missing: keys absent from LangTable.inc)"""
 import re, sys, pathlib
@@ -6,7 +7,7 @@ root = pathlib.Path(__file__).resolve().parent.parent / 'src'
 lit = re.compile(r'L"((?:[^"\\]|\\.)*)"')
 
 def calls(src):
-    for m in re.finditer(r'\b(?:T|Lazy)\(', src):
+    for m in re.finditer(r'\b(?:T|Lazy|Good|Pattern|RegistryFix)\(', src):
         i, depth = m.end(), 1
         while i < len(src) and depth:
             c = src[i]

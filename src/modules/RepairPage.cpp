@@ -1,6 +1,8 @@
 ﻿#include "../core/Host.h"
+#include "../core/Settings.h"
 #include "../core/Sys.h"
 #include "../ui/Ui.h"
+#include "FixesView.h"
 
 namespace {
 
@@ -36,6 +38,7 @@ std::wstring Clean(std::wstring s) {
 class RepairPage : public Page {
 public:
     RepairPage() {
+        view_ = Settings::Get(L"repairView") == L"fixes" ? 1 : 0;   // kept so a restart as administrator comes back here
         steps_[0] = { L"Comprobador de archivos del sistema", L"Examina los archivos protegidos de Windows y repara los dañados.",
                       L"sfc /scannow", L"sfc.exe", L"/scannow", L"Comprobando archivos del sistema...", Glyph::Scan };
         steps_[1] = { L"DISM \x00B7 CheckHealth", L"Comprueba si la imagen de Windows está marcada como dañada.",
@@ -46,24 +49,37 @@ public:
                       L"DISM /Online /Cleanup-Image /RestoreHealth", L"dism.exe", L"/Online /Cleanup-Image /RestoreHealth", L"Reparando imagen del sistema...", Glyph::Repair };
     }
 
-    bool Busy() const override { return running_; }
-    const wchar_t* BusyText() const override { return L"Reparación de Windows (SFC / DISM)"; }
+    bool Busy() const override { return running_ || fixes_.Busy(); }
+    const wchar_t* BusyText() const override { return fixes_.Busy() ? L"Arreglo de Windows" : L"Reparación de Windows (SFC / DISM)"; }
+    void OnShow() override { fixes_.OnShow(); }
+    bool OnEscape() override { return fixes_.OnEscape(); }
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
         bool admin = Host::IsAdmin();
         ui.g.Text(T(L"Reparar Windows"), { a.x, a.y, a.w - 260, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        ui.g.Text(running_ ? Show(phase_) : std::wstring(T(L"Cuatro comprobaciones en orden, cada una espera a que termine la anterior.")),
-                  { a.x, a.y + 37, a.w - 260, 36 }, 13.f, running_ ? ui.pal.textDim : ui.pal.textFaint,
-                  DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);   // wraps to 2 lines in narrow windows
         ui.AccText(MakeId("rp-title"), { a.x, a.y, a.w - 260, 36 }, T(L"Reparar Windows"));
-        if (running_) ui.AccText(MakeId("rp-phase"), { a.x, a.y + 36, a.w - 260, 20 }, Show(phase_));
+        // Two views: the full SFC / DISM repair and the fixes for specific problems.
+        const bool live = !fixes_.Modal();
+        float segW = 0;
+        int pick = ui.Segmented(MakeId("rp-view"), a.x, a.y + 40, 34, { { T(L"Reparación completa"), Glyph::Repair }, { T(L"Arreglos"), Glyph::Health } }, view_, live, &segW);
+        if (pick >= 0 && pick != view_) { view_ = pick; Settings::Set(L"repairView", view_ ? L"fixes" : L""); if (view_) fixes_.OnShow(); }
+        RectF hint{ a.x + segW + 16, a.y + 40, a.w - segW - 16 - (view_ ? 0 : 252), 34 };
+        std::wstring sub = view_ ? T(L"Elige lo que falla. Cada arreglo explica qué cambia y pide confirmación.")
+                         : running_ ? Show(phase_) : std::wstring(T(L"Cuatro comprobaciones en orden, cada una espera a que termine la anterior."));
+        if (hint.w > 170) ui.g.Text(sub, hint, 12.f, running_ && !view_ ? ui.pal.textDim : ui.pal.textFaint, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, true, true);
+        if (running_ && !view_) ui.AccText(MakeId("rp-phase"), hint, Show(phase_));
+        if (view_) {
+            fixes_.Draw(ui, { a.x, a.y + 86, a.w, a.h - 86 }, live && !running_);
+            fixes_.DrawAsk(ui, area);
+            return;
+        }
         RectF btn{ a.r() - 236, a.y + 6, 236, 46 };
-        if (ui.Button(MakeId("rp-go"), btn, T(running_ ? L"REPARANDO..." : L"REPARAR WINDOWS"), BtnStyle::Primary, !running_ && admin, Glyph::Repair))
+        if (ui.Button(MakeId("rp-go"), btn, T(running_ ? L"REPARANDO..." : L"REPARAR WINDOWS"), BtnStyle::Primary, !running_ && admin && !fixes_.Busy(), Glyph::Repair))
             Start();
 
-        float y = a.y + 74;
+        float y = a.y + 86;
         if (!admin) {
             RectF b{ a.x, y, a.w, 58 };
             ui.Card(b, 12, 0);
@@ -109,6 +125,8 @@ public:
 
 private:
     Step steps_[4];
+    FixesView fixes_;
+    int view_ = 0;            // 0 full repair, 1 fixes
     bool running_ = false, finished_ = false, entered_ = false;
     int failures_ = 0;
     LazyText phase_, summary_;
@@ -173,7 +191,7 @@ private:
     }
 
     void Start() {
-        if (running_ || !Host::IsAdmin()) return;
+        if (running_ || fixes_.Busy() || !Host::IsAdmin()) return;
         running_ = true; finished_ = false; failures_ = 0;
         for (auto& s : steps_) { s.st = St::Waiting; s.progress = -1; s.line.clear(); s.result = nullptr; }
         std::wstring sys = Sys::WindowsDir() + L"\\System32\\";

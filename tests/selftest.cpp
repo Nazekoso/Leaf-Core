@@ -9,6 +9,7 @@
 #include "../src/modules/SystemEngine.h"
 #include "../src/modules/CpuTempEngine.h"
 #include "../src/modules/DrivesEngine.h"
+#include "../src/modules/FixesEngine.h"
 #include "../src/modules/SelfUpdateEngine.h"
 #include "../src/core/Version.h"
 #include "../src/modules/LeafMotion.h"
@@ -571,6 +572,108 @@ static void TestSelfUpdate(const std::wstring& box) {
     CloseHandle(a); b = Lock(); CHECK(b != INVALID_HANDLE_VALUE); CloseHandle(b);
 }
 
+// Every registry access goes to a private key under HKCU: the real settings are never read or written.
+static void TestFixes(const std::wstring& box) {
+    using namespace Fixes;
+    wprintf(L"[fixes]\n");
+    const std::wstring root = L"Software\\LeafCoreSelftest" + std::to_wstring(GetCurrentProcessId()), dir = box + L"\\fixes";
+    Settings::OverrideDir(dir);
+    OverrideRegistry(root);
+    auto full = [&](const wchar_t* k) { return root + L"\\" + k; };
+    auto setNum = [&](const wchar_t* k, const wchar_t* n, DWORD v) { return RegSetKeyValueW(HKEY_CURRENT_USER, full(k).c_str(), n, REG_DWORD, &v, 4) == 0; };
+    auto setStr = [&](const wchar_t* k, const wchar_t* n, const std::wstring& v, DWORD type = REG_SZ) { return RegSetKeyValueW(HKEY_CURRENT_USER, full(k).c_str(), n, type, v.c_str(), (DWORD)(v.size() + 1) * 2) == 0; };
+    auto num = [&](const wchar_t* k, const wchar_t* n) { DWORD v = 0, s = 4; return RegGetValueW(HKEY_CURRENT_USER, full(k).c_str(), n, RRF_RT_REG_DWORD, nullptr, &v, &s) ? -1 : (int)v; };
+    auto str = [&](const wchar_t* k, const wchar_t* n) { wchar_t v[256]{}; DWORD s = sizeof(v); return RegGetValueW(HKEY_CURRENT_USER, full(k).c_str(), n, RRF_RT_REG_SZ | RRF_RT_REG_MULTI_SZ, nullptr, v, &s) ? std::wstring(L"<none>") : std::wstring(v); };
+    const wchar_t* sys = L"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", *cmd = L"HKLM\\Software\\Policies\\Microsoft\\Windows\\System";
+    const wchar_t* logon = L"HKLM\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", *mem = L"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management";
+    const int tools = Find("tools"), shell = Find("shell"), page = Find("pagefile"), snap = Find("snap"), dns = Find("dns");
+
+    // The table: unique ids, and every text present in the four languages.
+    CHECK(tools >= 0 && shell >= 0 && page >= 0 && snap >= 0 && dns >= 0 && Find("nope") < 0);
+    bool unique = true, texts = true;
+    for (int i = 0; i < (int)All().size(); ++i) { unique &= Find(All()[i].id) == i; for (auto* t : { All()[i].title, All()[i].desc, All()[i].effect }) texts &= t && Lang::Has(t); }
+    CHECK(unique && texts);
+    // A clean system: nothing detected, nothing changed, nothing to undo.
+    bool clean = true;
+    for (int i = 0; i < (int)All().size(); ++i) { auto s = Diagnose(i).status; clean &= s == Status::Ok || s == Status::NoCheck; }
+    DWORD err = 1;
+    CHECK(clean && Diagnose(dns).status == Status::NoCheck);
+    CHECK(ApplyRegistry(tools, &err) == 0 && err == 0 && !CanUndo(tools));
+    // Blocked tools: found by name, removed, restored exactly. A 0 is not a block.
+    CHECK(setNum(sys, L"DisableTaskMgr", 1) && setNum(sys, L"DisableRegistryTools", 0) && setNum(cmd, L"DisableCMD", 2) && setNum(sys, L"Other", 7));
+    auto d = Diagnose(tools);
+    CHECK(d.status == Status::Issue && d.found.size() == 2);
+    CHECK(ApplyRegistry(tools, &err) == 2 && err == 0);
+    CHECK(num(sys, L"DisableTaskMgr") == -1 && num(cmd, L"DisableCMD") == -1 && num(sys, L"DisableRegistryTools") == 0 && num(sys, L"Other") == 7);
+    CHECK(Diagnose(tools).status == Status::Ok && CanUndo(tools));
+    CHECK(Undo(tools).ok && num(sys, L"DisableTaskMgr") == 1 && num(cmd, L"DisableCMD") == 2 && !CanUndo(tools));
+    // Applied twice with another value in between: undo goes back to the first one.
+    CHECK(ApplyRegistry(tools, &err) == 2 && setNum(cmd, L"DisableCMD", 1) && ApplyRegistry(tools, &err) == 1);
+    CHECK(Undo(tools).ok && num(cmd, L"DisableCMD") == 2);
+    // Shell: the Windows one is accepted with or without its path; another program is replaced.
+    CHECK(setStr(logon, L"Shell", L"Explorer.exe") && Diagnose(shell).status == Status::Ok);
+    CHECK(setStr(logon, L"Shell", Sys::WindowsDir() + L"\\explorer.exe") && Diagnose(shell).status == Status::Ok);
+    CHECK(setStr(logon, L"Shell", L"evil.exe") && Diagnose(shell).status == Status::Issue && ApplyRegistry(shell, &err) == 1 && str(logon, L"Shell") == L"explorer.exe");
+    CHECK(Undo(shell).ok && str(logon, L"Shell") == L"evil.exe");
+    // Page file: a size set by hand is a preference, kept byte by byte (several strings).
+    CHECK(setStr(mem, L"PagingFiles", std::wstring(L"C:\\pagefile.sys 1024 2048\0D:\\pagefile.sys 0 0\0", 46), REG_MULTI_SZ) && Diagnose(page).status == Status::Off);
+    BYTE was[256], now[256]; DWORD a = sizeof(was), b = sizeof(now);
+    RegGetValueW(HKEY_CURRENT_USER, full(mem).c_str(), L"PagingFiles", RRF_RT_ANY, nullptr, was, &a);
+    CHECK(ApplyRegistry(page, &err) == 1 && str(mem, L"PagingFiles") == L"?:\\pagefile.sys" && Diagnose(page).status == Status::Ok);
+    CHECK(Undo(page).ok && RegGetValueW(HKEY_CURRENT_USER, full(mem).c_str(), L"PagingFiles", RRF_RT_ANY, nullptr, now, &b) == 0 && a == b && !memcmp(was, now, a));
+    // No journal, no change.
+    CHECK(setStr(L"HKCU\\Control Panel\\Desktop", L"WindowArrangementActive", L"0") && Diagnose(snap).status == Status::Off);
+    CreateDirectoryW((dir + L"\\arreglos\\snap.undo.tmp").c_str(), nullptr);   // blocks writing the journal
+    CHECK(ApplyRegistry(snap, &err) == -1 && err != 0 && str(L"HKCU\\Control Panel\\Desktop", L"WindowArrangementActive") == L"0");
+    // A copy that cannot be read is an error, and it is kept: neither undo nor a second fix may lose it.
+    const std::wstring undo = dir + L"\\arreglos\\tools.undo";
+    CHECK(ApplyRegistry(tools, &err) == 2);
+    HANDLE hold = CreateFileW(undo.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(!Undo(tools).ok && num(cmd, L"DisableCMD") == -1);
+    CHECK(setNum(cmd, L"DisableCMD", 1) && ApplyRegistry(tools, &err) == -1 && num(cmd, L"DisableCMD") == 1);
+    CloseHandle(hold);
+    CHECK(CanUndo(tools) && Undo(tools).ok && num(cmd, L"DisableCMD") == 2);
+    // A copy that names anything but this fix's own values is refused whole: it is user-writable and applied elevated.
+    auto forge = [&](const char* t) { HANDLE h = CreateFileW(undo.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n = 0; ::WriteFile(h, t, (DWORD)strlen(t), &n, nullptr); CloseHandle(h); };
+    forge("HKLM|Software\\Policies\\Microsoft\\Windows\\System|DisableCMD|4|01000000\nHKLM|Software\\Foreign|Value|4|01000000\n");
+    CHECK(!Undo(tools).ok && num(cmd, L"DisableCMD") == 2 && num(L"HKLM\\Software\\Foreign", L"Value") == -1 && CanUndo(tools));
+    forge("");
+    CHECK(!Undo(tools).ok);
+    DeleteFileW(undo.c_str());
+    OverrideRegistry(L"");
+    RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
+    Settings::OverrideDir(box + L"\\cfg");
+
+    // Folders are set aside, keeping only the newest copy; a folder in use stays where it is.
+    std::wstring f = dir + L"\\Data", copy = f + L".leafcore";
+    CreateDirectoryW(f.c_str(), nullptr); WriteFile(f + L"\\one.txt", 1);
+    CHECK(SetAside(f) == 0 && !Exists(f) && Exists(copy + L"\\one.txt") && SetAside(f) == 0 && Exists(copy + L"\\one.txt"));
+    CreateDirectoryW(f.c_str(), nullptr); WriteFile(f + L"\\two.txt", 1);
+    HANDLE lock = CreateFileW((f + L"\\two.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(SetAside(f) != 0 && Exists(f + L"\\two.txt") && Exists(copy + L"\\one.txt"));
+    CloseHandle(lock);
+    CHECK(SetAside(f) == 0 && Exists(copy + L"\\two.txt") && !Exists(copy + L"\\one.txt") && !Exists(copy + L"-old"));
+    // Cut off half way last time: the older copy is the only one, so a failure must not lose it.
+    MoveFileW(copy.c_str(), (copy + L"-old").c_str());
+    CreateDirectoryW(f.c_str(), nullptr); WriteFile(f + L"\\three.txt", 1);
+    lock = CreateFileW((f + L"\\three.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(SetAside(f) != 0 && Exists(copy + L"\\two.txt"));
+    CloseHandle(lock);
+    // The folder may be a junction to another disk: what it points to is never emptied.
+    std::wstring target = dir + L"\\target", g = dir + L"\\Linked";
+    CreateDirectoryW(target.c_str(), nullptr); WriteFile(target + L"\\keep.txt", 1);
+    for (int i = 0; i < 2; ++i) {
+        Sys::Run(L"cmd.exe", L"/c mklink /J \"" + g + L"\" \"" + target + L"\"", [](auto&, bool) {});
+        CHECK(Exists(g + L"\\keep.txt") && SetAside(g) == 0 && !Exists(g));
+    }
+    CHECK(Exists(target + L"\\keep.txt"));
+    // An earlier copy is renamed, never overwritten.
+    std::wstring rules = dir + L"\\rules.wfw"; WriteFile(rules, 5);
+    WIN32_FIND_DATAW fd{}; HANDLE ff = INVALID_HANDLE_VALUE;
+    CHECK(KeepOlder(rules) && !Exists(rules) && KeepOlder(rules) && (ff = FindFirstFileW((dir + L"\\rules-*.wfw").c_str(), &fd)) != INVALID_HANDLE_VALUE && fd.nFileSizeLow == 5);
+    FindClose(ff);
+}
+
 int wmain() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     std::wstring box = std::wstring(tmp) + L"wt_selftest_" + std::to_wstring(GetCurrentProcessId());
@@ -590,6 +693,7 @@ int wmain() {
     TestCpuTemp();
     TestLeafMotion();
     TestDrives();
+    TestFixes(box);
     TestSelfUpdate(box);
     RemoveTree(box);
     wprintf(L"\n%s (%d failures)\n", g_fail ? L"SELFTEST FAILED" : L"SELFTEST PASSED", g_fail);

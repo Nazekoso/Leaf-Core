@@ -177,3 +177,30 @@ Cada fase: compilar, pruebas automáticas, pruebas de interfaz sin acciones real
 - **Drivers: descartado** del desarrollo actual. No se crea la sección ni se añade a la barra lateral ni a la interfaz; no se implementa detección, descarga ni instalación de controladores. La investigación previa de fuentes de drivers queda solo como referencia histórica.
 - **Analizador de almacenamiento: pospuesto** a una versión futura. No se integra en Cleaner; nada de análisis de unidades, carpetas o archivos grandes.
 - **Detección de duplicados: pospuesta** junto con el Analizador.
+
+## 10. Reparar › Arreglos (encargo de Sergio, 22/12/2026)
+
+Referencia: FixWin 11.2, de The Windows Club (desarrollador: Paras Sidhu). No es de Microsoft. Solo se tomó la lista de problemas que resuelve; el código es propio. Este encargo sustituye a «Repair se mantiene como está» (9.1) y a «No se modifica el registro» (5) para esta vista.
+
+Motor `FixesEngine` (sin interfaz) y vista `FixesView`, dentro de `RepairPage`. Reglas:
+
+- Cada arreglo pide confirmación y dice qué cambia. Solo se ejecuta uno a la vez.
+- Diagnosticar solo lee el registro.
+- Antes de cambiar un valor del registro se guarda en `%LOCALAPPDATA%\LeafCore\arreglos\<id>.undo`. Sin copia no hay cambio. «Deshacer» lo restaura. Si la copia no se puede leer o nombra otros valores, no se cambia nada.
+- El Firewall se exporta antes de restablecerlo. TCP/IP guarda `red.txt` como referencia (sin deshacer automático). Si ya había una copia, se conserva con su fecha en el nombre.
+- Las carpetas de Windows Update se renombran a `.leafcore`, no se borran.
+- Punto de restauración opcional en los arreglos de más alcance. Si se pide y falla, no se cambia nada.
+
+Descartado de FixWin:
+
+| Función | Motivo |
+|---|---|
+| Internet Explorer, Windows Media Player, Sticky Notes, Office antiguo, imagen de recuperación | Obsoleto |
+| Vaciar la Papelera dañada, borrar listas de accesos, restablecer Edge, Bloc de notas, teclado y panel táctil | Borra datos o preferencias |
+| Restablecer directivas de grupo, contraseñas, activación, reactivar Windows Script Host | Afecta a la seguridad o a la licencia |
+| Registrar todas las DLL o todas las aplicaciones | Puede causar más fallos; SFC, DISM y los arreglos concretos cubren el caso |
+| Filtros de CD/DVD, Wi-Fi tras actualizar, WSL, Sandbox, batería | Muy específico o depende de controladores |
+| OneDrive | Se gestiona en Monitor › Inicio de Windows |
+| Solucionadores de problemas | Windows los ha trasladado: se abre su página en Configuración |
+
+Pruebas: `selftest` usa un registro aislado y carpetas falsas; `tests\window\fixes.ps1` maneja la interfaz en modo simulado.

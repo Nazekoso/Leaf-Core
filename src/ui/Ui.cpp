@@ -24,7 +24,7 @@ void Ui::EndFrame() {
     for (auto& [id, t] : tipState_) t.show = false;
     for (auto& t : tips_) { t.show = true; tipState_[t.id] = t; }
     for (auto it = tipState_.begin(); it != tipState_.end();) {
-        Tooltip(it->second.id, it->second.anchor, it->second.text, it->second.mono, it->second.show);
+        Tooltip(it->second.id, it->second.anchor, it->second.text, it->second.mono, it->second.show, it->second.head);
         auto a = anims_.find(it->first);
         if (!it->second.show && (a == anims_.end() || a->second <= 0.f)) it = tipState_.erase(it); else ++it;
     }
@@ -180,7 +180,7 @@ bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const Rect
     return clicked;
 }
 
-void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono, const std::wstring& name) {
+void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono, const std::wstring& name, const wchar_t* head) {
     RectF r{ cx - 9, cy - 9, 18, 18 };
     RectF hit = r.inset(-4);
     bool hov = Hover(hit);
@@ -192,11 +192,12 @@ void Ui::InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool 
     float h = Anim(id, hov ? 1.f : 0.f, 16.f);
     g.FillEllipse(cx, cy, 9, 9, LerpColor(WithAlpha(pal.textFaint, 0.16f), WithAlpha(pal.accent, 0.9f), h));
     g.Text(L"!", r, 12.f, LerpColor(pal.textDim, pal.onAccent, h), DWRITE_FONT_WEIGHT_BOLD, Align::Center);
-    if (hov) tips_.push_back({ id ^ 0x7177, r, tooltip, mono });
+    if (hov) tips_.push_back({ id ^ 0x7177, r, tooltip, mono, true, head });
     if (focused) FocusRing(r, 9);
 }
 
-void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mono, bool show) {
+void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mono, bool show, const wchar_t* head) {
+    if (!head) head = T(L"COMANDO ORIGINAL DEL BAT");
     float t = Anim(tid, show ? 1.f : 0.f, 16.f);
     if (t <= 0.01f) return;
     if (!show && t < 0.02f) return;
@@ -204,11 +205,11 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     float th = 0;
     g.SetMono(mono);
     float tw = g.MeasureText(text, fs, DWRITE_FONT_WEIGHT_NORMAL, maxW, &th);
-    const float head = mono ? 20.f : 0.f;   // caption above command lines
+    const float headH = mono ? 20.f : 0.f;   // caption above command lines
     g.SetMono(false);
-    if (mono) tw = std::max(tw, g.MeasureText(T(L"COMANDO ORIGINAL DEL BAT"), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+    if (mono) tw = std::max(tw, g.MeasureText(head, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
     g.SetMono(mono);
-    float w = tw + pad * 2 + 2, h = th + pad * 2 + head;
+    float w = tw + pad * 2 + 2, h = th + pad * 2 + headH;
     float x = anchor.x + anchor.w / 2 - w / 2;
     float y = anchor.b() + 10.f + 6.f * (1 - t);
     D2D1_SIZE_F sz = g.dc()->GetSize();
@@ -239,10 +240,10 @@ void Ui::Tooltip(Id tid, const RectF& anchor, const std::wstring& text, bool mon
     }
     if (mono) {
         g.SetMono(false);
-        g.Text(T(L"COMANDO ORIGINAL DEL BAT"), { r.x + pad, r.y + pad - 2, tw + 2, 16 }, 10.5f, pal.accent, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        g.Text(head, { r.x + pad, r.y + pad - 2, tw + 2, 16 }, 10.5f, pal.accent, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         g.SetMono(true);
     }
-    g.Text(text, { r.x + pad, r.y + pad + head, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+    g.Text(text, { r.x + pad, r.y + pad + headH, tw + 2, th + 2 }, fs, pal.text, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
     g.SetMono(false);
     g.SetOpacity(o);
 }

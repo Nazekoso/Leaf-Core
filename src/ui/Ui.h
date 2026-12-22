@@ -79,7 +79,7 @@ public:
     bool IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, bool enabled = true, const std::wstring& tip = L"");
     bool Checkbox(Id id, const RectF& box, bool& value, bool enabled = true, const RectF* extraHit = nullptr,
                   const std::wstring& name = L"");
-    void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"");
+    void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"", const wchar_t* head = nullptr);   // head: caption of a mono tooltip, translated
     // Bubble shown this frame above everything (drawn in EndFrame, opaque, fades in and out).
     void ShowTip(Id id, const RectF& anchor, const std::wstring& text, bool mono = false) { tips_.push_back({ id ^ 0x3C3C5A5A, anchor, text, mono }); }
     // Opaque bubble that opens sideways from `anchor` (right if it fits, else left), never below,
@@ -136,8 +136,8 @@ private:
     std::vector<Id> focusOrder_, lastFocusOrder_;
     bool focusVisible_ = false;
 
-    struct Tip { Id id; RectF anchor; std::wstring text; bool mono; bool show = true; };
-    void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show);
+    struct Tip { Id id; RectF anchor; std::wstring text; bool mono; bool show = true; const wchar_t* head = nullptr; };
+    void Tooltip(Id id, const RectF& anchor, const std::wstring& text, bool mono, bool show, const wchar_t* head);
     std::vector<Tip> tips_;
     std::unordered_map<Id, Tip> tipState_;
 };

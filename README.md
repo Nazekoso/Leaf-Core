@@ -11,7 +11,7 @@ Mantenimiento de Windows en una sola aplicación pequeña, sin instalador ni dep
 | Sección | Para qué sirve |
 |---|---|
 | Limpieza | Borra archivos temporales y vacía la papelera |
-| Reparar | Ejecuta SFC y DISM paso a paso |
+| Reparar | Ejecuta SFC y DISM paso a paso, y ofrece 23 arreglos para problemas concretos de Windows, con copia previa |
 | Updater | Busca y actualiza las aplicaciones instaladas (WinGet) |
 | Monitor | CPU, memoria, GPU, discos, procesos y programas de inicio |
 | Unidades | Salud de los discos, comprobación de errores y optimización |
