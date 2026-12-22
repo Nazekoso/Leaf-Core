@@ -8,7 +8,8 @@
 
 // Monitor: two independent views. "Monitor del sistema" samples CPU, memory, GPU, disks and
 // processes once per second, only while it is on screen. "Inicio de Windows" lists what starts
-// with the session and enables/disables it the way Task Manager does (never deleting anything).
+// with the session, enables/disables it the way Task Manager does, and takes out the entries whose
+// program is gone, always with a copy to put them back.
 namespace {
 
 using Startup::Entry;
@@ -41,6 +42,9 @@ public:
     const wchar_t* BusyText() const override { return ending_ ? L"Finalización de un proceso" : uninstalling_ ? L"Desinstalación de una aplicación" : L"Cambio en el inicio de Windows"; }
     bool OnEscape() override {
         if (endAsk_.pid) { endAsk_ = {}; return true; }
+        if (!removeAsk_.empty()) { removeAsk_.clear(); return true; }
+        if (fix_ >= 0) { fix_ = -1; return true; }
+        if (savedOpen_) { savedOpen_ = false; return true; }
         if (unAsk_ >= 0) { unAsk_ = -1; return true; }
         if (confirm_ < 0) return false; confirm_ = -1; return true;
     }
@@ -54,7 +58,7 @@ public:
 
     void Draw(Ui& ui, const RectF& area) override {
         const float pad = 36;
-        const bool live = confirm_ < 0 && !endAsk_.pid && unAsk_ < 0;
+        const bool live = confirm_ < 0 && !endAsk_.pid && unAsk_ < 0 && fix_ < 0 && removeAsk_.empty() && !savedOpen_;
         RectF a{ area.x + pad, area.y + 8, area.w - 2 * pad, area.h - 8 - 24 };
         ui.g.Text(T(L"Monitor"), { a.x, a.y, a.w - 80, 36 }, 26.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         std::wstring sub = Subtitle();
@@ -71,11 +75,22 @@ public:
         if (view_ == View::Startup) {
             if (ui.IconButton(MakeId("mo-refresh"), { a.r() - 40, a.y + 6, 40, 40 }, Glyph::Refresh, ui.pal.textDim, live && !loading_ && !toggling_ && !uninstalling_, T(L"Actualizar lista")))
                 Load();
+            std::wstring l = Lang::Fmt(T(L"Entradas eliminadas ({0})"), { std::to_wstring(saved_.size()) });
+            float lw = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50, room = a.r() - 48 - lw;
+            const bool wide = room > a.x + 16 + std::max(ui.g.MeasureText(sub, 13.f), ui.g.MeasureText(T(L"Monitor"), 26.f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+            if (wide ? ui.Button(MakeId("mo-saved"), { room, a.y + 8, lw, 36 }, l, BtnStyle::Secondary, live && !toggling_, kUndoGlyph)
+                     : ui.IconButton(MakeId("mo-saved"), { a.r() - 88, a.y + 6, 40, 40 }, kUndoGlyph, ui.pal.textDim, live && !toggling_, l)) {
+                savedOpen_ = true; savedScroll_ = 0; saved_ = Startup::ListSaved();
+                ui.AnimSet(MakeId("mo-sv-in"), 0.f); ui.SetFocus(MakeId("mo-sv-close"), true);
+            }
             DrawStartup(ui, b, live);
         } else DrawSystem(ui, b, live);
         if (confirm_ >= 0) DrawConfirm(ui, area);
         if (endAsk_.pid) DrawEndConfirm(ui, area);
         if (unAsk_ >= 0) DrawUninstallConfirm(ui, area);
+        if (!removeAsk_.empty()) DrawRemoveConfirm(ui, area);
+        else if (fix_ >= 0) DrawFix(ui, area);
+        if (savedOpen_) DrawSaved(ui, area);
     }
 
 private:
@@ -110,6 +125,13 @@ private:
     int listSeq_ = 0;
     int confirm_ = -1;
     std::wstring busyKey_;
+    static constexpr wchar_t kUndoGlyph = 0xE7A7;
+    int fix_ = -1;                              // item whose warning is explained, with what can be done
+    std::vector<Entry> removeAsk_;              // dead entries whose removal awaits confirmation
+    std::vector<Startup::Saved> saved_;         // copies of the removed ones
+    bool savedOpen_ = false;
+    float fixScroll_ = 0, removeScroll_ = 0, savedScroll_ = 0;
+    std::vector<std::wstring> undo_;            // copies of the last removal, for the undo button of its notice
     struct EndAsk { DWORD pid = 0; uint64_t created = 0, mem = 0; std::wstring name, path; } endAsk_;   // process awaiting confirmation
     bool ending_ = false;
     Id tipId_ = 0;                    // Impact bubble of the hovered row, drawn above the list
@@ -117,7 +139,7 @@ private:
     std::wstring tipText_;
     bool tipShow_ = false;
 
-    void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; Host::Announce(Show(info_)); }
+    void Info(LazyText s, bool warn) { info_ = std::move(s); infoWarn_ = warn; ++infoSeq_; undo_.clear(); Host::Announce(Show(info_)); }
 
     std::wstring Subtitle() const {
         if (view_ == View::System) {
@@ -126,7 +148,7 @@ private:
         }
         if (loading_ && items_.empty()) return T(L"Leyendo los programas de inicio...");
         int on = 0, sus = 0;
-        for (auto& e : items_) { if (e.enabled) ++on; if (e.suspicious) ++sus; }
+        for (auto& e : items_) { if (e.enabled) ++on; if (Startup::Blocks(e)) ++sus; }
         std::wstring s = Lang::Fmt(T(L"{0} programas de inicio  \x00B7  {1} activados"), { std::to_wstring(items_.size()), std::to_wstring(on) });
         if (sus) s += L"  \x00B7  " + Lang::Fmt(T(L"{0} para revisar"), { std::to_wstring(sus) });
         return s;
@@ -146,12 +168,13 @@ private:
         int gen = ++gen_;
         std::thread([this, gen] {
             std::vector<Entry> list = Startup::List();
+            std::vector<Startup::Saved> saved = Startup::ListSaved();
             std::vector<Updater::InstalledApp> apps = Updater::ListInstalled(), store = Apps::ListStoreApps();
             apps.insert(apps.end(), store.begin(), store.end());
             std::vector<int> of; for (auto& e : list) of.push_back(Startup::MatchApp(e, apps));
-            Host::Post([this, gen, list = std::move(list), apps = std::move(apps), of = std::move(of)]() mutable {
+            Host::Post([this, gen, saved = std::move(saved), list = std::move(list), apps = std::move(apps), of = std::move(of)]() mutable {
                 if (gen != gen_) return;
-                items_ = std::move(list); apps_ = std::move(apps); appOf_ = std::move(of); unAsk_ = -1;
+                items_ = std::move(list); apps_ = std::move(apps); appOf_ = std::move(of); saved_ = std::move(saved); unAsk_ = fix_ = -1; removeAsk_.clear();
                 loading_ = false; loaded_ = true; confirm_ = -1;
                 Refilter();
                 Host::Announce(Subtitle());
@@ -167,7 +190,7 @@ private:
             const Entry& e = items_[i];
             if (filter_ == SFilter::Enabled && !e.enabled) continue;
             if (filter_ == SFilter::Disabled && e.enabled) continue;
-            if (filter_ == SFilter::Suspicious && !e.suspicious) continue;
+            if (filter_ == SFilter::Suspicious && !Startup::Blocks(e)) continue;
             if (!q.empty() && Lower(Display(e)).find(q) == std::wstring::npos && Lower(e.publisher).find(q) == std::wstring::npos
                 && Lower(e.command).find(q) == std::wstring::npos) continue;
             rows_.push_back(i);
@@ -433,6 +456,20 @@ private:
 
         float listTop = (oneRow ? ty : ty + bh + 8) + bh + 14;
         if (InfoBar(ui, { a.x, listTop, a.w, 40 }, live)) listTop += 50;
+        std::vector<Entry> dead;   // several programs gone: all of them in one go
+        for (auto& e : items_) if (e.removable && !e.reviewed && (!e.needsAdmin || Host::IsAdmin())) dead.push_back(e);
+        if (dead.size() > 1) {
+            RectF b{ a.x, listTop, a.w, 44 };
+            ui.g.FillRound(b, 10, WithAlpha(ui.pal.warn, 0.10f));
+            ui.g.StrokeRound(b, 10, WithAlpha(ui.pal.warn, 0.30f));
+            ui.g.Icon(Glyph::Warning, { b.x + 10, b.y, 26, b.h }, 14.f, ui.pal.warn);
+            std::wstring l = T(L"Eliminar todas"), s = Lang::Fmt(T(L"{0} entradas abren programas que ya no existen."), { std::to_wstring(dead.size()) });
+            float w = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+            ui.g.Text(s, { b.x + 42, b.y, b.w - 42 - w - 18, b.h }, 13.f, ui.pal.text);
+            ui.AccText(MakeId("mo-dead-t"), b, s);
+            if (ui.Button(MakeId("mo-dead"), { b.r() - w - 6, b.y + 6, w, 32 }, l, BtnStyle::Danger, live && !toggling_, Glyph::Delete)) AskRemove(ui, dead);
+            listTop += 54;
+        }
         RectF list{ a.x, listTop, a.w, a.b() - listTop };
         if (loading_ && items_.empty()) {
             ui.Spinner(list.x + 12, list.y + 14, 8, ui.pal.accent, 2.f);
@@ -479,8 +516,12 @@ private:
         ui.g.FillRound(b, 10, WithAlpha(c, 0.10f));
         ui.g.StrokeRound(b, 10, WithAlpha(c, 0.30f));
         ui.g.Icon(infoWarn_ ? Glyph::Warning : Glyph::Check, { b.x + 10, b.y, 26, b.h }, 14.f, c);
-        ui.g.Text(info, { b.x + 42, b.y, b.w - 90, b.h }, 13.f, ui.pal.text);
+        std::wstring ul = T(L"Deshacer eliminación");
+        const float uw = undo_.empty() ? 0.f : ui.g.MeasureText(ul, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+        ui.g.Text(info, { b.x + 42, b.y, b.w - 90 - uw, b.h }, 13.f, ui.pal.text);
+        if (ui.g.MeasureText(info, 13.f) > b.w - 90 - uw && ui.Hover({ b.x, b.y, b.w - 48 - uw, b.h })) ui.ShowTip(MakeId("mo-info-tip"), b, info);
         ui.AccText(MakeId("mo-info-t"), b, info);
+        if (uw > 0 && ui.Button(MakeId("mo-undo"), { b.r() - 44 - uw, b.y + 4, uw, 32 }, ul, BtnStyle::Secondary, live && !toggling_, kUndoGlyph)) PutBack(undo_);
         if (ui.IconButton(MakeId("mo-info-x"), { b.r() - 36, b.y + 6, 28, 28 }, Glyph::Close, ui.pal.textDim, live, T(L"Cerrar aviso"))) info_ = nullptr;
         ui.g.SetOpacity(o);
         return true;
@@ -499,12 +540,12 @@ private:
     void DrawRow(Ui& ui, size_t idx, const RectF& r, bool live) {
         Entry& e = items_[idx];
         Id id = MakeId(e.Key(), 0x1A17);
-        bool hov = ui.Hover(r);
+        bool hov = live && ui.Hover(r);
         bool busyRow = toggling_ && busyKey_ == e.Key();
         float h = ui.Anim(id, hov ? 1.f : 0.f, 14.f);
         ui.Card(r, 12, h * 0.8f);
         float off = ui.Anim(id + 3, e.enabled ? 0.f : 1.f, 10.f);
-        if (e.suspicious) ui.g.FillRound(r, 12, WithAlpha(ui.pal.warn, 0.05f));
+        if (Startup::Blocks(e)) ui.g.FillRound(r, 12, WithAlpha(ui.pal.warn, 0.05f));
         std::wstring name = Display(e);
         ui.AccText(id + 1, { r.x, r.y, r.w * 0.4f, r.h }, name);
         ui.AccHelp(Details(e));
@@ -529,9 +570,9 @@ private:
         std::wstring unName = Lang::Fmt(T(L"Desinstalar {0}"), { app >= 0 ? apps_[app].name : name });
         bool cUn;
         if (labels) {
-            cUn = ui.Button(id + 11, { ux, by, wUn, 32 }, T(L"Desinstalar"), e.suspicious ? BtnStyle::Danger : BtnStyle::Secondary, canUn, Glyph::Delete);
+            cUn = ui.Button(id + 11, { ux, by, wUn, 32 }, T(L"Desinstalar"), Startup::Blocks(e) ? BtnStyle::Danger : BtnStyle::Secondary, canUn, Glyph::Delete);
             ui.acc.back().name = unName;
-        } else cUn = ui.IconButton(id + 11, { ux, by, 34, 34 }, Glyph::Delete, e.suspicious ? ui.pal.err : ui.pal.textDim, canUn, unName);
+        } else cUn = ui.IconButton(id + 11, { ux, by, 34, 34 }, Glyph::Delete, Startup::Blocks(e) ? ui.pal.err : ui.pal.textDim, canUn, unName);
         ui.AccHelp(app >= 0 ? Lang::Fmt(T(apps_[app].store ? L"Abrir Configuración para desinstalar {0}" : L"Abre el desinstalador de {0}, con su propio asistente."), { apps_[app].name })
                             : std::wstring(T(L"No hay una aplicación instalada con desinstalador para este programa.")));
         if (app < 0 && ui.Hover({ ux, by, labels ? wUn : 34.f, 34 })) ui.ShowTip(id + 12, { ux, by, labels ? wUn : 34.f, 34 }, T(L"No hay una aplicación instalada con desinstalador para este programa."));
@@ -540,10 +581,7 @@ private:
                               Lang::Fmt(T(L"Iniciar {0} con Windows"), { name }));
         ui.AccHelp(T(e.enabled ? L"Activado: se abre al iniciar sesión." : L"Desactivado: no se abre al iniciar sesión."));
         if (e.readOnly) ui.AccHelp(T(L"Las entradas de una sola vez se ejecutan en el próximo inicio y se borran solas: no se pueden desactivar."));
-        if (cLoc) {
-            std::wstring args = L"/select,\"" + e.target + L"\"";
-            ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
-        }
+        if (cLoc) Reveal(e.target);
         if (cTog) {
             if (e.enabled) { confirm_ = (int)idx; ui.AnimSet(MakeId("mo-cf-in"), 0.f); ui.SetFocus(MakeId("mo-cf-no"), true); }
             else Toggle(idx, true);   // turning back on restores Windows' default: no confirmation needed
@@ -559,7 +597,8 @@ private:
         float tx = r.x + 58, nameW = std::max(60.f, xImp - 10 - tx);
         ui.g.Text(name, { tx, r.y + 13, nameW, 20 }, 14.f, LerpColor(ui.pal.text, ui.pal.textDim, off * 0.6f), DWRITE_FONT_WEIGHT_SEMI_BOLD);
         std::wstring line2 = (e.publisher.empty() ? std::wstring(T(L"Fabricante desconocido")) : e.publisher) + L"  \x00B7  " + T(SourceText(e.src));
-        ui.g.Text(line2, { tx, r.y + 35, nameW, 18 }, 12.f, ui.pal.textFaint);
+        if (Startup::Blocks(e)) line2 = T(e.suspicious);
+        ui.g.Text(line2, { tx, r.y + 35, nameW, 18 }, 12.f, Startup::Blocks(e) ? ui.pal.warn : ui.pal.textFaint);
         // Impact (Windows' own boot measurements when it has any).
         D2D1_COLOR_F ic = e.impact == Startup::Impact::High ? ui.pal.err : e.impact == Startup::Impact::Medium ? ui.pal.warn : ui.pal.textDim;
         ui.g.Text(T(ImpactText(e.impact)), { xImp, r.y + 13, impW, 20 }, 12.5f, ic, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -571,13 +610,31 @@ private:
 
         std::wstring tag; D2D1_COLOR_F tc = ui.pal.textFaint;
         if (busyRow) { tag = T(L"Aplicando"); tc = ui.pal.accent2; }
-        else if (e.suspicious) { tag = T(L"Para revisar"); tc = ui.pal.warn; }
+        else if (e.suspicious) { tag = T(e.reviewed ? L"Revisado" : e.why == Startup::Why::Missing ? L"Solucionar" : L"Revisar"); tc = e.reviewed ? ui.pal.textDim : ui.pal.warn; }
         else if (e.enabled) { tag = T(L"Activado"); tc = ui.pal.ok; }
         else { tag = T(L"Desactivado"); tc = ui.pal.textFaint; }
-        float pw = std::min(tagW, ui.g.MeasureText(tag, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 22);
-        RectF pr{ xTag + tagW - pw, r.y + r.h / 2 - 11, pw, 22 };
-        ui.Pill(pr, tag, tc);
-        if (hov && ui.Hover(pr) && e.suspicious) ui.ShowTip(id + 7, pr, T(e.suspicious));
+        const bool opens = e.suspicious && !busyRow;   // the tag is the way to the explanation and its options
+        float tw = ui.g.MeasureText(tag, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), pw = std::min(tagW, tw + (opens ? 36.f : 22.f)), ph = opens ? 28.f : 22.f;
+        RectF pr{ xTag + tagW - pw, r.y + (r.h - ph) / 2, pw, ph };
+        if (opens) {
+            const Id fid = id + 20;
+            bool over = live && ui.Hover(pr);
+            if (over) ui.wantHand = true;
+            ui.AccAdd(fid, AccRole::Button, Lang::Fmt(T(L"Opciones para {0}"), { name }), pr, live && !toggling_);
+            ui.AccHelp(T(e.suspicious));
+            bool focused = ui.Focusable(fid, pr);
+            float lit = ui.Lit(fid, over || focused);
+            ui.g.FillRound(pr, ph / 2, WithAlpha(tc, 0.15f + 0.08f * lit));
+            ui.Glow(fid, pr, ph / 2, std::max(lit, 0.3f), &tc);
+            ui.g.Text(tag, { pr.x + 12, pr.y, pr.w - 30, ph }, 11.5f, tc, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.g.Icon(Glyph::Forward, { pr.r() - 21, pr.y, 12, ph }, 8.f, tc);
+            if (focused) ui.FocusRing(pr, ph / 2);
+            if (over) ui.ShowTip(id + 7, pr, T(e.suspicious));
+            if (live && !toggling_ && ((over && ui.released) || ui.FocusActivated(fid))) {
+                fix_ = (int)idx; fixScroll_ = 0; ui.KeepAnimating();
+                ui.AnimSet(MakeId("mo-fx-in"), 0.f); ui.SetFocus(MakeId("mo-fx-no"), true);
+            }
+        } else ui.Pill(pr, tag, tc);
         if (hov && ui.Hover({ tx, r.y, nameW, r.h })) ui.ShowTip(id + 8, { tx, r.y + 10, nameW, 46 }, e.command);
     }
 
@@ -610,6 +667,278 @@ private:
         if (ui.Button(MakeId("mo-cf-no"), no, T(L"Cancelar"), BtnStyle::Secondary, true, 0)) confirm_ = -1;
         else if (ui.Button(MakeId("mo-cf-yes"), yes, T(L"Desactivar"), BtnStyle::Danger, true, Glyph::Power)) { size_t i = (size_t)confirm_; confirm_ = -1; Toggle(i, false); }
         ui.g.SetOpacity(o);
+    }
+
+    // Scrim and card of a dialog, with its icon and titles. Everything drawn until the caller restores
+    // the opacity `o` fades in with it.
+    RectF Dialog(Ui& ui, const RectF& area, Id in, float w, float h, wchar_t icon, D2D1_COLOR_F c, const std::wstring& title, const std::wstring& sub, float& o) {
+        float t = ui.Anim(in, 1.f, 12.f);
+        ui.g.FillRound(area, 0, WithAlpha(Rgba(0x000000), 0.45f * t));
+        o = ui.g.Opacity(); ui.g.SetOpacity(o * t);
+        RectF r{ area.x + (area.w - w) / 2, area.y + (area.h - h) / 2 + 12 * (1 - t), w, h };
+        ui.g.SoftShadow(r, 16, Rgba(0x000000, 0.35f), 24.f);
+        D2D1_COLOR_F solid = ui.pal.baseOpaque; solid.a = 1.f;
+        ui.g.FillRound(r, 16, solid);
+        ui.g.FillRound(r, 16, ui.pal.surfaceHi);
+        ui.g.StrokeRound(r, 16, ui.pal.stroke);
+        ui.g.FillEllipse(r.x + 44, r.y + 46, 20, 20, WithAlpha(c, 0.14f));
+        ui.g.Icon(icon, { r.x + 24, r.y + 26, 40, 40 }, 16.f, c);
+        ui.g.Text(title, { r.x + 78, r.y + 22, r.w - 100, 24 }, 16.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        ui.g.Text(sub, { r.x + 78, r.y + 48, r.w - 100, 18 }, 12.5f, ui.pal.textFaint);
+        return r;
+    }
+    static float Wheel(Ui& ui, Id id, const RectF& list, float& target, float maxScroll) {
+        if (ui.Hover(list)) target -= ui.wheel * 90.f;
+        target = std::clamp(target, 0.f, maxScroll);
+        return ui.Anim(id, target, 16.f);
+    }
+
+    static const wchar_t* WhyHelp(const Entry& e) {
+        switch (e.why) {
+        case Startup::Why::Missing: return e.removable ? T(L"Windows intenta abrirlo en cada inicio y no lo encuentra. Puedes eliminar la entrada: solo se borra este registro del inicio, y Leaf Core guarda antes una copia para restaurarlo.")
+                                                       : T(L"Windows no lo encuentra. Leaf Core no elimina esta entrada porque es de Windows o porque no podría restaurarla completa. Puedes desactivarla.");
+        case Startup::Why::Unknown: return T(L"Está en una unidad de red, extraíble o desconectada, Windows impide leerlo o el comando no deja claro qué archivo abre. Puede que funcione bien, así que Leaf Core no ofrece eliminarlo.");
+        case Startup::Why::Temp: return T(L"Los programas instalados no suelen iniciarse desde ahí. No significa que sea dañino: abre su ubicación y, si no lo reconoces, desactívalo.");
+        case Startup::Why::Unsigned: return T(L"Muchos programas legítimos no están firmados. Si lo reconoces, márcalo como revisado. Si no, abre su ubicación y desactívalo.");
+        case Startup::Why::Duplicate: return T(L"Con una entrada basta: desactiva la que sobre. Si las dos hacen falta, márcala como revisada.");
+        default: return L"";
+        }
+    }
+
+    // What the warning of an entry means, where the entry lives and what can be done about it.
+    void DrawFix(Ui& ui, const RectF& area) {
+        if (fix_ >= (int)items_.size() || !items_[fix_].suspicious) { fix_ = -1; return; }
+        Entry& e = items_[fix_];
+        const bool elevate = e.needsAdmin && !Host::IsAdmin(), remove = e.removable;
+        const float cw = std::min(660.f, area.w - 32), w = cw - 48;
+        struct Line { std::wstring label, text; D2D1_COLOR_F c; bool mono; float h; };
+        std::vector<Line> ls;
+        auto add = [&](std::wstring label, std::wstring text, D2D1_COLOR_F c, bool mono) {
+            float h = 0; ui.g.SetMono(mono); ui.g.MeasureText(text, mono ? 11.5f : 13.f, DWRITE_FONT_WEIGHT_NORMAL, w, &h); ui.g.SetMono(false);
+            ls.push_back({ label, text, c, mono, std::ceil(h) + 2 });
+        };
+        add(L"", T(e.suspicious), ui.pal.warn, false);
+        add(L"", WhyHelp(e), ui.pal.textDim, false);
+        if (e.why == Startup::Why::Duplicate) {
+            std::wstring names;
+            for (auto& x : items_) if (&x != &e && x.enabled && Lower(x.target) == Lower(e.target)) names += (names.empty() ? L"" : L", ") + Display(x) + L" (" + T(SourceText(x.src)) + L")";
+            add(T(L"También lo inicia"), names, ui.pal.textDim, false);
+        }
+        add(T(L"Comando"), e.command, ui.pal.textDim, true);
+        add(T(L"Dónde está la entrada"), Startup::Where(e), ui.pal.textDim, true);
+        if (e.security) add(L"", T(L"Atención: parece de un programa de seguridad. Comprueba que ya no lo usas antes de cambiar nada."), ui.pal.warn, false);
+        if (elevate) add(L"", T(L"Esta entrada es de todo el equipo: para cambiarla, Leaf Core tiene que abrirse como administrador."), ui.pal.warn, false);
+        float body = 0; for (auto& l : ls) body += (l.label.empty() ? 0.f : 18.f) + l.h + 10;
+
+        enum { Close, Elevate, Remove, Open, Review, Disable };
+        struct Act { int what; std::wstring label; BtnStyle st; wchar_t icon; const char* id; float w; };
+        std::vector<Act> acts{ { Close, T(remove ? L"Cancelar" : L"Cerrar"), BtnStyle::Secondary, 0, "mo-fx-no", 0 } };
+        if (e.exists) acts.push_back({ Open, T(L"Abrir ubicación"), BtnStyle::Secondary, Glyph::OpenFolder, "mo-fx-open", 0 });
+        if (!remove) acts.push_back({ Review, T(e.reviewed ? L"Quitar la marca" : L"Marcar como revisado"), BtnStyle::Secondary, Glyph::Check, "mo-fx-mark", 0 });
+        if (elevate) acts.push_back({ Elevate, T(L"Reiniciar como administrador"), BtnStyle::Primary, Glyph::Shield, "mo-fx-elev", 0 });
+        else if (remove) acts.push_back({ Remove, T(L"Eliminar entrada"), BtnStyle::Danger, Glyph::Delete, "mo-fx-del", 0 });
+        else if (e.enabled && !e.readOnly) acts.push_back({ Disable, T(L"Desactivar"), BtnStyle::Danger, Glyph::Power, "mo-fx-off", 0 });
+        float all = -10; for (auto& a : acts) { a.w = ui.g.MeasureText(a.label, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (a.icon ? 50 : 44); all += a.w + 10; }
+        const size_t firstRow = all <= w ? 0 : acts.size() / 2;   // too wide: two rows
+        const float foot = firstRow ? 106.f : 62.f;
+        const float ch = std::min(84 + body + foot + 8, area.h - 16);
+        float o;
+        std::wstring title = Display(e), sub = (e.publisher.empty() ? std::wstring(T(L"Fabricante desconocido")) : e.publisher) + L"  \x00B7  " + T(SourceText(e.src));
+        RectF c = Dialog(ui, area, MakeId("mo-fx-in"), cw, ch, remove ? Glyph::Delete : Glyph::Warning, ui.pal.warn, title, sub, o);
+        RectF list{ c.x + 24, c.y + 84, w, ch - 84 - foot };
+        const float maxScroll = std::max(0.f, body - list.h), sy = Wheel(ui, MakeId("mo-fx-scroll"), list, fixScroll_, maxScroll);
+        std::wstring said = sub;
+        ui.BeginList(list, sy, maxScroll, 0);
+        float y = list.y - sy;
+        for (size_t i = 0; i < ls.size(); ++i) {
+            auto& l = ls[i];
+            if (!l.label.empty()) { ui.g.Text(l.label, { list.x, y, w, 16 }, 11.5f, ui.pal.textFaint, DWRITE_FONT_WEIGHT_SEMI_BOLD); y += 18; }
+            ui.g.SetMono(l.mono);
+            ui.g.Text(l.text, { list.x, y, w + 2, l.h + 2 }, l.mono ? 11.5f : 13.f, l.c, i ? DWRITE_FONT_WEIGHT_NORMAL : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Left, false, true);
+            ui.g.SetMono(false);
+            y += l.h + 10;
+            said += L". " + (l.label.empty() ? L"" : l.label + L": ") + l.text;
+        }
+        ui.EndList();
+        ui.AccText(MakeId("mo-fx-t"), c, title);
+        ui.AccHelp(said);
+        int hit = -1;
+        auto row = [&](size_t from, size_t to, float by) {
+            float x = c.r() - 24; for (size_t i = from; i < to; ++i) x -= acts[i].w + (i > from ? 10 : 0);
+            for (size_t i = from; i < to; ++i) { if (ui.Button(MakeId(acts[i].id), { x, by, acts[i].w, 38 }, acts[i].label, acts[i].st, !toggling_, acts[i].icon)) hit = acts[i].what; x += acts[i].w + 10; }
+        };
+        if (firstRow) row(0, firstRow, c.b() - 100);
+        row(firstRow, acts.size(), c.b() - 56);
+        ui.g.SetOpacity(o);
+        const size_t i = (size_t)fix_;
+        switch (hit) {
+        case Close: fix_ = -1; break;
+        case Elevate: Host::RestartAsAdmin(PageMonitor); break;
+        case Remove: { std::vector<Entry> one{ e }; fix_ = -1; AskRemove(ui, one); break; }
+        case Open: Reveal(e.target); break;
+        case Review:
+            fix_ = -1;
+            if (std::wstring n = Display(e); !Startup::SetReviewed(e, !e.reviewed)) Info(Lazy(L"No se pudo guardar la preferencia."), true);
+            else if (e.reviewed) Info([n] { return Lang::Fmt(T(L"{0} queda como revisado. Volverá a avisar si cambia su comando."), { n }); }, false);
+            else Info([n] { return Lang::Fmt(T(L"{0} vuelve a estar para revisar."), { n }); }, false);
+            Refilter();
+            break;
+        case Disable: fix_ = -1; Toggle(i, false); break;   // explained here already
+        }
+    }
+
+    static void Reveal(const std::wstring& file) {
+        std::wstring args = L"/select,\"" + file + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+
+    void AskRemove(Ui& ui, const std::vector<Entry>& list) {
+        removeAsk_ = list; removeScroll_ = 0;
+        ui.AnimSet(MakeId("mo-rm-in"), 0.f); ui.SetFocus(MakeId("mo-rm-no"), true); ui.KeepAnimating();
+    }
+
+    void DrawRemoveConfirm(Ui& ui, const RectF& area) {
+        const float cw = std::min(580.f, area.w - 32), w = cw - 48, rh = 46;
+        const size_t n = removeAsk_.size();
+        std::wstring title = n == 1 ? Lang::Fmt(T(L"¿Eliminar {0} del inicio de Windows?"), { Display(removeAsk_[0]) }) : Lang::Fmt(T(L"¿Eliminar {0} entradas del inicio de Windows?"), { std::to_wstring(n) });
+        std::wstring sub = T(L"El programa que abren ya no existe."), body = T(L"Se borra solo la entrada del inicio: ningún archivo ni ninguna otra clave. Leaf Core guarda antes una copia, y podrás restaurarla en «Entradas eliminadas».");
+        if (n == 1) sub = T(removeAsk_[0].suspicious);
+        for (auto& e : removeAsk_) if (e.security) { body += L"\n\n" + (n > 1 ? Display(e) + L". " : std::wstring()) + T(L"Atención: parece de un programa de seguridad. Comprueba que ya no lo usas antes de cambiar nada."); break; }
+        float bh = 0; ui.g.MeasureText(body, 13.f, DWRITE_FONT_WEIGHT_NORMAL, w, &bh); bh = std::ceil(bh) + 4;
+        const float want = n * rh, ch = std::min({ 84 + bh + 10 + want + 74, 84 + bh + 10 + 5.5f * rh + 74, area.h - 16 });
+        float o;
+        RectF c = Dialog(ui, area, MakeId("mo-rm-in"), cw, ch, Glyph::Delete, ui.pal.err, title, sub, o);
+        ui.g.Text(body, { c.x + 24, c.y + 84, w + 2, bh }, 13.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, false, true);
+        RectF list{ c.x + 24, c.y + 84 + bh + 10, w, ch - 84 - bh - 10 - 74 };
+        const float maxScroll = std::max(0.f, want - list.h), sy = Wheel(ui, MakeId("mo-rm-scroll"), list, removeScroll_, maxScroll);
+        std::wstring said = sub + L". " + body;
+        ui.BeginList(list, sy, maxScroll, 0);
+        for (size_t i = 0; i < n; ++i) {
+            const Entry& e = removeAsk_[i]; float y = list.y + i * rh - sy;
+            std::wstring where = std::wstring(T(SourceText(e.src))) + L"  \x00B7  " + e.command;
+            if (i) ui.g.Line(list.x, y, list.r(), y, WithAlpha(ui.pal.textFaint, 0.16f));
+            ui.g.Text(Display(e), { list.x, y + 5, w, 18 }, 13.f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.g.Text(where, { list.x, y + 23, w, 18 }, 12.f, ui.pal.textFaint);
+            if (ui.Hover({ list.x, y, w, rh }) && ui.g.MeasureText(where, 12.f) > w) ui.ShowTip(MakeId("mo-rm-tip", i), { list.x, y, w, rh }, e.command);
+            said += L". " + Display(e) + L": " + where;
+        }
+        ui.EndList();
+        ui.AccText(MakeId("mo-rm-t"), c, title);
+        ui.AccHelp(said);
+        std::wstring yesL = T(L"Eliminar");
+        float bw = std::max(ui.g.MeasureText(T(L"Cancelar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD), ui.g.MeasureText(yesL, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 52;
+        RectF yes{ c.r() - 24 - bw, c.b() - 56, bw, 38 }, no{ yes.x - 10 - bw, yes.y, bw, 38 };
+        if (ui.Button(MakeId("mo-rm-no"), no, T(L"Cancelar"), BtnStyle::Secondary, true, 0)) removeAsk_.clear();
+        else if (ui.Button(MakeId("mo-rm-yes"), yes, yesL, BtnStyle::Danger, true, Glyph::Delete)) { std::vector<Entry> l = std::move(removeAsk_); removeAsk_.clear(); Remove(std::move(l)); }
+        ui.g.SetOpacity(o);
+    }
+
+    void DrawSaved(Ui& ui, const RectF& area) {
+        const float cw = std::min(620.f, area.w - 32), w = cw - 48, rh = 58;
+        const size_t n = saved_.size();
+        const float want = std::max<size_t>(1, n) * rh, ch = std::min({ 84 + want + 74, 84 + 5.5f * rh + 74, area.h - 16 });
+        std::wstring title = T(L"Entradas eliminadas"), sub = T(L"Copias guardadas por Leaf Core: restaurar una la deja como estaba.");
+        float o;
+        RectF c = Dialog(ui, area, MakeId("mo-sv-in"), cw, ch, kUndoGlyph, ui.pal.accent, title, sub, o);
+        ui.AccText(MakeId("mo-sv-t"), c, title);
+        ui.AccHelp(sub);
+        RectF list{ c.x + 24, c.y + 84, w, ch - 84 - 74 };
+        const float maxScroll = std::max(0.f, want - list.h), sy = Wheel(ui, MakeId("mo-sv-scroll"), list, savedScroll_, maxScroll);
+        std::wstring l = T(L"Restaurar entrada"), again;
+        const float bw = ui.g.MeasureText(l, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 50;
+        ui.BeginList(list, sy, maxScroll, 0);
+        if (!n) {
+            std::wstring s = T(L"No has eliminado ninguna entrada.");
+            ui.g.Text(s, list, 13.f, ui.pal.textDim, DWRITE_FONT_WEIGHT_NORMAL, Align::Center);
+            ui.AccText(MakeId("mo-sv-none"), list, s);
+        }
+        const Id focus = ui.Focused();
+        for (size_t i = 0; i < n; ++i) {
+            const auto& s = saved_[i]; float y = list.y + i * rh - sy;
+            const bool can = !s.e.needsAdmin || Host::IsAdmin();
+            if (i) ui.g.Line(list.x, y, list.r(), y, WithAlpha(ui.pal.textFaint, 0.16f));
+            std::wstring where = s.when + L"  \x00B7  " + T(SourceText(s.e.src)) + L"  \x00B7  " + s.e.command;
+            const float tw = w - bw - 16;
+            ui.g.Text(Display(s.e), { list.x, y + 10, tw, 20 }, 13.5f, ui.pal.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            ui.g.Text(where, { list.x, y + 30, tw, 18 }, 12.f, ui.pal.textFaint);
+            ui.AccText(MakeId("mo-sv-row", i), { list.x, y, tw, rh }, Display(s.e));
+            ui.AccHelp(where);
+            if (ui.Hover({ list.x, y, tw, rh }) && ui.g.MeasureText(where, 12.f) > tw) ui.ShowTip(MakeId("mo-sv-tip", i), { list.x, y, tw, rh }, s.e.command);
+            const Id bid = MakeId("mo-sv-go", i); RectF br{ list.r() - bw - 8, y + 12, bw, 34 };
+            if (ui.Button(bid, br, l, BtnStyle::Secondary, can && !toggling_, kUndoGlyph)) again = s.file;
+            ui.acc.back().name = Lang::Fmt(T(L"Restaurar {0}"), { Display(s.e) });
+            if (!can) {
+                ui.AccHelp(T(L"Hace falta abrir Leaf Core como administrador."));
+                if (ui.Hover(br)) ui.ShowTip(MakeId("mo-sv-adm", i), br, T(L"Hace falta abrir Leaf Core como administrador."));
+            }
+            if (focus == bid) savedScroll_ = Ui::Reveal(savedScroll_, i * rh, rh, list.h, maxScroll);
+        }
+        ui.EndList();
+        float zw = ui.g.MeasureText(T(L"Cerrar"), 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 52;
+        if (ui.Button(MakeId("mo-sv-close"), { c.r() - 24 - zw, c.b() - 56, zw, 38 }, T(L"Cerrar"), BtnStyle::Secondary)) savedOpen_ = false;
+        ui.g.SetOpacity(o);
+        if (!again.empty()) { savedOpen_ = false; PutBack({ again }); }
+    }
+
+    static std::wstring Failed(const std::wstring& n, const Startup::Removal& r) {
+        const std::wstring err = std::to_wstring(r.err);
+        switch (r.step) {
+        case Startup::Removal::NotAllowed: return Lang::Fmt(T(L"No se eliminó {0}: Leaf Core no podría restaurar esta entrada completa."), { n });
+        case Startup::Removal::Changed: return Lang::Fmt(T(L"No se eliminó {0}: la entrada ha cambiado desde que se leyó. Pulsa Actualizar lista."), { n });
+        case Startup::Removal::Found: return Lang::Fmt(T(L"No se eliminó {0}: ahora el programa existe o no se puede comprobar."), { n });
+        case Startup::Removal::Backup: return Lang::Fmt(T(L"No se eliminó {0}: no se pudo guardar la copia (error {1})."), { n, err });
+        default: return Lang::Fmt(T(L"No se pudo eliminar {0} (error {1})."), { n, err });
+        }
+    }
+
+    void Remove(std::vector<Entry> list) {
+        if (toggling_ || list.empty()) return;
+        toggling_ = true; busyKey_ = list[0].Key(); info_ = nullptr;
+        std::thread([this, list = std::move(list)] {
+            std::vector<Startup::Removal> rs;
+            for (auto& e : list) rs.push_back(Startup::Remove(e));
+            Host::Post([this, list, rs] {
+                toggling_ = false; busyKey_.clear();
+                std::vector<std::wstring> files; std::wstring first; size_t done = 0, bad = rs.size();
+                for (size_t i = 0; i < rs.size(); ++i) {
+                    if (rs[i].step != Startup::Removal::Done) { if (bad == rs.size()) bad = i; continue; }
+                    if (!done++) first = Display(list[i]);
+                    if (!rs[i].file.empty()) files.push_back(rs[i].file);
+                    for (size_t k = 0; k < items_.size(); ++k) if (items_[k].Key() == list[i].Key()) { items_.erase(items_.begin() + k); if (k < appOf_.size()) appOf_.erase(appOf_.begin() + k); break; }
+                }
+                Startup::Flag(items_);
+                saved_ = Startup::ListSaved();
+                Refilter();
+                LazyText ok = [first, done] { return done == 1 ? Lang::Fmt(T(L"{0} ya no está en el inicio de Windows."), { first }) : Lang::Fmt(T(L"{0} entradas eliminadas del inicio de Windows."), { std::to_wstring(done) }); };
+                if (bad == rs.size()) Info(ok, false);
+                else Info([ok, done, n = Display(list[bad]), r = rs[bad]] { return (done ? Show(ok) + L" " : std::wstring()) + Failed(n, r); }, true);
+                undo_ = files;
+            });
+        }).detach();
+    }
+
+    void PutBack(std::vector<std::wstring> files) {
+        if (toggling_ || files.empty()) return;
+        toggling_ = true; info_ = nullptr; undo_.clear();
+        std::thread([this, files] {
+            std::vector<Startup::Saved> all = Startup::ListSaved();
+            size_t done = 0; DWORD err = 0; std::wstring bad, last;
+            for (auto& f : files) {
+                std::wstring n; for (auto& s : all) if (s.file == f) n = Display(s.e);
+                if (DWORD r = Startup::Restore(f)) { if (!err) { err = r; bad = n; } } else { ++done; last = n; }
+            }
+            Host::Post([this, done, err, bad, last] {
+                toggling_ = false;
+                LazyText m = [done, err, bad, last] {
+                    std::wstring s = done == 1 ? Lang::Fmt(T(L"{0} vuelve a estar en el inicio de Windows, como antes."), { last }) : done ? Lang::Fmt(T(L"{0} entradas restauradas."), { std::to_wstring(done) }) : L"";
+                    if (!err) return s;
+                    return (s.empty() ? s : s + L" ") + (err == ERROR_ALREADY_EXISTS ? Lang::Fmt(T(L"No se restauró {0}: ya hay otra entrada con ese nombre."), { bad })
+                                                                                     : Lang::Fmt(T(L"No se pudo restaurar {0} (error {1})."), { bad, std::to_wstring(err) }));
+                };
+                Load();
+                Info(m, err != 0);
+            });
+        }).detach();
     }
 
     void AskEnd(Ui& ui, const SysMon::Proc& p) {
@@ -774,6 +1103,7 @@ private:
                 std::wstring n = Display(e);
                 if (err) { Info([n, err] { return Lang::Fmt(T(L"No se pudo cambiar {0} (error {1}). No se ha modificado nada."), { n, std::to_wstring(err) }); }, true); return; }
                 for (auto& x : items_) if (x.Key() == e.Key()) x.enabled = enable;
+                Startup::Flag(items_);
                 Refilter();
                 if (enable) Info([n] { return Lang::Fmt(T(L"{0} se abrirá al iniciar Windows."), { n }); }, false);
                 else Info([n] { return Lang::Fmt(T(L"{0} ya no se abrirá al iniciar Windows."), { n }); }, false);

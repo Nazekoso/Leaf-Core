@@ -6,6 +6,7 @@
 #include "core/Sys.h"
 #include "ui/Ui.h"
 #include "ui/Access.h"
+#include "modules/StartupEngine.h"
 #include "modules/SystemEngine.h"
 #include "modules/SelfUpdateEngine.h"
 #include "modules/SelfUpdateUi.h"
@@ -526,6 +527,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 #ifdef WT_TEST_HOOKS
     // LC_TEST_DIR: preferences and updates in a sandbox folder instead of %LOCALAPPDATA%\LeafCore.
     { wchar_t d[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"LC_TEST_DIR", d, MAX_PATH); if (n && n < MAX_PATH) Settings::OverrideDir(d); }
+    // LC_TEST_STARTUP: startup entries under HKCU\Software\LeafCoreTest-<value> and <LC_TEST_DIR>\startup, never the real ones.
+    { wchar_t d[64]; DWORD n = GetEnvironmentVariableW(L"LC_TEST_STARTUP", d, 64); if (n && n < 64) Startup::SetTestRoot(std::wstring(L"Software\\LeafCoreTest-") + d, Settings::Dir() + L"\\startup"); }
 #endif
     if (int code = 0; argv && SelfUpdate::RunHelper(argc, argv, code)) { LocalFree(argv); return code; }
     std::wstring updatedFrom, shownEvent;   // set by the updater when it starts this process

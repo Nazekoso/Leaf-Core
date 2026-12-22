@@ -18,6 +18,7 @@
 #include "../src/modules/LeafMotion.h"
 #include "../src/core/Lang.h"
 #include "../src/ui/Ui.h"
+#include <shlobj.h>
 #include <winioctl.h>
 #include <cstdio>
 #include <set>
@@ -335,6 +336,164 @@ static void TestStartup() {
     bool named = true; for (auto& x : list) if (x.name.empty() || x.command.empty()) named = false;
     CHECK(named);
     wprintf(L"  (%d startup entries read)\n", (int)list.size());
+}
+
+// "Para revisar": when a program is really gone, and taking a dead entry out and back. Everything runs
+// on HKCU\\Software\\LeafCoreTest-<pid> and folders of the sandbox; one task without triggers is created and deleted.
+static void TestStartupFix(const std::wstring& box) {
+    wprintf(L"[startup: para revisar]\n");
+    using namespace Startup;
+    const std::wstring dir = box + L"\\ini cio", there = dir + L"\\app.exe", gone = dir + L"\\gone.exe", win = Sys::WindowsDir(), sys = win + L"\\System32";
+    CreateDirectoryW(dir.c_str(), nullptr); WriteFile(there, 1); WriteFile(dir + L"\\lib.dll", 1); WriteFile(dir + L"\\s.vbs", 1);
+    auto is = [](const std::wstring& c, Presence p, bool shared = false) { return Locate(c, shared).state == p; };
+    const auto Y = Presence::Present, N = Presence::Missing, U = Presence::Unknown;
+    // Only "not found" on a fixed drive means gone.
+    for (UINT d : { DRIVE_FIXED, DRIVE_REMOVABLE, DRIVE_REMOTE, DRIVE_CDROM, DRIVE_RAMDISK, DRIVE_UNKNOWN, DRIVE_NO_ROOT_DIR })
+        for (DWORD e : { ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_ACCESS_DENIED, ERROR_NOT_READY, ERROR_BAD_NETPATH, ERROR_SHARING_VIOLATION, ERROR_INVALID_NAME, ERROR_CANT_ACCESS_FILE })
+            if ((Judge(d, e) == N) != (d == DRIVE_FIXED && (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND))) CHECK(!"Judge");
+    CHECK(Judge(DRIVE_REMOTE, 0) == Y && Judge(DRIVE_FIXED, ERROR_FILE_NOT_FOUND) == N);
+    // Quotes, arguments, spaces without quotes, variables, extensions.
+    CHECK(is(L"\"" + there + L"\" -x", Y) && is(there + L" -x \"y z\"", Y) && is(there, Y) && is(dir + L"\\app -x", Y));
+    CHECK(is(L"\"" + gone + L"\" -x", N) && is(gone + L" --url=http://a.b/?c -x", N) && is(gone, N) && is(dir + L"\\nodir\\x.exe", N));
+    CHECK(Locate(gone + L" -x").target == gone && Locate(there + L" -x").target == there);
+    SetEnvironmentVariableW(L"LC_T", dir.c_str());
+    CHECK(is(L"\"%LC_T%\\app.exe\"", Y) && is(L"%LC_T%\\gone.exe /a", N) && is(L"%LC_NOPE%\\gone.exe", U));
+    SetEnvironmentVariableW(L"LC_T", nullptr);
+    CHECK(is(L"%APPDATA%\\LeafCoreNope\\x.exe", N) && is(L"%APPDATA%\\LeafCoreNope\\x.exe", U, true));   // another user may have it
+    CHECK(is(dir, Y) && is(L"\"" + dir + L"\"", Y));   // opens a folder
+    // Not certain: network, no such drive, no folder, relative, URL, Store, broken quotes, nothing.
+    std::wstring freeDrive; for (wchar_t c = L'Z'; c > L'C'; --c) { std::wstring r{ c, L':', L'\\' }; if (GetDriveTypeW(r.c_str()) == DRIVE_NO_ROOT_DIR) { freeDrive = r; break; } }
+    CHECK(!freeDrive.empty() && is(freeDrive + L"app\\x.exe", U) && is(L"\\\\localhost\\leafcore-no-such-share\\x.exe", U));
+    CHECK(is(L"leafcore-nope.exe -x", U) && is(L"sub\\x.exe", U) && is(L"steam://run/1", U) && is(L"\"" + gone, U) && is(L"", U) && is(L"   ", U));
+    CHECK(is(L"C:\\Program Files\\WindowsApps\\Leaf.Nope_1.0_x64__abc\\x.exe", U));
+    const std::wstring priv = box + L"\\private"; auto icacls = [](const std::wstring& a) { Sys::Run(L"icacls.exe", a, [](auto&, bool) {}); };
+    CreateDirectoryW(priv.c_str(), nullptr); WriteFile(priv + L"\\x.exe", 1);
+    icacls(L"\"" + priv + L"\\x.exe\" /deny *S-1-1-0:(RA)"); icacls(L"\"" + priv + L"\" /deny *S-1-1-0:(RD)");
+    CHECK(!is(priv + L"\\x.exe", N));   // it cannot be read, but it is there
+    icacls(L"\"" + priv + L"\" /reset"); icacls(L"\"" + priv + L"\\x.exe\" /reset");
+    Sys::Run(L"cmd.exe", L"/c mklink /J \"" + box + L"\\junction\" \"" + dir + L"\"", [](auto&, bool) {});
+    CHECK(is(box + L"\\junction\\app.exe", Y) && is(box + L"\\junction\\gone.exe", U));
+    // PATH, App Paths, 32-bit folders.
+    CHECK(is(L"notepad.exe x.txt", Y) && is(L"notepad", Y));
+    CHECK(is(sys + L"\\leafcore-nope.exe", N) && Exists(win + L"\\SysWOW64\\msvbvm60.dll") == (is(sys + L"\\msvbvm60.dll", U)));
+    // Programs that run another file.
+    const std::wstring q = L"\"";
+    CHECK(is(L"rundll32.exe \"" + dir + L"\\lib.dll\",Go", Y) && is(L"rundll32.exe " + dir + L"\\nolib.dll,Go", N) && is(L"rundll32.exe shell32.dll,Go", Y) && is(L"rundll32 leafcore-nope.dll,Go", U));
+    CHECK(is(L"wscript.exe //B \"" + dir + L"\\s.vbs\"", Y) && is(L"cscript \"" + dir + L"\\no.vbs\" /a", N) && is(L"wscript.exe //B " + freeDrive + L"s.vbs", U));
+    CHECK(is(L"powershell.exe -NoProfile -File \"" + dir + L"\\no.ps1\"", N) && is(L"powershell.exe -Command \"& 'C:\\nope.ps1'\"", Y));
+    CHECK(is(L"cmd.exe /c \"" + gone + q, N) && is(L"cmd /c \"\"" + gone + L"\" -x\"", N) && is(L"cmd.exe /c start \"\" \"" + gone + q, Y) && is(L"cmd.exe /c \"" + gone + L"\" & exit", Y) && is(L"cmd.exe /c " + dir + L"\\x.bat", Y));
+
+    // ---- Taking out and putting back ----
+    const std::wstring root = L"Software\\LeafCoreTest-" + std::to_wstring(GetCurrentProcessId()), folders = box + L"\\startup";
+    for (auto* f : { L"", L"\\user", L"\\common" }) CreateDirectoryW((folders + f).c_str(), nullptr);
+    SetTestRoot(root, folders);
+    auto set = [&](const std::wstring& key, const wchar_t* name, DWORD type, const void* d, DWORD n) { return RegSetKeyValueW(HKEY_CURRENT_USER, (root + key).c_str(), name, type, d, n) == 0; };
+    auto get = [&](const std::wstring& key, const wchar_t* name, DWORD& type) { std::vector<BYTE> v(4096); DWORD n = 4096; type = 0;
+        if (RegGetValueW(HKEY_CURRENT_USER, (root + key).c_str(), name, RRF_RT_ANY | RRF_NOEXPAND, &type, v.data(), &n)) v.clear(); else v.resize(n); return v; };
+    auto entry = [&](const wchar_t* name) { for (auto& e : List()) if (e.name == name) return e; Entry none; none.name = L"?"; return none; };
+    auto str = [&](const std::wstring& key, const wchar_t* name, const std::wstring& v, DWORD type = REG_SZ) { return set(key, name, type, v.c_str(), (DWORD)(v.size() + 1) * 2); };
+    CHECK(str(L"\\Entries\\0", L"Dead", q + gone + L"\" -x") && str(L"\\Entries\\0", L"Alive", there) && str(L"\\Entries\\0", L"Net", L"\\\\localhost\\leafcore-no-such-share\\x.exe"));
+    CHECK(str(L"\\Entries\\2", L"Dead", L"%SystemDrive%\\LeafCoreNope\\x.exe", REG_EXPAND_SZ) && str(L"\\Entries\\3", L"!Once", gone));
+    const BYTE off[12] = { 3, 0, 0, 0, 9, 8, 7, 6, 5, 4, 3, 2 };
+    CHECK(set(L"\\HKCU\\Run", L"Dead", REG_BINARY, off, 12) && set(L"\\HKLM\\Run32", L"Dead", REG_BINARY, off, 12));
+    CHECK(List().size() == 5);
+    Entry dead = entry(L"Dead"), alive = entry(L"Alive"), net = entry(L"Net");
+    CHECK(dead.why == Why::Missing && dead.removable && !dead.enabled && alive.why != Why::Missing && !alive.removable && net.why == Why::Unknown && !net.removable);
+    CHECK(Remove(alive).step == Removal::Found && Remove(net).step == Removal::Found && entry(L"Alive").name == L"Alive");   // checked again, whatever the caller says
+    Entry stale = dead; stale.command += L" ";
+    CHECK(Remove(stale).step == Removal::Changed && entry(L"Dead").name == L"Dead");
+    Entry never = dead; never.name = L"NotThere";
+    CHECK(Remove(never).step == Removal::Changed);
+    DWORD ty = 0, ty2 = 0;
+    for (int src : { 0, 2, 3 }) {
+        const wchar_t* name = src == 3 ? L"!Once" : L"Dead";
+        const std::wstring key = L"\\Entries\\" + std::to_wstring(src), mark = src == 0 ? L"\\HKCU\\Run" : L"\\HKLM\\Run32";
+        Entry e; for (auto& x : List()) if ((int)x.src == src && x.name == name) e = x;
+        auto before = get(key, name, ty), m0 = get(mark, name, ty2); const DWORD t0 = ty, mt0 = ty2;
+        Removal r = Remove(e);
+        CHECK(e.removable && r.step == Removal::Done && Exists(r.file) && get(key, name, ty).empty() && (src == 3 || get(mark, name, ty2).empty()));
+        CHECK(ListSaved().size() == 1 && ListSaved()[0].e.name == name && ListSaved()[0].e.command == e.command && ListSaved()[0].e.needsAdmin == (src == 2));
+        CHECK(Restore(r.file) == 0 && get(key, name, ty) == before && ty == t0 && get(mark, name, ty2) == m0 && ty2 == mt0 && !Exists(r.file) && ListSaved().empty());
+    }
+    CHECK(entry(L"Alive").command == there && List().size() == 5);   // the neighbours were never touched
+    {   // Something new took its place: it is not overwritten, and the copy is kept.
+        Removal r = Remove(entry(L"Dead"));
+        CHECK(r.step == Removal::Done && str(L"\\Entries\\0", L"Dead", there) && Restore(r.file) == ERROR_ALREADY_EXISTS && Exists(r.file) && entry(L"Dead").command == there);
+        CHECK(RegDeleteKeyValueW(HKEY_CURRENT_USER, (root + L"\\Entries\\0").c_str(), L"Dead") == 0 && Restore(r.file) == 0 && entry(L"Dead").command == dead.command);
+    }
+    {   // No copy, no removal.
+        Settings::OverrideDir(box + L"\\cfg-blocked"); Settings::Dir(); WriteFile(box + L"\\cfg-blocked\\inicio", 1);
+        Removal r = Remove(dead);
+        CHECK(r.step == Removal::Backup && r.err != 0 && r.file.empty() && entry(L"Dead").command == dead.command);
+        Settings::OverrideDir(box + L"\\cfg");
+    }
+    {   // A damaged or forged copy is refused and changes nothing.
+        Removal r = Remove(entry(L"Dead"));
+        const std::wstring bad = box + L"\\cfg\\inicio\\bad.lcstart";
+        auto forge = [&](const std::string& s) { HANDLE h = CreateFileW(bad.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n; ::WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr); CloseHandle(h); return Restore(bad); };
+        CHECK(forge("leafcore-startup=1\nsrc=0\nname=4100\n") == ERROR_FILE_CORRUPT && forge("x") == ERROR_FILE_CORRUPT);
+        const std::string evil = "leafcore-startup=1\nsrc=1\nname=45007600\ncommand=45007600\nwhen=\ntype=1\nattrs=0\nlogon=0\nsddl=\ndata=450076000000\nend=1\n";
+        CHECK(!Sys::IsElevated() || forge(evil) == ERROR_INVALID_OWNER);   // "for all users", but not written by an administrator's Leaf Core
+        CHECK(get(L"\\Entries\\1", L"Ev", ty).empty());
+        DeleteFileW(bad.c_str());
+        CHECK(Restore(r.file) == 0);
+    }
+    {   // A shortcut in the Startup folder.
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const std::wstring lnk = folders + L"\\user\\Dead link.lnk", other = folders + L"\\user\\Other.lnk";
+        for (auto& f : { lnk, other }) {
+            ComPtr<IShellLinkW> sl; ComPtr<IPersistFile> pf;
+            CHECK(SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&sl))) && SUCCEEDED(sl.As(&pf)));
+            sl->SetPath(f == lnk ? gone.c_str() : there.c_str()); sl->SetArguments(L"-min"); pf->Save(f.c_str(), TRUE);
+        }
+        auto bytes = [](const std::wstring& f) { HANDLE h = CreateFileW(f.c_str(), GENERIC_READ, 7, nullptr, OPEN_EXISTING, 0, nullptr); std::string s(65536, 0); DWORD n = 0; ReadFile(h, s.data(), 65536, &n, nullptr); CloseHandle(h); s.resize(n); return s; };
+        SetFileAttributesW(lnk.c_str(), FILE_ATTRIBUTE_READONLY);
+        const std::string b0 = bytes(lnk);
+        Entry e = entry(L"Dead link.lnk");
+        CHECK(e.why == Why::Missing && e.removable && entry(L"Other.lnk").why != Why::Missing);
+        Removal r = Remove(e);
+        CHECK(r.step == Removal::Done && !Exists(lnk) && Exists(other) && Exists(there));
+        CHECK(Restore(r.file) == 0 && bytes(lnk) == b0 && (GetFileAttributesW(lnk.c_str()) & FILE_ATTRIBUTE_READONLY));
+        SetFileAttributesW(lnk.c_str(), FILE_ATTRIBUTE_NORMAL);
+        CoUninitialize();
+    }
+    {   // One scheduled task, disabled and without triggers.
+        const std::wstring name = L"LeafCoreTest-" + std::to_wstring(GetCurrentProcessId()), xml = box + L"\\task.xml";
+        const std::wstring x = L"\xFEFF<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers/><Settings><Enabled>false</Enabled></Settings>"
+                               L"<Actions><Exec><Command>" + gone + L"</Command><Arguments>-t</Arguments></Exec></Actions></Task>";
+        HANDLE h = CreateFileW(xml.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n; ::WriteFile(h, x.data(), (DWORD)x.size() * 2, &n, nullptr); CloseHandle(h);
+        auto run = [&](const std::wstring& a, std::wstring* out = nullptr) { return Sys::Run(L"schtasks.exe", a, [&](auto& l, bool) { if (out) *out += l + L"\n"; }).exitCode; };
+        const std::wstring q1 = L"/query /xml /tn \"" + name + q; std::wstring before, after;
+        if (run(L"/create /tn \"" + name + L"\" /xml \"" + xml + q) == 0) {
+            run(q1, &before);
+            Entry e; e.src = Source::Task; e.name = L"\\" + name; e.command = q + gone + L"\" -t";
+            Entry foreign = e; foreign.name = L"\\Microsoft\\Windows\\Defrag\\ScheduledDefrag";
+            CHECK(Remove(foreign).step == Removal::NotAllowed);
+            Removal r = Remove(e);
+            CHECK(r.step == Removal::Done && run(q1) != 0);
+            const DWORD back = Restore(r.file);
+            run(q1, &after);
+            CHECK(back == 0 && run(q1) == 0 && after == before && before.find(L"<Enabled>false</Enabled>") != std::wstring::npos);
+            run(L"/delete /f /tn \"" + name + q);
+            CHECK(run(q1) != 0);
+        } else wprintf(L"  (task not tested: it could not be created)\n");
+    }
+    {   // "Revisado": tied to the entry, its command and the reason; survives a new reading; can be taken back.
+        Entry e = entry(L"Net");
+        CHECK(Blocks(e) && SetReviewed(e, true) && !Blocks(e) && !Blocks(entry(L"Net")) && entry(L"Net").reviewed && Blocks(entry(L"Dead")));
+        CHECK(str(L"\\Entries\\0", L"Net", L"\\\\localhost\\leafcore-no-such-share\\y.exe") && Blocks(entry(L"Net")));
+        CHECK(str(L"\\Entries\\0", L"Net", L"\\\\localhost\\leafcore-no-such-share\\x.exe") && !Blocks(entry(L"Net")));
+        e = entry(L"Net");
+        CHECK(SetReviewed(e, false) && Blocks(entry(L"Net")) && Settings::Get(L"startupReviewed").empty());
+        std::vector<Entry> two(2); two[0].name = L"a"; two[1].name = L"b"; two[0].target = two[1].target = there; two[0].signedOk = two[1].signedOk = true;
+        Flag(two); const Why w = two[0].why;   // the sandbox is under Temp: that reason comes first
+        two[0].target = two[1].target = sys + L"\\notepad.exe"; Flag(two);
+        CHECK(w == Why::Temp && two[0].why == Why::Duplicate && two[1].why == Why::Duplicate);
+        two[1].enabled = false; Flag(two);
+        CHECK(two[0].why == Why::None && two[1].why == Why::None);   // switching one off settles it
+    }
+    SetTestRoot(L"");
+    CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str()) == 0);
 }
 
 // The widget layer, on a real but hidden window: animations settle and lists fade.
@@ -1028,6 +1187,7 @@ int wmain() {
     TestUninstallHelpers();
     TestAppsHelpers(box);
     TestStartup();
+    TestStartupFix(box);
     TestUi();
     TestSysMon();
     TestEndProcess();

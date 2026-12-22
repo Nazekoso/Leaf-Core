@@ -447,6 +447,7 @@ Alto|High|Élevé|Hoch
 Medio|Medium|Moyen|Mittel
 Bajo|Low|Faible|Niedrig
 Sin datos|No data|Aucune donnée|Keine Daten
+No se puede comprobar si el programa existe.|It is not possible to check whether the program exists.|Impossible de vérifier si le programme existe.|Es kann nicht geprüft werden, ob das Programm existiert.
 No se pudo determinar qué programa ejecuta.|Could not determine which program it runs.|Impossible de déterminer quel programme il exécute.|Es konnte nicht ermittelt werden, welches Programm ausgeführt wird.
 El programa que ejecuta ya no existe.|The program it runs no longer exists.|Le programme exécuté n'existe plus.|Das ausgeführte Programm existiert nicht mehr.
 Se ejecuta desde una carpeta temporal.|It runs from a temporary folder.|Il s'exécute depuis un dossier temporaire.|Es wird aus einem temporären Ordner ausgeführt.
@@ -944,6 +945,53 @@ Analizar o reparar unidades|Analyze or repair drives|Analyser ou réparer des le
 Borrar|Clear|Effacer|Löschen
 Ver detalles|View details|Voir les détails|Details anzeigen
 Abre los datos y las herramientas de este disco.|Opens the data and tools of this disk.|Ouvre les données et les outils de ce disque.|Öffnet die Daten und Werkzeuge dieses Datenträgers.
+Entradas eliminadas ({0})|Removed entries ({0})|Entrées supprimées ({0})|Entfernte Einträge ({0})
+Eliminar todas|Remove all|Tout supprimer|Alle entfernen
+{0} entradas abren programas que ya no existen.|{0} entries open programs that no longer exist.|{0} entrées ouvrent des programmes qui n'existent plus.|{0} Einträge öffnen Programme, die nicht mehr existieren.
+Revisado|Reviewed|Vérifié|Geprüft
+Solucionar|Fix|Résoudre|Beheben
+Revisar|Review|Vérifier|Prüfen
+Opciones para {0}|Options for {0}|Options pour {0}|Optionen für {0}
+Windows intenta abrirlo en cada inicio y no lo encuentra. Puedes eliminar la entrada: solo se borra este registro del inicio, y Leaf Core guarda antes una copia para restaurarlo.|Windows tries to open it at every startup and does not find it. You can remove the entry: only this startup record is deleted, and Leaf Core first saves a copy to restore it.|Windows essaie de l'ouvrir à chaque démarrage et ne le trouve pas. Vous pouvez supprimer l'entrée : seul cet enregistrement de démarrage est effacé, et Leaf Core en garde d'abord une copie pour le restaurer.|Windows versucht bei jedem Start, es zu öffnen, und findet es nicht. Sie können den Eintrag entfernen: Nur dieser Autostarteintrag wird gelöscht, und Leaf Core speichert vorher eine Kopie zum Wiederherstellen.
+Windows no lo encuentra. Leaf Core no elimina esta entrada porque es de Windows o porque no podría restaurarla completa. Puedes desactivarla.|Windows does not find it. Leaf Core does not remove this entry because it belongs to Windows or because it could not be fully restored. You can disable it.|Windows ne le trouve pas. Leaf Core ne supprime pas cette entrée car elle appartient à Windows ou ne pourrait pas être restaurée entièrement. Vous pouvez la désactiver.|Windows findet es nicht. Leaf Core entfernt diesen Eintrag nicht, weil er zu Windows gehört oder nicht vollständig wiederhergestellt werden könnte. Sie können ihn deaktivieren.
+Está en una unidad de red, extraíble o desconectada, Windows impide leerlo o el comando no deja claro qué archivo abre. Puede que funcione bien, así que Leaf Core no ofrece eliminarlo.|It is on a network, removable or disconnected drive, Windows does not allow reading it, or the command does not make clear which file it opens. It may work fine, so Leaf Core does not offer to remove it.|Il se trouve sur un lecteur réseau, amovible ou déconnecté, Windows empêche de le lire ou la commande n'indique pas clairement quel fichier elle ouvre. Il fonctionne peut-être bien : Leaf Core ne propose donc pas de le supprimer.|Es liegt auf einem Netz-, Wechsel- oder getrennten Laufwerk, Windows verweigert den Zugriff oder der Befehl zeigt nicht klar, welche Datei er öffnet. Vielleicht funktioniert es, daher bietet Leaf Core kein Entfernen an.
+Los programas instalados no suelen iniciarse desde ahí. No significa que sea dañino: abre su ubicación y, si no lo reconoces, desactívalo.|Installed programs do not usually start from there. That does not mean it is harmful: open its location and, if you do not recognize it, disable it.|Les programmes installés ne démarrent généralement pas de là. Cela ne veut pas dire qu'il est nuisible : ouvrez son emplacement et, si vous ne le reconnaissez pas, désactivez-le.|Installierte Programme starten normalerweise nicht von dort. Das heißt nicht, dass es schädlich ist: Öffnen Sie den Speicherort und deaktivieren Sie es, wenn Sie es nicht kennen.
+Muchos programas legítimos no están firmados. Si lo reconoces, márcalo como revisado. Si no, abre su ubicación y desactívalo.|Many legitimate programs are not signed. If you recognize it, mark it as reviewed. If not, open its location and disable it.|Beaucoup de programmes légitimes ne sont pas signés. Si vous le reconnaissez, marquez-le comme vérifié. Sinon, ouvrez son emplacement et désactivez-le.|Viele seriöse Programme sind nicht signiert. Wenn Sie es kennen, markieren Sie es als geprüft. Andernfalls öffnen Sie den Speicherort und deaktivieren es.
+Con una entrada basta: desactiva la que sobre. Si las dos hacen falta, márcala como revisada.|One entry is enough: disable the extra one. If both are needed, mark it as reviewed.|Une seule entrée suffit : désactivez celle en trop. Si les deux sont nécessaires, marquez-la comme vérifiée.|Ein Eintrag genügt: Deaktivieren Sie den überflüssigen. Werden beide gebraucht, markieren Sie ihn als geprüft.
+También lo inicia|Also started by|Également lancé par|Wird auch gestartet von
+Comando|Command|Commande|Befehl
+Dónde está la entrada|Where the entry is|Où se trouve l'entrée|Ort des Eintrags
+Atención: parece de un programa de seguridad. Comprueba que ya no lo usas antes de cambiar nada.|Warning: it seems to belong to a security program. Make sure you no longer use it before changing anything.|Attention : elle semble appartenir à un logiciel de sécurité. Vérifiez que vous ne l'utilisez plus avant de changer quoi que ce soit.|Achtung: Er scheint zu einem Sicherheitsprogramm zu gehören. Prüfen Sie vor jeder Änderung, dass Sie es nicht mehr verwenden.
+Esta entrada es de todo el equipo: para cambiarla, Leaf Core tiene que abrirse como administrador.|This entry applies to the whole computer: to change it, Leaf Core must be opened as administrator.|Cette entrée concerne tout l'ordinateur : pour la modifier, Leaf Core doit être ouvert en tant qu'administrateur.|Dieser Eintrag gilt für den ganzen Computer: Zum Ändern muss Leaf Core als Administrator geöffnet werden.
+Quitar la marca|Remove the mark|Retirer la marque|Markierung entfernen
+Marcar como revisado|Mark as reviewed|Marquer comme vérifié|Als geprüft markieren
+Eliminar entrada|Remove entry|Supprimer l'entrée|Eintrag entfernen
+Deshacer eliminación|Undo removal|Annuler la suppression|Entfernen rückgängig
+No se pudo guardar la preferencia.|The preference could not be saved.|Impossible d'enregistrer la préférence.|Die Einstellung konnte nicht gespeichert werden.
+{0} queda como revisado. Volverá a avisar si cambia su comando.|{0} is marked as reviewed. It will warn again if its command changes.|{0} est marqué comme vérifié. L'avertissement reviendra si sa commande change.|{0} ist als geprüft markiert. Ändert sich der Befehl, erscheint der Hinweis erneut.
+{0} vuelve a estar para revisar.|{0} is to be reviewed again.|{0} est de nouveau à vérifier.|{0} ist wieder zu prüfen.
+¿Eliminar {0} del inicio de Windows?|Remove {0} from Windows startup?|Supprimer {0} du démarrage de Windows ?|{0} aus dem Windows-Autostart entfernen?
+¿Eliminar {0} entradas del inicio de Windows?|Remove {0} entries from Windows startup?|Supprimer {0} entrées du démarrage de Windows ?|{0} Einträge aus dem Windows-Autostart entfernen?
+El programa que abren ya no existe.|The program they open no longer exists.|Le programme qu'elles ouvrent n'existe plus.|Das Programm, das sie öffnen, existiert nicht mehr.
+Se borra solo la entrada del inicio: ningún archivo ni ninguna otra clave. Leaf Core guarda antes una copia, y podrás restaurarla en «Entradas eliminadas».|Only the startup entry is deleted: no program files and no other keys. Leaf Core first saves a copy, and you can restore it in “Removed entries”.|Seule l'entrée de démarrage est effacée : aucun fichier de programme ni aucune autre clé. Leaf Core en garde d'abord une copie, que vous pourrez restaurer dans « Entrées supprimées ».|Nur der Autostarteintrag wird gelöscht: keine Programmdateien und keine anderen Schlüssel. Leaf Core speichert vorher eine Kopie, die Sie unter „Entfernte Einträge“ wiederherstellen können.
+Eliminar|Remove|Supprimer|Entfernen
+Entradas eliminadas|Removed entries|Entrées supprimées|Entfernte Einträge
+Copias guardadas por Leaf Core: restaurar una la deja como estaba.|Copies saved by Leaf Core: restoring one leaves it as it was.|Copies gardées par Leaf Core : en restaurer une la remet comme avant.|Von Leaf Core gespeicherte Kopien: Wiederherstellen stellt den alten Zustand her.
+Restaurar entrada|Restore entry|Restaurer l'entrée|Wiederherstellen
+No has eliminado ninguna entrada.|You have not removed any entries.|Vous n'avez supprimé aucune entrée.|Sie haben keine Einträge entfernt.
+Restaurar {0}|Restore {0}|Restaurer {0}|{0} wiederherstellen
+Hace falta abrir Leaf Core como administrador.|Leaf Core must be opened as administrator.|Il faut ouvrir Leaf Core en tant qu'administrateur.|Leaf Core muss als Administrator geöffnet werden.
+No se eliminó {0}: Leaf Core no podría restaurar esta entrada completa.|{0} was not removed: Leaf Core could not fully restore this entry.|{0} n'a pas été supprimé : Leaf Core ne pourrait pas restaurer entièrement cette entrée.|{0} wurde nicht entfernt: Leaf Core könnte diesen Eintrag nicht vollständig wiederherstellen.
+No se eliminó {0}: la entrada ha cambiado desde que se leyó. Pulsa Actualizar lista.|{0} was not removed: the entry has changed since it was read. Press Refresh list.|{0} n'a pas été supprimé : l'entrée a changé depuis sa lecture. Appuyez sur Actualiser la liste.|{0} wurde nicht entfernt: Der Eintrag hat sich seit dem Lesen geändert. Aktualisieren Sie die Liste.
+No se eliminó {0}: ahora el programa existe o no se puede comprobar.|{0} was not removed: the program exists now or cannot be checked.|{0} n'a pas été supprimé : le programme existe maintenant ou ne peut pas être vérifié.|{0} wurde nicht entfernt: Das Programm existiert jetzt oder kann nicht geprüft werden.
+No se eliminó {0}: no se pudo guardar la copia (error {1}).|{0} was not removed: the copy could not be saved (error {1}).|{0} n'a pas été supprimé : la copie n'a pas pu être enregistrée (erreur {1}).|{0} wurde nicht entfernt: Die Kopie konnte nicht gespeichert werden (Fehler {1}).
+No se pudo eliminar {0} (error {1}).|{0} could not be removed (error {1}).|Impossible de supprimer {0} (erreur {1}).|{0} konnte nicht entfernt werden (Fehler {1}).
+{0} ya no está en el inicio de Windows.|{0} is no longer in Windows startup.|{0} n'est plus dans le démarrage de Windows.|{0} ist nicht mehr im Windows-Autostart.
+{0} entradas eliminadas del inicio de Windows.|{0} entries removed from Windows startup.|{0} entrées supprimées du démarrage de Windows.|{0} Einträge aus dem Windows-Autostart entfernt.
+{0} vuelve a estar en el inicio de Windows, como antes.|{0} is back in Windows startup, as before.|{0} est de retour dans le démarrage de Windows, comme avant.|{0} ist wieder im Windows-Autostart, wie zuvor.
+{0} entradas restauradas.|{0} entries restored.|{0} entrées restaurées.|{0} Einträge wiederhergestellt.
+No se restauró {0}: ya hay otra entrada con ese nombre.|{0} was not restored: there is already another entry with that name.|{0} n'a pas été restauré : une autre entrée porte déjà ce nom.|{0} wurde nicht wiederhergestellt: Es gibt bereits einen Eintrag mit diesem Namen.
+No se pudo restaurar {0} (error {1}).|{0} could not be restored (error {1}).|Impossible de restaurer {0} (erreur {1}).|{0} konnte nicht wiederhergestellt werden (Fehler {1}).
 '''
 def esc(s): return s.replace('"', '\\"') if '\\"' not in s else s
 rows = [l.split('|') for l in R.strip('\n').split('\n')]
