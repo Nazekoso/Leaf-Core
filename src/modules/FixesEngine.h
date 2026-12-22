@@ -2,6 +2,7 @@
 #include "../core/Common.h"
 #include "../core/Lang.h"
 #include <atomic>
+#include <chrono>
 #include <vector>
 
 // Arreglos: one-click repairs for common Windows problems (Reparar > Arreglos). Each one is
@@ -39,7 +40,8 @@ enum class Status {
     NoCheck,      // nothing to read beforehand: the user decides by the symptom
     Ok,
     Off,          // a setting differs from the Windows default; it may be on purpose
-    Issue         // blocked or broken
+    Issue,        // blocked or broken
+    Unavailable   // cannot be repaired on this PC: `found` holds the reason and Apply refuses
 };
 struct Diagnosis { Status status = Status::NoCheck; std::vector<const wchar_t*> found; };   // found: Spanish, for T()
 Diagnosis Diagnose(int fix);                      // read-only and quick (registry)
@@ -63,6 +65,14 @@ bool SystemProtectionOn();
 // Redirects every registry access to HKCU\<root>\HKLM|HKCU\... ("" = the real registry).
 void OverrideRegistry(const std::wstring& root);
 int ApplyRegistry(int fix, DWORD* err);           // journals and applies; values changed, -1 on error
+// Name of the service that tells whether Defender is installed (nullptr = the real one).
+void OverrideDefenderService(const wchar_t* name);
+// Waits for a WinRT operation; past the limit it is cancelled, not waited for, and the result is false.
+template <class Op> bool WaitOrCancel(const Op& op, std::chrono::milliseconds limit) {
+    if (op.wait_for(limit) != decltype(op.Status())::Started) return true;
+    op.Cancel();
+    return false;
+}
 // Renames `dir` to `dir`.leafcore, replacing an older copy. 0 or the error.
 DWORD SetAside(const std::wstring& dir);
 // Renames `file` with the date in its name so a new copy can take its place. True if there was none.

@@ -148,6 +148,8 @@ const Want kWants[] = {
     { "notify",  false, L"Software\\Policies\\Microsoft\\Windows\\Explorer", L"DisableNotificationCenter", Op::Remove, 0, nullptr, false, nullptr },
     { "notify",  true,  L"Software\\Policies\\Microsoft\\Windows\\Explorer", L"DisableNotificationCenter", Op::Remove, 0, nullptr, false, nullptr },
 };
+const wchar_t* const kNoDefender =   // i18n-table
+    L"Microsoft Defender no está instalado en este equipo y Leaf Core no puede reinstalarlo.";   // end-table
 constexpr const wchar_t* kWinHttpKey = CV L"Internet Settings\\Connections";
 constexpr const wchar_t* kPowerKey = L"SYSTEM\\CurrentControlSet\\Control\\Power";
 
@@ -341,6 +343,26 @@ DWORD StartSvc(const std::wstring& name) {
 }
 void StartAll(std::vector<std::wstring>& v) { for (auto it = v.rbegin(); it != v.rend(); ++it) StartSvc(*it); v.clear(); }
 
+const wchar_t* g_defenderService = nullptr;
+std::wstring MpCmdRun() {   // "" if it is not there
+    for (const std::wstring& d : { Str(Read(true, L"Software\\Microsoft\\Windows Defender", L"InstallLocation")), Sys::KnownFolder(FOLDERID_ProgramFiles) + L"\\Windows Defender" }) {
+        std::wstring exe = d + (d.empty() || d.back() == L'\\' ? L"" : L"\\") + L"MpCmdRun.exe";
+        if (!d.empty() && GetFileAttributesW(exe.c_str()) != INVALID_FILE_ATTRIBUTES) return exe;
+    }
+    return {};
+}
+// Some modified Windows images come without Defender: only a definite "no such service" counts.
+bool DefenderInstalled() {
+    bool gone = false;
+    if (SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)) {
+        SC_HANDLE s = OpenServiceW(scm, g_defenderService ? g_defenderService : L"WinDefend", SERVICE_QUERY_STATUS);
+        gone = !s && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST;
+        if (s) CloseServiceHandle(s);
+        CloseServiceHandle(scm);
+    }
+    return !gone && !MpCmdRun().empty();
+}
+
 // ---- Files ----
 
 int DeleteMatching(const std::wstring& dir, const wchar_t* pattern, int* failed) {
@@ -419,8 +441,9 @@ int Register(std::initializer_list<const wchar_t*> families, HRESULT& err) {
         PackageManager pm;
         for (const wchar_t* f : families) {
             try {
-                auto r = pm.RegisterPackageByFamilyNameAsync(f, nullptr, DeploymentOptions::ForceTargetApplicationShutdown, nullptr, nullptr).get();
-                HRESULT hr = r.ExtendedErrorCode();
+                auto op = pm.RegisterPackageByFamilyNameAsync(f, nullptr, DeploymentOptions::ForceTargetApplicationShutdown, nullptr, nullptr);
+                if (!WaitOrCancel(op, std::chrono::minutes(2))) { err = HRESULT_FROM_WIN32(ERROR_TIMEOUT); continue; }
+                HRESULT hr = op.GetResults().ExtendedErrorCode();
                 if (SUCCEEDED(hr) || hr == (HRESULT)0x80073D06) ++ok; else err = hr;   // 0x80073D06: a newer version is already in place
             } catch (const winrt::hresult_error& e) { err = e.code(); }
         }
@@ -451,7 +474,7 @@ std::wstring Sys32(const wchar_t* exe) { return Sys::WindowsDir() + L"\\System32
 std::wstring FirewallCopy() { return StoreDir() + L"\\firewall.wfw"; }
 
 #ifdef WT_TEST_HOOKS
-// Dry run for the UI tests: WT_TEST_FIXES_DRYRUN="tools,defender" reports those fixes as detected;
+// Dry run for the UI tests: WT_TEST_FIXES_DRYRUN="tools,!defender" reports tools as detected and Defender as missing;
 // Apply and Undo only pretend, nothing in the system is read for them or changed.
 bool Dry(std::string* ids = nullptr) {
     char b[256]; DWORD n = GetEnvironmentVariableA("WT_TEST_FIXES_DRYRUN", b, 256);
@@ -541,17 +564,20 @@ const wchar_t* GroupName(Group g) {   // i18n-table
 }
 
 void OverrideRegistry(const std::wstring& root) { g_regRoot = root; }
+void OverrideDefenderService(const wchar_t* name) { g_defenderService = name; }
 
 Diagnosis Diagnose(int fix) {
     Diagnosis d;
     const std::string id = kTech[fix].id;
 #ifdef WT_TEST_HOOKS
     if (std::string ids; Dry(&ids)) {
-        if (ids.find("," + id + ",") != std::string::npos) { d.status = Status::Issue; if (id == "tools") d.found = { kWhat[0], kWhat[2] }; }
+        if (ids.find(",!" + id + ",") != std::string::npos) { d.status = Status::Unavailable; d.found = { kNoDefender }; }
+        else if (ids.find("," + id + ",") != std::string::npos) { d.status = Status::Issue; if (id == "tools") d.found = { kWhat[0], kWhat[2] }; }
         else for (auto& w : kWants) if (id == w.fix) d.status = Status::Ok;
         return d;
     }
 #endif
+    if (id == "defender" && !DefenderInstalled()) { d.status = Status::Unavailable; d.found = { kNoDefender }; return d; }
     if (id == "hibernate") {
         d.status = Num(Read(true, kPowerKey, L"HibernateEnabled"), 1) ? Status::Ok : Status::Off;
         return d;
@@ -640,6 +666,7 @@ Outcome Undo(int fix) {
 
 Outcome Apply(int fix, const std::function<void(LazyText)>& step) {
     const std::string id = kTech[fix].id;
+    if (auto d = Diagnose(fix); d.status == Status::Unavailable) return Bad(Lazy(d.found[0]));
 #ifdef WT_TEST_HOOKS
     if (Dry()) {
         step(Lazy(L"Aplicando el arreglo...")); Sleep(1500);
@@ -670,6 +697,7 @@ Outcome Apply(int fix, const std::function<void(LazyText)>& step) {
             ShellPause pause;
         }
         winrt::uninit_apartment();
+        if (!n && hr == HRESULT_FROM_WIN32(ERROR_TIMEOUT)) return Bad(Lazy(L"Windows no respondió a tiempo y se ha cancelado la operación. Reinicia y vuelve a probar."));
         if (!n) return BadCode((DWORD)hr);
         if (!c.ok || FAILED(hr)) return Warn(Pattern(L"Hecho, pero una parte no se pudo completar (código {0}).", Code(c.ok ? (DWORD)hr : c.code)));
         return Good(L"Arreglo aplicado.");
@@ -727,10 +755,7 @@ Outcome Apply(int fix, const std::function<void(LazyText)>& step) {
         int n = ApplyRegistry(fix, &err);
         if (n < 0) return BadCode(err);
         step(Lazy(L"Actualizando las definiciones de Defender..."));
-        std::wstring dir = Str(Read(true, L"Software\\Microsoft\\Windows Defender", L"InstallLocation"));
-        if (dir.empty()) dir = Sys::KnownFolder(FOLDERID_ProgramFiles) + L"\\Windows Defender";
-        if (dir.back() != L'\\') dir += L'\\';
-        Cmd c = Tool(dir + L"MpCmdRun.exe", L"-SignatureUpdate", 300000);
+        Cmd c = Tool(MpCmdRun(), L"-SignatureUpdate", 300000);
         if (!c.ok) return Warn(Lazy(L"Bloqueos quitados, pero no se pudieron actualizar las definiciones. Reinicia y ábrelo desde Seguridad de Windows."));
         return n ? Good(L"Arreglo aplicado. Reinicia Windows para terminar.") : Good(L"Defender no estaba bloqueado. Sus definiciones están al día.");
     }

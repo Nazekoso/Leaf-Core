@@ -185,7 +185,8 @@ Referencia: FixWin 11.2, de The Windows Club (desarrollador: Paras Sidhu). No es
 Motor `FixesEngine` (sin interfaz) y vista `FixesView`, dentro de `RepairPage`. Reglas:
 
 - Cada arreglo pide confirmación y dice qué cambia. Solo se ejecuta uno a la vez.
-- Diagnosticar solo lee el registro.
+- Diagnosticar solo lee: el registro y, para Defender, si existen su servicio y `MpCmdRun.exe`. Si faltan, la fila lo dice y el arreglo no se ofrece ni se aplica.
+- Registrar aplicaciones de Windows tiene un máximo de 2 minutos por paquete; después se cancela.
 - Antes de cambiar un valor del registro se guarda en `%LOCALAPPDATA%\LeafCore\arreglos\<id>.undo`. Sin copia no hay cambio. «Deshacer» lo restaura. Si la copia no se puede leer o nombra otros valores, no se cambia nada.
 - El Firewall se exporta antes de restablecerlo. TCP/IP guarda `red.txt` como referencia (sin deshacer automático). Si ya había una copia, se conserva con su fecha en el nombre.
 - Las carpetas de Windows Update se renombran a `.leafcore`, no se borran.

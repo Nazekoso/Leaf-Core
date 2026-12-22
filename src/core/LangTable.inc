@@ -685,6 +685,8 @@ const Row kRows[] = {
 { L"Arreglar", L"Fix", L"Corriger", L"Beheben" },
 { L"Deshacer", L"Undo", L"Annuler la correction", L"Rückgängig" },
 { L"Bloqueado: {0}", L"Blocked: {0}", L"Bloqué : {0}", L"Gesperrt: {0}" },
+{ L"Microsoft Defender no está instalado en este equipo y Leaf Core no puede reinstalarlo.", L"Microsoft Defender is not installed on this PC and Leaf Core cannot reinstall it.", L"Microsoft Defender n'est pas installé sur cet ordinateur et Leaf Core ne peut pas le réinstaller.", L"Microsoft Defender ist auf diesem PC nicht installiert und Leaf Core kann es nicht neu installieren." },
+{ L"Windows no respondió a tiempo y se ha cancelado la operación. Reinicia y vuelve a probar.", L"Windows did not respond in time and the operation was cancelled. Restart and try again.", L"Windows n'a pas répondu à temps et l'opération a été annulée. Redémarrez et réessayez.", L"Windows hat nicht rechtzeitig geantwortet und der Vorgang wurde abgebrochen. Starte neu und versuche es erneut." },
 { L"DETALLES TÉCNICOS", L"TECHNICAL DETAILS", L"DÉTAILS TECHNIQUES", L"TECHNISCHE DETAILS" },
 { L"Detalles técnicos: {0}", L"Technical details: {0}", L"Détails techniques : {0}", L"Technische Details: {0}" },
 { L"Se restaurará lo que había antes del arreglo, según la copia que guardó Leaf Core.", L"What was there before the fix will be restored from the copy Leaf Core saved.", L"L'état précédant la correction sera restauré à partir de la copie enregistrée par Leaf Core.", L"Der Stand vor der Korrektur wird aus der von Leaf Core gespeicherten Kopie wiederhergestellt." },

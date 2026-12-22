@@ -44,7 +44,7 @@ $before = State
 try {
   $keep = if ($saved) { @([IO.File]::ReadAllLines($ini) | ? { $_ -notmatch "^\uFEFF?(lang|repairView$(if ($Theme) { '|theme' }))=" }) } else { @() }
   [IO.File]::WriteAllLines($ini, [string[]](@($keep) + "lang=$Lang" + 'repairView=fixes' + @(if ($Theme) { "theme=$Theme" })))
-  $env:WT_TEST_FIXES_DRYRUN = 'tools,defender'
+  $env:WT_TEST_FIXES_DRYRUN = 'tools,shell,!defender'
   $p = Start-Process $Exe -ArgumentList '--page=1' -PassThru; Start-Sleep 3; $p.Refresh(); $script:h = $p.MainWindowHandle
   [Mo]::SetWindowPos($h, [IntPtr]::Zero, 80, 40, $W, $Hgt, 0x44) | Out-Null
   $script:e = $A::FromHandle($h); Start-Sleep 1
@@ -52,6 +52,9 @@ try {
   if (-not $ShotsOnly) {
     $rows = @(Like 'Arreglar: *'); Expect ($rows.Count -eq 23) "23 fixes listed ($($rows.Count))"
     Expect ((Has 'Detectado en este equipo') -and (Wait-Help 'Herramientas de Windows bloqueadas' '*Detectado*Editor del Registro*')) 'detected fixes come first and name what is blocked'
+    $def = 'Microsoft Defender está desactivado'; $names = @(Names)
+    Expect ((Wait-Help $def '*No disponible*no está instalado*') -and [array]::IndexOf($names, $def) -gt [array]::IndexOf($names, 'Sistema y seguridad') -and
+      -not (All | ? { $_.Current.Name -ceq "Arreglar: $def" } | Select-Object -First 1).Current.IsEnabled) 'missing Defender: explained, not detected, button disabled'
     # Cancel and Esc change nothing.
     Press (ByName 'Arreglar: Herramientas de Windows bloqueadas')
     Expect (Has '¿Aplicar este arreglo?') 'asks first'; Shot 'f2_confirmar.png'

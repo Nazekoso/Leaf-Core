@@ -688,6 +688,8 @@ A revisar|To review|À vérifier|Prüfen
 Arreglar|Fix|Corriger|Beheben
 Deshacer|Undo|Annuler la correction|Rückgängig
 Bloqueado: {0}|Blocked: {0}|Bloqué : {0}|Gesperrt: {0}
+Microsoft Defender no está instalado en este equipo y Leaf Core no puede reinstalarlo.|Microsoft Defender is not installed on this PC and Leaf Core cannot reinstall it.|Microsoft Defender n'est pas installé sur cet ordinateur et Leaf Core ne peut pas le réinstaller.|Microsoft Defender ist auf diesem PC nicht installiert und Leaf Core kann es nicht neu installieren.
+Windows no respondió a tiempo y se ha cancelado la operación. Reinicia y vuelve a probar.|Windows did not respond in time and the operation was cancelled. Restart and try again.|Windows n'a pas répondu à temps et l'opération a été annulée. Redémarrez et réessayez.|Windows hat nicht rechtzeitig geantwortet und der Vorgang wurde abgebrochen. Starte neu und versuche es erneut.
 DETALLES TÉCNICOS|TECHNICAL DETAILS|DÉTAILS TECHNIQUES|TECHNISCHE DETAILS
 Detalles técnicos: {0}|Technical details: {0}|Détails techniques : {0}|Technische Details: {0}
 Se restaurará lo que había antes del arreglo, según la copia que guardó Leaf Core.|What was there before the fix will be restored from the copy Leaf Core saved.|L'état précédant la correction sera restauré à partir de la copie enregistrée par Leaf Core.|Der Stand vor der Korrektur wird aus der von Leaf Core gespeicherten Kopie wiederhergestellt.

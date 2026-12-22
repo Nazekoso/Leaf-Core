@@ -16,6 +16,7 @@
 #include "../src/core/Lang.h"
 #include <cstdio>
 #include <tlhelp32.h>
+#include <winrt/Windows.Foundation.h>
 
 static int g_fail = 0;
 #define CHECK(c) do { if (!(c)) { ++g_fail; wprintf(L"  FAIL %S:%d  %S\n", __FILE__, __LINE__, #c); } else wprintf(L"  ok   %S\n", #c); } while (0)
@@ -572,6 +573,9 @@ static void TestSelfUpdate(const std::wstring& box) {
     CloseHandle(a); b = Lock(); CHECK(b != INVALID_HANDLE_VALUE); CloseHandle(b);
 }
 
+// Stands for a Windows deployment that never answers.
+static winrt::Windows::Foundation::IAsyncOperation<int> Slow(std::chrono::milliseconds t) { auto c = co_await winrt::get_cancellation_token(); c.enable_propagation(); co_await winrt::resume_after(t); co_return 7; }
+
 // Every registry access goes to a private key under HKCU: the real settings are never read or written.
 static void TestFixes(const std::wstring& box) {
     using namespace Fixes;
@@ -593,6 +597,24 @@ static void TestFixes(const std::wstring& box) {
     bool unique = true, texts = true;
     for (int i = 0; i < (int)All().size(); ++i) { unique &= Find(All()[i].id) == i; for (auto* t : { All()[i].title, All()[i].desc, All()[i].effect }) texts &= t && Lang::Has(t); }
     CHECK(unique && texts);
+    // Defender: a service that always exists and a fake MpCmdRun.exe stand for it, whatever this PC has.
+    const int defender = Find("defender");
+    const wchar_t* def = L"HKLM\\Software\\Policies\\Microsoft\\Windows Defender";
+    CreateDirectoryW(dir.c_str(), nullptr); CreateDirectoryW((dir + L"\\mp").c_str(), nullptr); WriteFile(dir + L"\\mp\\MpCmdRun.exe", 1);
+    CHECK(setStr(L"HKLM\\Software\\Microsoft\\Windows Defender", L"InstallLocation", dir + L"\\mp"));
+    OverrideDefenderService(L"RpcSs");
+    CHECK(Diagnose(defender).status == Status::Ok && setNum(def, L"DisableAntiSpyware", 1) && Diagnose(defender).status == Status::Issue);
+    OverrideDefenderService(L"LeafCoreNoSuchService");
+    CHECK(Diagnose(defender).status == Status::Unavailable && Diagnose(defender).found.size() == 1 && Lang::Has(Diagnose(defender).found[0]));
+    Outcome no = Apply(defender, [](LazyText) {});   // refuses before touching anything
+    CHECK(!no.ok && Show(no.text) == T(Diagnose(defender).found[0]) && num(def, L"DisableAntiSpyware") == 1 && !CanUndo(defender));
+    OverrideDefenderService(L"RpcSs");
+    RegDeleteTreeW(HKEY_CURRENT_USER, full(def).c_str());
+    // An operation that does not end is cancelled at the limit; one that ends gives its result.
+    auto slow = Slow(std::chrono::seconds(30)); ULONGLONG t0 = GetTickCount64();
+    CHECK(!WaitOrCancel(slow, std::chrono::milliseconds(200)) && GetTickCount64() - t0 < 5000 && slow.Status() == winrt::Windows::Foundation::AsyncStatus::Canceled);
+    auto quick = Slow(std::chrono::milliseconds(1));
+    CHECK(WaitOrCancel(quick, std::chrono::seconds(10)) && quick.GetResults() == 7);
     // A clean system: nothing detected, nothing changed, nothing to undo.
     bool clean = true;
     for (int i = 0; i < (int)All().size(); ++i) { auto s = Diagnose(i).status; clean &= s == Status::Ok || s == Status::NoCheck; }
@@ -640,7 +662,7 @@ static void TestFixes(const std::wstring& box) {
     forge("");
     CHECK(!Undo(tools).ok);
     DeleteFileW(undo.c_str());
-    OverrideRegistry(L"");
+    OverrideRegistry(L""); OverrideDefenderService(nullptr);
     RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
     Settings::OverrideDir(box + L"\\cfg");
 
