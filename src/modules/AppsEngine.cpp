@@ -32,8 +32,10 @@ std::wstring Norm(std::wstring p) {   // lower case, no trailing backslash
     return Lower(p);
 }
 std::wstring Env(const wchar_t* name) {
-    wchar_t b[MAX_PATH]; DWORD n = GetEnvironmentVariableW(name, b, MAX_PATH);
-    return n && n < MAX_PATH ? Norm(b) : L"";
+    wchar_t b[MAX_PATH], l[MAX_PATH]; DWORD n = GetEnvironmentVariableW(name, b, MAX_PATH);
+    if (!n || n >= MAX_PATH) return L"";
+    n = GetLongPathNameW(b, l, MAX_PATH);   // TEMP comes as C:\Users\LONGNA~1\... for long user names
+    return Norm(n && n < MAX_PATH ? l : b);
 }
 bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
 int DateOf(const FILETIME& ft) {

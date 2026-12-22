@@ -2,7 +2,7 @@
 
 El texto de cada versión se publica como notas de la Release, y sus puntos aparecen en el aviso de actualización de la aplicación.
 
-## 0.9.0-beta.3
+## 0.9.0-beta.4
 
 - Unidades renovada: «Analizar» revisa todos los discos y cada uno tiene su «Sanar» y su panel de salud, velocidad, sectores y herramientas
 - Reparar › Arreglos: 22 arreglos para averías concretas de Windows, con copia previa cuando cambian algo
@@ -12,6 +12,8 @@ El texto de cada versión se publica como notas de la Release, y sus puntos apar
 - Detección de memorias y discos que anuncian más capacidad de la que tienen
 - Brillo más suave al pasar el cursor y listas que se difuminan arriba y abajo
 - Más textos traducidos y mensajes largos que ya no se cortan
+
+La 0.9.0-beta.3 no llegó a publicarse: sus novedades son estas.
 
 **Límites**
 
