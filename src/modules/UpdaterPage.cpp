@@ -192,7 +192,8 @@ private:
             n.selected = all_ == (i == 1);
             bool focused = enabled && ui.Focusable(id, r);
             if (enabled && ((hov && ui.released) || ui.FocusActivated(id)) && all_ != (i == 1)) { all_ = i == 1; Rebuild(); }
-            float s = ui.Anim(id, all_ == (i == 1) ? 1.f : 0.f, 14.f), hv = ui.Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+            float s = ui.Anim(id, all_ == (i == 1) ? 1.f : 0.f, 14.f), hv = ui.Lit(id + 1, hov || focused);
+            ui.Glow(id, r, 8, hv);
             D2D1_COLOR_F c = LerpColor(ui.pal.textDim, ui.pal.text, std::max(s, hv * 0.7f));
             float x0 = r.x + (r.w - tw[i] - 24) / 2;
             ui.g.Icon(glyphs[i], { x0, r.y, 16, r.h }, 13.f, LerpColor(c, ui.pal.accent, s));
@@ -275,7 +276,7 @@ private:
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("up-scroll"), scrollTarget_, 16.f);
 
-        ui.g.PushClip({ list.x - 8, list.y, list.w + 16, list.h });
+        ui.PushListClip(list);
         ui.SetHitClip(list);
         Id focusBefore = ui.Focused();
         float focusRow = -1;

@@ -229,9 +229,10 @@ void DrawNav(const RectF& rail) {
         else if (g.pages[i]->Busy()) an.help = Lang::Fmt(T(L"En curso: {0}"), { T(g.pages[i]->BusyText()) });
         bool focused = ui.Focusable(id, r);
         if ((hov && ui.released) || ui.FocusActivated(id)) ShowPage(i);
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 16.f);
+        float h = ui.Lit(id, hov || focused);
         float s = ui.Anim(id + 9, g.page == i ? 1.f : 0.f, 14.f);
         if (h > 0.01f && g.page != i) ui.g.FillRound(r, 12, WithAlpha(ui.pal.surface, h));
+        ui.Glow(id, r, 12, h);
         D2D1_COLOR_F ic = LerpColor(ui.pal.textDim, ui.pal.accent, s);
         // The gear turns a little on hover and when Ajustes opens.
         float spin = i == PageSettings ? 45.f * ui.Anim(id + 10, std::max(h, s), 10.f) : 0.f;

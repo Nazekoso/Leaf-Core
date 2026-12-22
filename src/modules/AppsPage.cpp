@@ -262,7 +262,7 @@ private:
         if (live && ui.Hover(list)) scrollTarget_ -= ui.wheel * 120.f;
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("ap-scroll"), scrollTarget_, 16.f);
-        ui.g.PushClip({ list.x - 8, list.y, list.w + 16, list.h });
+        ui.PushListClip(list);
         ui.SetHitClip(list);
         Id focusBefore = ui.Focused();
         float focusRow = -1;

@@ -80,7 +80,7 @@ public:
     bool Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st = BtnStyle::Secondary, bool enabled = true, wchar_t icon = 0);
     bool IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, bool enabled = true, const std::wstring& tip = L"");
     bool Checkbox(Id id, const RectF& box, bool& value, bool enabled = true, const RectF* extraHit = nullptr,
-                  const std::wstring& name = L"");
+                  const std::wstring& name = L"", float hitRad = 0);   // hitRad: corner radius of extraHit when it is a card, which lights up instead of the box
     void InfoBadge(Id id, float cx, float cy, const std::wstring& tooltip, bool mono = true, const std::wstring& name = L"", const wchar_t* head = nullptr);   // head: caption of a mono tooltip, translated
     // Bubble shown this frame above everything (drawn in EndFrame, opaque, fades in and out).
     void ShowTip(Id id, const RectF& anchor, const std::wstring& text, bool mono = false) { tips_.push_back({ id ^ 0x3C3C5A5A, anchor, text, mono }); }
@@ -109,6 +109,15 @@ public:
     // Keyboard (Enter/Space) or UI Automation (Invoke/Toggle) activation.
     bool FocusActivated(Id id) { return (focus_ == id && keyActivate) || invoke_ == id; }
     void FocusRing(const RectF& r, float rad);
+    // The highlight of everything that can be clicked. Lit() is its 0..1 amount: about 150 ms in and
+    // out, at once when Windows' animations are off. Glow() draws it: a faint accent edge that fades
+    // outwards (kGlow DIPs at most, less on small controls) and a light tint while pressed. Call it
+    // after the background and before the content. dense: rows without gaps, a soft fill instead.
+    static constexpr float kGlow = 8.f;
+    float Lit(Id id, bool on) { return Anim(id, on ? 1.f : 0.f, motion_ ? 20.f : 1e6f); }
+    void Glow(Id id, const RectF& r, float rad, float lit, const D2D1_COLOR_F* color = nullptr, bool dense = false);
+    // Clip of a scrolling list: the glow of the first and last rows needs room.
+    void PushListClip(const RectF& list) { g.PushClip({ list.x - kGlow, list.y - kGlow, list.w + 2 * kGlow, list.h + 2 * kGlow }); }
     Id Focused() const { return focus_; }
     // Rect of the focused widget this frame, if it registered one.
     const RectF* FocusRect() const { return focusRectValid_ ? &focusRect_ : nullptr; }
@@ -131,7 +140,8 @@ private:
 
     std::unordered_map<Id, float> anims_;
 
-    bool animating_ = false;
+    bool animating_ = false, motion_ = true;
+    float pressX_ = -1, pressY_ = -1;   // where the button went down
     RectF hitClip_{ -1e6f, -1e6f, 2e6f, 2e6f };
     Id active_ = 0;
     Id focus_ = 0;

@@ -334,6 +334,7 @@ private:
                 if ((int)psort_ == i) pdesc_ = !pdesc_; else { psort_ = (PSort)i; pdesc_ = i != 0; }
                 pscroll_ = 0; ui.KeepAnimating();
             }
+            ui.Glow(id, { hr.x - 6, hr.y, hr.w + 12, hr.h }, 6, ui.Lit(id, hov || focused), nullptr, true);
             ui.g.Text(label, hr, 12.f, (int)psort_ == i ? ui.pal.text : ui.pal.textDim, DWRITE_FONT_WEIGHT_SEMI_BOLD, i == 0 ? Align::Left : Align::Right);
             if (focused) ui.FocusRing(hr, 6);
         }
@@ -369,8 +370,8 @@ private:
             if (live && ((hov && ui.released) || ui.FocusActivated(rid))) Select(p);
             if (!vis) continue;
             if (sel) { ui.g.FillRound(row, 7, WithAlpha(ui.pal.accent, 0.14f)); ui.g.StrokeRound(row, 7, WithAlpha(ui.pal.accent, 0.55f)); }
-            else if (hov) ui.g.FillRound(row, 7, WithAlpha(ui.pal.textFaint, 0.10f));
             else if (i % 2 == 0) ui.g.FillRound(row, 7, WithAlpha(ui.pal.textFaint, 0.05f));
+            ui.Glow(rid, row, 7, ui.Lit(rid, hov || focused), nullptr, true);
             ui.g.Text(p.name, { xs[0], y, xs[1] - xs[0] - 8, rh }, 12.5f, ui.pal.text, sel ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
             auto hot = [&](double v, double warn) { return v >= warn ? ui.pal.warn : ui.pal.textDim; };
             ui.g.Text(Pct(p.cpu), { xs[1], y, colW - 8, rh }, 12.f, hot(p.cpu, 25), DWRITE_FONT_WEIGHT_NORMAL, Align::Right);
@@ -456,7 +457,7 @@ private:
         if (live && ui.Hover(list)) scrollTarget_ -= ui.wheel * 120.f;
         scrollTarget_ = std::clamp(scrollTarget_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("mo-scroll"), scrollTarget_, 16.f);
-        ui.g.PushClip({ list.x - 8, list.y, list.w + 16, list.h });
+        ui.PushListClip(list);
         ui.SetHitClip(list);
         Id focusBefore = ui.Focused();
         float focusRow = -1;

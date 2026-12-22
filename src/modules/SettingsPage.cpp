@@ -56,7 +56,8 @@ public:
             n.selected = section_ == i;
             bool focused = ui.Focusable(id, r);
             if (((hov && ui.released) || ui.FocusActivated(id)) && section_ != i) { section_ = i; ui.AnimSet(MakeId("st-in"), 0.f); }
-            float s = ui.Anim(id, section_ == i ? 1.f : 0.f, 14.f), h = ui.Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+            float s = ui.Anim(id, section_ == i ? 1.f : 0.f, 14.f), h = ui.Lit(id + 1, hov || focused);
+            ui.Glow(id, r, 9, h);
             D2D1_COLOR_F c = LerpColor(ui.pal.textDim, ui.pal.text, std::max(s, h * 0.7f));
             float tw = ui.g.MeasureText(secs[i], 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
             float x0 = r.x + (r.w - tw - 24) / 2;
@@ -141,11 +142,12 @@ private:
         n.selected = sel;
         n.help = T(kSeasons[i].desc);
         bool focused = ui.Focusable(id, r);
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 16.f), s = ui.Anim(id + 1, sel ? 1.f : 0.f, 12.f);
+        float h = ui.Lit(id, hov || focused), s = ui.Anim(id + 1, sel ? 1.f : 0.f, 12.f);
 
         // Preview in the season's own colors, at the current light/dark blend, with its leaf.
         Palette p = LerpPalette(SeasonPalette((Season)i, false), SeasonPalette((Season)i, true), ui.dark);
         ui.Card(r, 14, h);
+        ui.Glow(id, r, 14, h);
         RectF sw{ r.x + 12, r.y + 12, r.w - 24, std::min(64.f, r.h - 58) };
         ui.g.FillRoundGradient(sw, 10, p.accent, p.accent2);
         ui.g.PushClip(sw);   // keep the detail glow inside the swatch
@@ -179,9 +181,10 @@ private:
         n.selected = sel;
         if (i == 0) n.help = T(L"Sigue el modo claro u oscuro de Windows.");
         bool focused = ui.Focusable(id, r);
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 16.f), s = ui.Anim(id + 1, sel ? 1.f : 0.f, 12.f);
+        float h = ui.Lit(id, hov || focused), s = ui.Anim(id + 1, sel ? 1.f : 0.f, 12.f);
         ui.g.FillRound(r, 11, LerpColor(WithAlpha(ui.pal.surface, 1.f + 0.6f * h), WithAlpha(ui.pal.accent, 0.16f), s));
         ui.g.StrokeRound(r, 11, LerpColor(ui.pal.stroke, ui.pal.accent, s), 1.f + s);
+        ui.Glow(id, r, 11, h);
         D2D1_COLOR_F c = LerpColor(ui.pal.textDim, ui.pal.text, std::max(s, h));
         float tw = ui.g.MeasureText(name, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         float x0 = r.x + std::max(10.f, (r.w - tw - 26) / 2);
@@ -199,8 +202,9 @@ private:
         n.selected = sel;
         n.help = sub;
         bool focused = ui.Focusable(id, r);
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 16.f), s = ui.Anim(id + 1, sel ? 1.f : 0.f, 12.f);
+        float h = ui.Lit(id, hov || focused), s = ui.Anim(id + 1, sel ? 1.f : 0.f, 12.f);
         ui.Card(r, 12, h);
+        ui.Glow(id, r, 12, h);
         if (s > 0.01f) {
             ui.g.FillRoundGradient(r, 12, WithAlpha(ui.pal.accent, 0.10f * s), WithAlpha(ui.pal.accent2, 0.03f * s));
             ui.g.StrokeRound(r, 12, WithAlpha(ui.pal.accent, 0.8f * s), 1.5f);

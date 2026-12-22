@@ -323,7 +323,7 @@ void Detail::Draw(Ui& ui, const RectF& area, bool live) {
     if (live && ui.Hover(list)) scroll_[tab_] -= ui.wheel * 120.f;
     scroll_[tab_] = std::clamp(scroll_[tab_], 0.f, maxScroll);
     float sy = ui.Anim(MakeId("dd-scroll", tab_), scroll_[tab_], 16.f);
-    ui.g.PushClip({ list.x - 8, list.y, list.w + 16, list.h });
+    ui.PushListClip(list);
     ui.SetHitClip(list);
     RectF in{ list.x, list.y + 4 - sy, list.w, list.h };
     float h = tab_ == 0 ? Overview(ui, d, in, live) : tab_ == 1 ? Health(ui, d, in) : tab_ == 2 ? SpeedTab(ui, d, in, live) : tab_ == 3 ? SurfaceTab(ui, d, in, live) : Tools(ui, d, in, live);

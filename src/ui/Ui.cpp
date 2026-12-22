@@ -22,7 +22,8 @@ void Ui::BeginFrame() {
                                             : ((int)(it - lastFocusOrder_.begin()) + (keyShiftTab ? n - 1 : 1)) % n;
         focus_ = lastFocusOrder_[i];
     }
-    if (pressed) focusVisible_ = false;
+    if (pressed) { focusVisible_ = false; pressX_ = mx; pressY_ = my; }
+    motion_ = SystemAnimations();
 }
 
 void Ui::EndFrame() {
@@ -72,6 +73,22 @@ void Ui::FocusRing(const RectF& r, float rad) {
     g.StrokeRound(RectF{ r.x - 3, r.y - 3, r.w + 6, r.h + 6 }, rad + 3, pal.accent2, 2.f);
 }
 
+void Ui::Glow(Id id, const RectF& r, float rad, float lit, const D2D1_COLOR_F* color, bool dense) {
+    const float down = Lit(id ^ 0x6C0D0A11, lit > 0.3f && mouseDown && Hover(r) && r.contains(pressX_, pressY_));
+    if (lit < 0.01f) return;
+    const D2D1_COLOR_F c = color ? *color : pal.accent;
+    if (down > 0.01f || dense) g.FillRound(r, rad, WithAlpha(c, 0.10f * down + (dense ? 0.08f * lit : 0.f)));
+    if (!dense) {
+        // Overlapping rings, weaker the further out: a blur without the cost of one.
+        const float spread = std::min(r.w, r.h) < 48 ? 5.f : kGlow;
+        for (float d = 1; d <= spread; ++d) {
+            const float t = 1 - d / (spread + 1);
+            g.StrokeRound(r.inset(-d), rad + d, WithAlpha(c, 0.15f * lit * t * t), 2.f);
+        }
+    }
+    g.StrokeRound(r, rad, WithAlpha(c, (dense ? 0.25f : 0.5f) * lit), 1.f);
+}
+
 bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, bool enabled, wchar_t icon) {
     bool hov = enabled && Hover(r);
     if (hov) wantHand = true;
@@ -82,7 +99,7 @@ bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, b
     bool focused = Focusable(id, r);
     if (enabled && FocusActivated(id)) clicked = true;
 
-    float h = Anim(id, hov ? 1.f : 0.f, 16.f);
+    float h = Lit(id, enabled && (hov || focused));
     float p = Anim(id + 1, down ? 1.f : 0.f, 26.f);
     float en = Anim(id + 2, enabled ? 1.f : 0.f, 10.f);
     float scale = 1.f - 0.03f * p;
@@ -95,7 +112,7 @@ bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, b
     switch (st) {
     case BtnStyle::Primary: {
         D2D1_COLOR_F a = LerpColor(pal.accent, Rgba(0xFFFFFF), 0.12f * h), b = LerpColor(pal.accent2, Rgba(0xFFFFFF), 0.12f * h);
-        g.SoftShadow(q, rad, WithAlpha(pal.accent, 0.35f + 0.25f * h), 8.f + 6.f * h);
+        g.SoftShadow(q, rad, WithAlpha(pal.accent, 0.35f), 8.f);
         g.FillRoundGradient(q, rad, a, b);
         g.StrokeRound(q, rad, Rgba(0xFFFFFF, 0.18f + 0.12f * h));
         fg = pal.onAccent;
@@ -115,6 +132,7 @@ bool Ui::Button(Id id, const RectF& r, const std::wstring& label, BtnStyle st, b
         fg = LerpColor(pal.textDim, pal.text, h);
         break;
     }
+    Glow(id, q, rad, h, st == BtnStyle::Danger ? &pal.err : nullptr);
     if (icon) {
         float tw = g.MeasureText(label, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         float total = label.empty() ? 16.f : 16.f + 8.f + tw;
@@ -138,10 +156,11 @@ bool Ui::IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, boo
     AccAdd(id, AccRole::Button, tip, r, enabled);
     bool focused = Focusable(id, r);
     if (enabled && FocusActivated(id)) clicked = true;
-    float h = Anim(id, hov ? 1.f : 0.f, 16.f);
+    float h = Lit(id, enabled && (hov || focused));
     float p = Anim(id + 1, (active_ == id && mouseDown && hov) ? 1.f : 0.f, 26.f);
     float rad = std::min(r.w, r.h) / 2;
     g.FillRound(r, rad, WithAlpha(pal.surfaceHi, h));
+    Glow(id, r, rad, h, color.r == pal.err.r && color.g == pal.err.g && color.b == pal.err.b ? &pal.err : nullptr);
     float s = 1.f - 0.12f * p;
     g.Icon(icon, r, 14.f * s, WithAlpha(color, enabled ? 1.f : 0.4f));
     if (focused) FocusRing(r, rad);
@@ -150,7 +169,7 @@ bool Ui::IconButton(Id id, const RectF& r, wchar_t icon, D2D1_COLOR_F color, boo
     return clicked;
 }
 
-bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const RectF* extraHit, const std::wstring& name) {
+bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const RectF* extraHit, const std::wstring& name, float hitRad) {
     bool hov = enabled && (Hover(box) || (extraHit && Hover(*extraHit)));
     if (hov) wantHand = true;
     if (hov && pressed) active_ = id;
@@ -162,10 +181,12 @@ bool Ui::Checkbox(Id id, const RectF& box, bool& value, bool enabled, const Rect
     n.toggled = value;
 
     float on = Anim(id, value ? 1.f : 0.f, 18.f);
-    float h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+    float h = Lit(id + 1, enabled && (hov || focused));
     float o = g.Opacity();
     if (!enabled) g.SetOpacity(o * 0.45f);
     float rad = 5.f;
+    const bool card = hitRad > 0 && extraHit;
+    Glow(id, card ? *extraHit : box, card ? hitRad : rad, h);
     g.FillRound(box, rad, LerpColor(pal.surface, pal.surfaceHi, h));
     g.StrokeRound(box, rad, LerpColor(WithAlpha(pal.textFaint, 0.8f), pal.accent, on), 1.2f);
     if (on > 0.01f) {
@@ -298,7 +319,7 @@ bool Ui::Switch(Id id, const RectF& r, bool on, bool enabled, const std::wstring
     bool focused = Focusable(id, r);
     if (enabled && FocusActivated(id)) clicked = true;
     float k = Anim(id, on ? 1.f : 0.f, 14.f);               // thumb position, eased
-    float h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+    float h = Lit(id + 1, enabled && (hov || focused));
     float o = g.Opacity();
     if (!enabled) g.SetOpacity(o * 0.45f);
     float rad = r.h / 2;
@@ -306,6 +327,7 @@ bool Ui::Switch(Id id, const RectF& r, bool on, bool enabled, const std::wstring
     g.FillRound(r, rad, offTrack);
     if (k > 0.01f) { g.SetOpacity(g.Opacity() * k); g.FillRoundGradient(r, rad, pal.accent, pal.accent2); g.SetOpacity(enabled ? o : o * 0.45f); }
     g.StrokeRound(r, rad, LerpColor(WithAlpha(pal.textFaint, 0.9f), WithAlpha(pal.accent, 0.9f), k), 1.2f);
+    Glow(id, r, rad, h);
     float tr = rad - 4 + 1.f * h;
     float cx = r.x + rad + (r.w - 2 * rad) * k, cy = r.y + rad;
     g.FillEllipse(cx, cy, tr, tr, LerpColor(pal.textDim, pal.onAccent, k));
@@ -375,9 +397,10 @@ bool Ui::TextBox(Id id, const RectF& r, std::wstring& text, const std::wstring& 
     AccNode& n = AccAdd(id, AccRole::Edit, name, r, enabled);
     n.value = text;
     bool focused = Focusable(id, r);
-    float f = Anim(id, has ? 1.f : 0.f, 14.f), h = Anim(id + 1, hov ? 1.f : 0.f, 16.f);
+    float f = Anim(id, has ? 1.f : 0.f, 14.f), h = Lit(id + 1, hov || has);
     g.FillRound(r, 10, LerpColor(pal.surface, pal.surfaceHi, std::max(f, h * 0.6f)));
     g.StrokeRound(r, 10, LerpColor(pal.stroke, WithAlpha(pal.accent, 0.7f), f), 1.f + f * 0.5f);
+    Glow(id, r, 10, h);
     g.Icon(icon, { r.x + 6, r.y, 26, r.h }, 13.f, LerpColor(pal.textFaint, pal.accent, f));
     RectF tr{ r.x + 34, r.y, r.w - 34 - (text.empty() ? 10.f : 34.f), r.h };
     if (text.empty()) g.Text(placeholder, tr, 13.f, WithAlpha(pal.textFaint, enabled ? 1.f : 0.5f));
@@ -427,8 +450,9 @@ int Ui::Segmented(Id id, float x, float y, float h, const std::vector<SegItem>& 
         n.selected = (int)i == sel;
         bool focused = enabled && Focusable(iid, r);
         if (enabled && ((hov && released) || FocusActivated(iid))) { chosen = (int)i; animating_ = true; }
-        float s = Anim(iid, (int)i == sel ? 1.f : 0.f, 14.f), hv = Anim(iid + 1, hov ? 1.f : 0.f, 16.f);
+        float s = Anim(iid, (int)i == sel ? 1.f : 0.f, 14.f), hv = Lit(iid + 1, hov || focused);
         D2D1_COLOR_F c = LerpColor(pal.textDim, pal.text, std::max(s, hv * 0.7f));
+        Glow(iid, r, 8, hv);
         float lw = g.MeasureText(items[i].label, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         float x0 = r.x + (r.w - lw - (items[i].glyph ? 24.f : 0.f)) / 2;
         if (items[i].glyph) { g.Icon(items[i].glyph, { x0, r.y, 16, r.h }, 13.f, LerpColor(c, pal.accent, s)); x0 += 24; }

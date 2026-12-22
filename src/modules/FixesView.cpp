@@ -121,7 +121,7 @@ void FixesView::Draw(Ui& ui, const RectF& a, bool live) {
     if (live && ui.Hover(list)) scroll_ -= ui.wheel * 120.f;
     scroll_ = std::clamp(scroll_, 0.f, maxScroll);
     float scroll = ui.Anim(MakeId("fx-scroll"), scroll_, 16.f);
-    ui.g.PushClip({ list.x - 8, list.y, list.w + 16, list.h });
+    ui.PushListClip(list);
     ui.SetHitClip(list);
     Id focus = ui.Focused();
     float focusTop = -1;

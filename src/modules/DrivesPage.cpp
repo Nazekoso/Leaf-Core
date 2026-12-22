@@ -129,7 +129,7 @@ private:
         if (live && ui.Hover(list)) scroll_ -= ui.wheel * 120.f;
         scroll_ = std::clamp(scroll_, 0.f, maxScroll);
         float scroll = ui.Anim(MakeId("dr-scroll"), scroll_, 16.f);
-        ui.g.PushClip({ list.x - 8, list.y - 4, list.w + 16, list.h + 4 });
+        ui.PushListClip(list);
         ui.SetHitClip(list);
         const Id focus = ui.Focused();
         float y = list.y - scroll, focusTop = -1, focusH = 0;
@@ -186,13 +186,11 @@ private:
         const bool focused = ui.Focusable(id, r);
         bool clicked = live && ((hov && ui.released && press_ == d.number) || ui.FocusActivated(id));
         if (hov && ui.pressed) press_ = d.number; else if (ui.pressed && !hov && press_ == d.number) press_ = -1;
-        const float speed = SystemAnimations() ? 20.f : 1e6f;   // about 150 ms, or at once
-        float h = ui.Anim(id, hov || focused ? 1.f : 0.f, speed), down = ui.Anim(id + 1, hov && ui.mouseDown && press_ == d.number ? 1.f : 0.f, speed * 1.5f);
+        float h = ui.Lit(id, hov || focused);
         float act = ui.Anim(MakeId("dr-act", n), active ? 1.f : 0.f, 8.f);
         ui.Card(r, 16, std::max(h * 0.6f, act * 0.5f));
-        if (down > 0.01f) ui.g.FillRound(r, 16, WithAlpha(ui.pal.accent, 0.10f * down));
-        const float lit = std::max(h, 0.6f * act);
-        if (lit > 0.01f) ui.g.StrokeRoundGradient(r, 16, WithAlpha(ui.pal.accent, lit), WithAlpha(ui.pal.accent2, lit), 1.2f + 0.6f * h);
+        if (act > 0.01f) ui.g.StrokeRoundGradient(r, 16, WithAlpha(ui.pal.accent, 0.6f * act), WithAlpha(ui.pal.accent2, 0.3f * act), 1.2f);
+        ui.Glow(id, r, 16, h);
 
         float cx = r.x + 42, cy = r.y + 41;
         ui.g.FillEllipse(cx, cy, 22, 22, WithAlpha(sc, 0.14f));

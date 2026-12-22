@@ -138,6 +138,7 @@ private:
     enum class End { None, Ok, Issues, Cancelled };
     std::atomic<bool> cancel_{ false };
     End end_ = End::None;
+    RectF elevR_[4]{};   // "Reiniciar como admin" inside each card: a click there is not for the card
     bool startPending_ = false, endPending_ = false, motion_ = true;
     LeafMotion::Run leaf_;
     bool hoverStop_ = false;
@@ -298,7 +299,7 @@ private:
         if (hov && ui.pressed) armed = true;
         bool clicked = (hov && ui.released && armed) || (enabled && ui.FocusActivated(id));
         if (ui.released || !ui.mouseDown) { if (ui.released) armed = false; }
-        float h = ui.Anim(id, hov ? 1.f : 0.f, 10.f);
+        float h = ui.Lit(id, enabled && (hov || focused));
         float p = ui.Anim(id + 1, (hov && ui.mouseDown && armed) ? 1.f : 0.f, 24.f);
         float run = ui.Anim(id + 2, running_ ? 1.f : 0.f, 4.f);
         float en = ui.Anim(id + 3, enabled || running_ ? 1.f : 0.f, 8.f);
@@ -345,6 +346,7 @@ private:
         ui.g.FillRoundGradient(d, r, LerpColor(ui.pal.accent, ui.pal.accent3, 0.15f + 0.1f * h), ui.pal.accent2);
         ui.g.RadialGlow(cx - r * 0.18f, cy - r * 0.48f, r * 0.75f, r * 0.42f, Rgba(0xFFFFFF, 0.18f + 0.06f * h));
         ui.g.StrokeRound(d, r, Rgba(0xFFFFFF, 0.25f), 1.2f);
+        ui.Glow(id, d, r, h);
 
         // Seasonal particles behind the leaf, then the leaf: one transform for the simulated 3D turn.
         if (motion_ && leaf_.Active()) {
@@ -388,7 +390,7 @@ private:
         bool sel = op.selected;
         const wchar_t* title = T(op.title);
         const wchar_t* subtitle = T(op.subtitle);
-        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, &r, title)) op.selected = sel;
+        if (ui.Checkbox(MakeId("cl-chk", i), box, sel, !running_, elevR_[i].contains(ui.mx, ui.my) ? nullptr : &r, title, 14)) op.selected = sel;
         size_t accIdx = ui.acc.size() - 1;   // help text is filled in below, once the status is known
 
         // Narrow cards drop the icon chip and use the compact result wording.
@@ -445,11 +447,12 @@ private:
         float blockH = 38.f + (l3.empty() ? 0.f : 19.f) + (l4.empty() ? 0.f : 18.f);
         float ty = cy - blockH / 2;
         float ay = onTitleRow ? ty + 10 : cy;   // vertical center of the action
+        elevR_[i] = !needAdminAction ? RectF{} : iconAdmin ? RectF{ textR - 32, ay - 16, 32, 32 } : RectF{ textR - adminBw, ay - 15, adminBw, 30 };
         if (needAdminAction) {
             if (!iconAdmin) {
-                if (ui.Button(MakeId("cl-elev", i), { textR - adminBw, ay - 15, adminBw, 30 }, T(L"Reiniciar como admin"), BtnStyle::Secondary, !running_, Glyph::Shield))
+                if (ui.Button(MakeId("cl-elev", i), elevR_[i], T(L"Reiniciar como admin"), BtnStyle::Secondary, !running_, Glyph::Shield))
                     Host::RestartAsAdmin(PageCleaner);
-            } else if (ui.IconButton(MakeId("cl-elev", i), { textR - 32, ay - 16, 32, 32 }, Glyph::Shield, ui.pal.warn, !running_, T(L"Reiniciar como administrador"))) {
+            } else if (ui.IconButton(MakeId("cl-elev", i), elevR_[i], Glyph::Shield, ui.pal.warn, !running_, T(L"Reiniciar como administrador"))) {
                 Host::RestartAsAdmin(PageCleaner);
             }
         } else if (!pill.empty()) {
