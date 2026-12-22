@@ -2,9 +2,9 @@
 
 Mantenimiento de Windows en una sola aplicación pequeña, sin instalador ni dependencias.
 
-> **Estado: beta.** Todavía no hay una versión estable. Las versiones de prueba se llaman `0.x.y-beta.N`.
+> **Estado: estable** desde la 0.9.0. Las versiones de prueba, cuando las haya, se llaman `X.Y.Z-beta.N`.
 
-*English: Leaf Core is a small, portable Windows maintenance app (cleanup, repair, app updates, system monitor, drive health, installed apps). It is in beta, MIT-licensed, available in Spanish, English, French and German, and developed with AI assistance.*
+*English: Leaf Core is a small, portable Windows maintenance app (cleanup, repair, app updates, system monitor, drive health, installed apps). It is MIT-licensed, available in Spanish, English, French and German, and developed with AI assistance.*
 
 ## Qué hace
 
